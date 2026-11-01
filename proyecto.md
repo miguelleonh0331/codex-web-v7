@@ -143,6 +143,72 @@ clona otra instancia, son estos:
 `iconoSemilla` propio, para que v6 y v7 no sean el mismo icono en la pantalla de inicio del
 móvil. Es exactamente el problema que ese sistema resuelve.
 
+## Las herramientas del especialista
+
+Verificadas **dentro de la jaula**, que es donde corren los turnos — no fuera, donde todo
+parece funcionar.
+
+| Herramienta | Estado | Para qué |
+| --- | --- | --- |
+| `rtk 1.0.1` | ✅ | orientarse gastando poco contexto (`rtk ls` −76 %, `rtk read -m 80` −95 %) |
+| `node v22.23.3` | ✅ | `node --check`, y `node:sqlite` para inspeccionar la base de v6 |
+| `git 2.35.3` | ✅ | `status`, `log`, `diff` sobre v6 |
+| `curl 8.0.1` | ✅ | probar la API de v6 en vivo (`http://127.0.0.1:3211`) |
+| `python3 3.6.15` | ✅ | scripts auxiliares |
+| `grep sed awk find tar diff` | ✅ | lo de siempre |
+| `sudo` | ❌ **a propósito** | ver abajo |
+
+### El ciclo completo de trabajo, probado de punta a punta
+
+1. leer su módulo en `core/especialistas/<suyo>.md` ✅
+2. orientarse con `rtk ls` ✅
+3. leer el archivo a editar ✅
+4. editarlo ✅ (y la jaula le impide tocar fuera de su contrato)
+5. `git diff` para revisar lo que cambió ✅
+6. `node --check` ✅
+7. `curl` a la API de v6 para ver el efecto ✅
+8. pedir el reinicio de v6 con `reiniciar_servicio` ✅
+
+### Dos cosas que hubo que arreglar para que esto funcionara
+
+**`/etc/gitconfig`** con `safe.directory` para `/opt/codex-web-v6` y `/opt/codex-web-v7`.
+Los turnos corren con `HOME=<agent.home>`, que cambia por agente y se crea al vuelo, así que
+un `~/.gitconfig` no sirve. Sin esto `git` fallaba con *"detected dubious ownership"* y, lo
+peor, **en silencio** cuando la salida iba por una tubería. No concede ningún permiso: solo
+desactiva esa comprobación para esas dos rutas.
+
+**`/var/lib/codex-web-v6/pruebas`**, declarada en el piso y con **ACL cruzada** para
+`codex-web-v6` y `codex-web-v7`. El motivo: el `/tmp` de cada turno es un bind privado de
+`<workspace>/.tmp`, así que un piso de prueba creado ahí **no lo ve el servidor de v6**, que
+es otro proceso en otro namespace. Y el directorio lo crea v7 pero v6 tiene que escribir
+dentro, de ahí la ACL en los dos sentidos. Está en el contrato de **Operación**, que es quien
+posee `test/`.
+
+### `sudo` no funciona dentro de la jaula, y eso es la protección
+
+`/usr/bin/sudo` es setuid root, pero dentro del user namespace el uid 0 del archivo no está
+mapeado, así que el bit se ignora:
+
+```
+sudo: /usr/bin/sudo must be owned by uid 0 and have the setuid bit set
+```
+
+**Consecuencia práctica:** un especialista **no puede** invocar los helpers de root por su
+cuenta. Solo puede pedirlo con la herramienta MCP `reiniciar_servicio`, que la ejecuta el
+*servidor* (no enjaulado) después de comprobar la lista blanca del piso. Las dos capas de
+`CONTRATOS.md` C-10 siguen intactas.
+
+**Efecto secundario a tener en cuenta:** `test/selftest-proyectos.js` de v6 da **26 de 29**
+cuando se corre desde dentro de la jaula. Los 3 que fallan son exactamente los que ejecutan
+`sudo` para probar los helpers:
+
+- *el ayudante de permisos rechaza produccion de verdad*
+- *la lista negra no se rodea con ".."*
+- *el ayudante de servicios se niega a reiniciarse a si mismo*
+
+**No es un fallo: es la prueba de que la jaula funciona.** Para los 29 hay que correr la
+suite desde fuera de la jaula, como usuario del servicio.
+
 ## Lo que se verificó, y cómo
 
 No por autoreporte: con un medio independiente en cada caso.
