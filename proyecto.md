@@ -54,20 +54,33 @@ Todo lo demás del código es idéntico. Esto es lo que cambia, y por qué.
 
 ### 1. La asimetría de los helpers de root — la razón de ser de v7
 
+v6 es **el sistema a moldear**. v7 tiene acceso completo a su código y a todo lo que hace
+falta para desarrollarlo; lo único cerrado son los secretos.
+
+| Ruta de v6 | v7 puede | Por qué |
+| --- | --- | --- |
+| `/opt/codex-web-v6` | ✅ **leer y escribir todo** | es el objeto de trabajo: `src/`, `public/`, `core/`, `.git/`, crear y borrar |
+| `/var/lib/codex-web-v6/logs` | ✅ leer y escribir | sin los logs no se puede depurar lo que se acaba de romper |
+| `/var/lib/codex-web-v6/backups` | ✅ leer y escribir | respaldos antes de un cambio grande |
+| `/var/lib/codex-web-v6/v4.db` | ✅ leer y escribir | migraciones de esquema |
+| `/var/lib/codex-web-v6/proyectos` | ❌ **ni leer** | credenciales OAuth de Claude/ChatGPT de los pisos de v6 |
+| `/var/lib/codex-web-v6/agents` | ❌ **ni leer** | cada `mcp.json` lleva el `bridgeToken` de v6: con él se suplanta a cualquier agente suyo |
+| `/var/lib/codex-web-v6/secretos`, `session`, `session-codex`, `vapid.json` | ❌ ni leer | secretos |
+| `/etc/codex-web-v6` | ❌ **ni leer** | su config: `authToken` y `bridgeToken` |
+
+**El criterio:** un fallo de código es reversible; una credencial filtrada no lo es. Si hace
+falta cambiar el config de v6 o tocar sus credenciales, se hace a mano y lo pide el usuario.
+
+Y los servicios:
+
 | | Helper de v6 | Helper de v7 |
 | --- | --- | --- |
-| `/opt/codex-web-v6` (el **código**) | ❌ prohibido | ✅ **permitido** |
-| `/var/lib/codex-web-v6` (**datos**: base, vaults, credenciales) | ❌ | ❌ **prohibido** |
-| `/etc/codex-web-v6` (**config** con sus tokens) | ❌ | ❌ **prohibido** |
-| `/opt/codex-web-v7`, `/var/lib/…v7`, `/etc/…v7` | ❌ | ❌ (se protege a sí mismo) |
-| `/opt/codex-web`, `/opt/codex-web-v4` y todo lo demás | ❌ | ❌ |
-| Reiniciar `codex-web-v6.service` | ❌ prohibido | ✅ **permitido** |
+| Reiniciar `codex-web-v6.service` | ❌ prohibido (mataría su propio turno) | ✅ **permitido** |
 | Reiniciar `codex-web-v7.service` | — | ❌ (mataría el turno que lo pide) |
-| Reiniciar `sshd`, `tailscaled`, `dbus`, `codex-web`, `codex-web-v4` | ❌ | ❌ |
+| `codex-web`, `codex-web-v4`, `sshd`, `tailscaled`, `dbus`, `codex-webv2` | ❌ | ❌ |
 
-**El permiso se da con bisturí:** v7 puede reescribir el *programa* de v6, pero no puede leer
-ni escribir sus *datos*, ni robar sus tokens por esta vía. Un agente de v7 que necesite
-cambiar la configuración de v6 tiene que pedírtelo.
+`git` funciona sobre v6 desde v7: hay `safe.directory` para `/opt/codex-web-v6` y
+`/opt/codex-web-v7` en `/var/lib/codex-web-v7/.gitconfig`.
 
 ### 2. El unit cierra lo que v6 deja abierto
 
