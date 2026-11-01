@@ -1,105 +1,160 @@
-# proyecto.md — instrucciones para el próximo agente
+# proyecto.md — codex-web-v7
 
-Última actualización: 2026-10-31.
+Creado el 2026-10-31. **Instancia nueva, clon de `codex-web-v6`.**
 
-## Qué es esto
+## Qué es esto, y por qué existe
 
-`codex-web-v6` es la versión **multi-piso** del sistema. Un "piso" (`project` en la
-base) es un proyecto con su propio proveedor (Claude o Codex), su propia sesión/cuenta,
-sus propias rutas concedidas y sus propios especialistas. Es sucesor de
-`codex-web-v4` (single-proyecto, "Masterchief · Mirmidon"), que sigue vivo en paralelo
-y **no debe tocarse** al trabajar aquí.
+`codex-web-v7` es una copia completa e **independiente** de `codex-web-v6`, levantada con un
+único propósito: **ser el taller donde se trabaja sobre el código de v6**.
 
-No dupliques lo que ya está escrito en `README.md` y `ENTREGA.md` de este mismo
-directorio — ahí está el diseño completo. Este archivo es solo el estado operativo y
-lo que falta.
+El motivo es concreto: v6 no puede trabajar sobre sí mismo. Su propio helper de root tiene
+`/opt/codex-web-v6` en lista negra y `codex-web-v6.service` en la lista de servicios
+protegidos — y con razón, porque reiniciarse mataría el turno que lo está pidiendo. Desde v7
+sí se puede: cambiar el código de v6, reiniciar su servicio y comprobar el resultado, todo
+dentro de un turno.
+
+Para entender el sistema en sí (arquitectura, módulos, contratos, invariantes), **lee
+`core/README.md`**: es el mapa maestro y es idéntico al de v6 salvo lo que se anota aquí.
 
 ## Dónde está todo
 
-| Pieza | Ruta |
+| Pieza | Ruta / valor |
 | --- | --- |
-| Código | `/opt/codex-web-v6` (repo git, rama `main`) |
-| Datos (SQLite, sesiones, workspaces, vault) | `/var/lib/codex-web-v6` |
-| Config | `/etc/codex-web-v6/config.json` (root:root, solo legible con `sudo -n cat`) |
-| Servicio | `codex-web-v6.service` — `sudo -n systemctl status/restart codex-web-v6` |
-| Puerto interno | 3211 (loopback + IP de Tailscale `100.92.146.21`) |
-| Helpers de root usados por el servicio | `/usr/local/sbin/codex-v6-conceder-acceso`, `/usr/local/sbin/codex-v6-reiniciar-servicio` |
-| Regla sudoers del servicio | `/etc/sudoers.d/codex-web-v6` — **debe quedar en modo 440**, si alguna vez lo recreas con `cat >` revisa el permiso |
+| Código | `/opt/codex-web-v7` — repo git propio, rama **`main`**, sin remoto |
+| Datos | `/var/lib/codex-web-v7` (`750 codex-web-v7:users`) |
+| Base de datos | `/var/lib/codex-web-v7/v4.db` (nueva y limpia; el nombre `v4.db` viene heredado) |
+| Config | `/etc/codex-web-v7/config.json` (`600 codex-web-v7:users`) |
+| Servicio | `codex-web-v7.service` — `User=codex-web-v7` (uid 468), `Group=users` |
+| Puerto | **3213** en `127.0.0.1` y `100.92.146.21` |
+| HTTPS | `https://vicibox05.tail4f0d24.ts.net:8446` (tailnet only) |
+| Helpers de root | `/usr/local/sbin/codex-v7-conceder-acceso`, `/usr/local/sbin/codex-v7-reiniciar-servicio` (`750 root:root`) |
+| Sudoers | `/etc/sudoers.d/codex-web-v7` (`440 root:root`) — dos comandos |
 
-Otros proyectos en el mismo servidor, **no tocar sin que el usuario lo pida**:
-- `/opt/codex-web` → `codex-web.service`
-- `/opt/codex-web-v4` → `codex-web-v4.service`
+## El piso que ya está creado
 
-## Piezas clave del código
+| | |
+| --- | --- |
+| Nombre | `codex-web-v6` |
+| Ruta principal | `/opt/codex-web-v6` — **concedida** (ACL real para `codex-web-v7`) |
+| Proveedor | `claude` |
+| Servicios reiniciables | `codex-web-v6.service` |
+| Arquitecto | `Arqui Mariana de codex-web-v6`, contrato fijo a `/opt/codex-web-v6/contracts` |
 
-- `src/db.js` — esquema: `projects`, `project_paths`, `project_services`, `contracts`,
-  más `agents.project_id`/`agents.es_arquitecto`. Todo método de agentes está scoped
-  por `project_id`.
-- `src/jaula.js` — sandbox de escritura por turno (doble `unshare` anidado: el externo
-  gana `CAP_SYS_ADMIN` para montar, el interno recupera el uid/gid real antes de
-  ejecutar el CLI, porque Claude/Codex rechazan correr como uid 0).
-- `src/permisos.js` + los dos scripts en `/usr/local/sbin/` — conceder acceso a una
-  ruta y reiniciar un servicio, vía `sudo -n`, con lista negra de rutas/servicios
-  protegidos.
-- `src/orchestrator.js` — selecciona motor (`agent.project.proveedor`), concurrencia
-  por piso, seguimiento de contexto (Claude y Codex, formatos de evento distintos),
-  y la lógica de `deliverMail` que distingue **consulta nueva** vs **respuesta dentro
-  de la misma cadena** (`esProbableRespuesta`) para no caer en bucles de confusión.
-- `src/server.js` — API REST con todos los endpoints scoped por proyecto
-  (`/api/projects`, `/api/agents?projectId=`, `/api/vault?projectId=`,
-  `/api/providers` por proyecto, etc.). `cfgDelProyecto(proyecto)` es el punto único
-  que arma `sessionDir`/`sessionDirCodex`/`vaultDir` por piso — cualquier endpoint
-  nuevo que toque datos de un agente debe pasar por ahí, no por `cfg` global.
-- `src/bridge/mcp-server.js` — herramientas MCP por agente (`send_message`,
-  `list_agents`, `vault_*`, `reiniciar_servicio`, `actualizar_contrato`, etc.), todas
-  derivan el proyecto del `AGENT_ID` de confianza, nunca de un `projectId` que mande
-  el modelo.
-- `public/` — UI con selector de piso (`piso-selector`, `localStorage` bajo `PISO_KEY`).
+**La sesión del proveedor está vacía.** Hay que hacer login desde la web de v7 (Proveedor →
+Claude) antes de que el arquitecto pueda ejecutar un turno. Su cuenta es la del piso, no la
+de la instalación: vive en
+`/var/lib/codex-web-v7/proyectos/<projectId>/session`.
 
-## Qué quedó verificado (con pruebas reales, no solo autoreporte del agente)
+El arquitecto **no hace nada al nacer**: espera órdenes. Cuando le pidas que descubra el
+proyecto, explorará `/opt/codex-web-v6` y repartirá especialistas.
 
-- Aislamiento entre pisos: `list_agents`, `send_message`, `ask_team`,
-  `create_specialist` y **vault** (escribir/leer/buscar/listar) — probado escribiendo
-  desde un piso y confirmando que es invisible desde el otro.
-- La jaula de escritura respeta exactamente las rutas del contrato + workspace + home +
-  sessionDir; probado en positivo (escribe) y negativo (bloquea con
-  "Read-only file system"), con verificación de dueño del archivo desde fuera del
-  proceso.
-- Los dos motores (Claude y Codex) corren conversaciones reales multi-salto, incluida
-  una acción de reinicio de servicio, verificada por un medio independiente
-  (`ActiveEnterTimestamp` de systemd), no por lo que dice el agente.
-- Producción (`codex-web` y `codex-web-v4`) permaneció aislada en cada cambio de unidad
-  systemd / sudoers, reverificado con `nsenter --mount --pid` + `setpriv --reuid=... `
-  como el uid real sin privilegios (sin `setpriv` el test queda corrido como root y no
-  sirve — error que yo mismo cometí una vez, ojo con repetirlo).
-- RTK habilitado (`rtkBin` en config.json) y probado con un turno real
-  (`rtk --version` dentro de la jaula).
-- Suite de regresión: `node test/selftest-proyectos.js` → **29 de 29** al día de hoy.
-  (`test/selftest.js`, heredado de v4, usa un esquema distinto — no sirve para v6,
-  no lo corras aquí esperando que pase.)
+## Las cinco diferencias respecto a v6
 
-## Pendiente / abierto
+Todo lo demás del código es idéntico. Esto es lo que cambia, y por qué.
 
-- **No resuelto explícitamente por el usuario:** si quiere agregar al prompt de
-  colaboración (`colaboracion()`/bloque `AHORRO` en `runner.js`) un modo de respuestas
-  más comprimidas (estilo "Ultracave") o de diff mínimo (estilo "Ponytail"). La
-  decisión tomada fue "afinar lo que existe" y no importar nada externo — eso ya se
-  hizo (vault + RTK). Esta parte quedó señalada pero sin pedir permiso explícito para
-  implementarla. **No la implementes sin confirmación directa del usuario.**
-- No hay otras tareas pendientes abiertas por el usuario a esta fecha.
+### 1. La asimetría de los helpers de root — la razón de ser de v7
+
+| | Helper de v6 | Helper de v7 |
+| --- | --- | --- |
+| `/opt/codex-web-v6` (el **código**) | ❌ prohibido | ✅ **permitido** |
+| `/var/lib/codex-web-v6` (**datos**: base, vaults, credenciales) | ❌ | ❌ **prohibido** |
+| `/etc/codex-web-v6` (**config** con sus tokens) | ❌ | ❌ **prohibido** |
+| `/opt/codex-web-v7`, `/var/lib/…v7`, `/etc/…v7` | ❌ | ❌ (se protege a sí mismo) |
+| `/opt/codex-web`, `/opt/codex-web-v4` y todo lo demás | ❌ | ❌ |
+| Reiniciar `codex-web-v6.service` | ❌ prohibido | ✅ **permitido** |
+| Reiniciar `codex-web-v7.service` | — | ❌ (mataría el turno que lo pide) |
+| Reiniciar `sshd`, `tailscaled`, `dbus`, `codex-web`, `codex-web-v4` | ❌ | ❌ |
+
+**El permiso se da con bisturí:** v7 puede reescribir el *programa* de v6, pero no puede leer
+ni escribir sus *datos*, ni robar sus tokens por esta vía. Un agente de v7 que necesite
+cambiar la configuración de v6 tiene que pedírtelo.
+
+### 2. El unit cierra lo que v6 deja abierto
+
+`InaccessiblePaths` añade **`/var/lib/codex-web-v6`, `/etc/codex-web-v6`** y
+`/opt/codex-webv2`. Eso cierra, solo para la dirección v7→v6, los dos agujeros que `DEUDA.md`
+registra como D-05 y D-06 (el config legible desde un turno, y la lectura cruzada de
+credenciales entre pisos).
+
+`ReadOnlyPaths` mantiene `/opt/codex-web` y `/opt/codex-web-v4`, pero **no** incluye
+`/opt/codex-web-v6`: es el objeto de trabajo. Lo que limita qué se puede escribir ahí es el
+**contrato** de cada especialista, aplicado por `jaula.js` en un namespace de montaje nuevo
+por turno.
+
+Todo lo demás del unit es copia literal del de v6, **incluidas sus decisiones de no ponerle
+`ProtectSystem=strict` ni `NoNewPrivileges=true`, y de dejar `/etc/shadow` y `/etc/sudoers`
+fuera de `InaccessiblePaths`**. Los motivos están escritos en el propio unit y en
+`core/especialistas/aislamiento.md` §4. No los revierta nadie.
+
+### 3. El usuario está en el grupo `codex-web`
+
+Es el único camino al binario de Claude, que vive en
+`/opt/codex-web/node_modules/@anthropic-ai/claude-agent-sdk-linux-x64/claude` con modo
+`0750 root:codex-web`. **No se tocó porque es producción.** Lo que ese grupo abre de más se
+cierra en el unit (`/opt/codex-web` en solo-lectura, `/opt/codex-webv2` inaccesible).
+
+### 4. Cuatro archivos tuvieron que adaptarse
+
+Los nombres de los helpers y las rutas están **hardcodeados** en el código. Si algún día se
+clona otra instancia, son estos:
+
+| Archivo | Qué cambió |
+| --- | --- |
+| `src/permisos.js` | `AYUDANTE` y `AYUDANTE_SERVICIO` → `codex-v7-*` |
+| `src/server.js` | el fallback del nombre de instalación |
+| `src/jaula.js` | un comentario (el uid real ahora es `codex-web-v7`) |
+| `test/selftest-proyectos.js` | `CONFIG_PATH`, los dos helpers, el `require` de `jaula.js`, y el servicio que debe salir rechazado (ahora `codex-web-v7.service`, porque el de v6 está permitido a propósito) |
+
+**Si falta cualquiera de estos, el síntoma es confuso:** `sudo` responde
+`"a password is required"`, porque la llamada cae a la regla global `(ALL) ALL` con
+`targetpw` en vez de a la regla `NOPASSWD` del usuario.
+
+### 5. La semilla del icono es distinta
+
+`iconoSemilla` propio, para que v6 y v7 no sean el mismo icono en la pantalla de inicio del
+móvil. Es exactamente el problema que ese sistema resuelve.
+
+## Lo que se verificó, y cómo
+
+No por autoreporte: con un medio independiente en cada caso.
+
+| Qué | Cómo |
+| --- | --- |
+| Los 2 helpers de root, **23 casos** | ejecutándolos de verdad con `setpriv --reuid=468`; 14 rechazos esperados (incluida la evasión con `..`), 1 permiso esperado, 8 rechazos de servicio |
+| `InaccessiblePaths` y `ReadOnlyPaths` | `nsenter --mount --pid` contra el PID real del servicio **+ `setpriv` como el uid sin privilegios**. Sin `setpriv` el test corre como root y no prueba nada |
+| v7 escribe en el código de v6 | creando un archivo y leyendo su dueño desde fuera del proceso |
+| v7 **no** ve los datos ni la config de v6 | `ls` dentro del namespace del servicio: `Permission denied` |
+| La jaula funciona | `jaula.disponible()` dentro del namespace → `true` (prueba la cadena de doble `unshare` anidado) |
+| v6 se reinicia desde v7 | **`ActiveEnterTimestamp` de systemd**, no el "ok" de la API: `17:07:40` → `19:05:03` |
+| Producción intacta | `systemctl is-active` de los tres, antes y después de cada cambio, y `curl /api/health` de v6 |
+| Regresión | `node test/selftest-proyectos.js` → **29 de 29** |
 
 ## Reglas operativas
 
-- Usa `sudo -n` para archivos protegidos (`/etc/codex-web-v6/config.json`,
-  reinicios de servicio) — está habilitado sin contraseña para el usuario de este
-  servicio.
-- Antes de tocar cualquier unidad systemd o regla sudoers, verifica que
-  `codex-web` y `codex-web-v4` sigan activos después del cambio
-  (`systemctl is-active codex-web codex-web-v4 codex-web-v6`).
-- Cualquier endpoint, tabla o herramienta MCP nueva que toque datos de un agente debe
-  quedar scoped por proyecto desde el día uno — el bug más caro de esta sesión fue
-  justamente un vault que no lo estaba.
-- No pidas permiso para pasos ya autorizados por el usuario ("arranca directamente no
-  pares hasta concluir" sigue vigente como forma de trabajar en este proyecto), pero
-  sí detente a confirmar antes de cambios de diseño nuevos que el usuario no haya
-  pedido todavía (ver sección "Pendiente" arriba).
+- `sudo -n` para lo protegido.
+- **Antes y después de tocar cualquier unit o sudoers:**
+  `systemctl is-active codex-web codex-web-v4 codex-web-v6 codex-web-v7` — los cuatro deben
+  seguir `active`.
+- **`/opt/codex-web` y `/opt/codex-web-v4` son producción y no se tocan.**
+  `/opt/codex-web-v6` es el objeto de trabajo, pero **está vivo**: un error aquí tumba un
+  servicio que el usuario usa. Antes de un cambio grande, copia de seguridad.
+- La suite de v6 (`test/selftest.js`) **no aplica**: usa el esquema viejo y revienta en el
+  primer `createAgent`. La de esta versión es `test/selftest-proyectos.js`.
+- Cualquier endpoint, tabla o herramienta MCP nueva **va scoped por piso desde el día uno**.
+  Ver `core/CONTRATOS.md` C-01.
+- No pidas permiso para pasos ya autorizados, pero **detente a confirmar antes de cambios de
+  diseño que el usuario no haya pedido** — y muy especialmente antes de tocar nada dentro de
+  `/opt/codex-web-v6`, que es un sistema en uso.
+
+## Pendiente
+
+- **Login del proveedor.** La sesión de Claude del piso está vacía: hay que hacerla desde la
+  web de v7. Hasta entonces el arquitecto no puede ejecutar turnos.
+- **`requireAuth` está en `false`**, igual que en v6 y v4. Con el bind en la IP de Tailscale,
+  toda la API queda abierta a quien alcance el puerto. El `authToken` ya está generado en el
+  config: activarlo es decisión del usuario (`DEUDA.md` D-03).
+- **La autoactualización no funciona**, por las mismas tres causas heredadas de v6
+  (`DEUDA.md` D-02): sin remoto git, `sudo -n systemd-run` denegado, y el script corre la
+  suite equivocada. Desplegar aquí es manual.
+- Las ~70 deudas de `core/DEUDA.md` se heredan tal cual, salvo D-05 y D-06, que el unit de v7
+  cierra en la dirección v7→v6.

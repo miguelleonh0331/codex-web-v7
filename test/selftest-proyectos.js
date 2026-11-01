@@ -20,7 +20,7 @@ function check(nombre, cond, detalle) {
 }
 
 async function main() {
-  const CONFIG_PATH = process.env.V4_CONFIG || '/etc/codex-web-v6/config.json';
+  const CONFIG_PATH = process.env.V4_CONFIG || '/etc/codex-web-v7/config.json';
   const cfg = JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8'));
   const base = `http://127.0.0.1:${cfg.port}`;
   const T = cfg.authToken;
@@ -146,7 +146,7 @@ async function main() {
   check('se puede fijar el contrato de un especialista', contrato.status === 200 && contrato.data.rutas_escritura.length === 1, JSON.stringify(contrato.data));
 
   // ---------- el ayudante de root: lista negra real, contra el binario real ----------
-  const AYUDA = '/usr/local/sbin/codex-v6-conceder-acceso';
+  const AYUDA = '/usr/local/sbin/codex-v7-conceder-acceso';
   if (fs.existsSync(AYUDA)) {
     let negado = false;
     try { execFileSync('sudo', ['-n', AYUDA, '/var/lib/codex-web-v4'], { stdio: 'pipe' }); } catch (e) { negado = /RECHAZADO/.test(String(e.stderr)); }
@@ -159,17 +159,17 @@ async function main() {
     check('el ayudante de permisos esta instalado', false, `no existe ${AYUDA}`);
   }
 
-  const AYUDA_SVC = '/usr/local/sbin/codex-v6-reiniciar-servicio';
+  const AYUDA_SVC = '/usr/local/sbin/codex-v7-reiniciar-servicio';
   if (fs.existsSync(AYUDA_SVC)) {
     let negadoSvc = false;
-    try { execFileSync('sudo', ['-n', AYUDA_SVC, 'codex-web-v6.service'], { stdio: 'pipe' }); } catch (e) { negadoSvc = /RECHAZADO/.test(String(e.stderr)); }
+    try { execFileSync('sudo', ['-n', AYUDA_SVC, 'codex-web-v7.service'], { stdio: 'pipe' }); } catch (e) { negadoSvc = /RECHAZADO/.test(String(e.stderr)); }
     check('el ayudante de servicios se niega a reiniciarse a si mismo', negadoSvc);
   } else {
     check('el ayudante de reinicio de servicios esta instalado', false);
   }
 
   // ---------- jaula.js: construccion del comando (estructura, sin privilegios de montaje aqui) ----------
-  const jaula = require('/opt/codex-web-v6/src/jaula.js');
+  const jaula = require('/opt/codex-web-v7/src/jaula.js');
   const env = jaula.encerrar(['/a/b', "/con'comilla"], '/bin/echo', ['hola']);
   check('jaula.encerrar antepone unshare con espacio de nombres de usuario',
     env.bin === 'unshare' && env.args.includes('--user') && env.args.includes('--mount'));

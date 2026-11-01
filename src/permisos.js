@@ -6,10 +6,10 @@ const { execFileSync } = require('node:child_process');
 // Declarar una ruta (el boton "+") y poder escribirla de verdad son dos
 // pasos a proposito: declarar es gratis y reversible dentro de la base.
 // Conceder toca permisos de sistema, y por eso pasa SIEMPRE por el
-// ayudante de root (ver /usr/local/sbin/codex-v6-conceder-acceso), que
+// ayudante de root (ver /usr/local/sbin/codex-v7-conceder-acceso), que
 // lleva su propia lista negra y no confia en nada de lo que diga este
 // archivo: si un agente llamara a sudo el solo, se topa con la misma pared.
-const AYUDANTE = '/usr/local/sbin/codex-v6-conceder-acceso';
+const AYUDANTE = '/usr/local/sbin/codex-v7-conceder-acceso';
 
 function conceder(ruta) {
   try {
@@ -23,7 +23,7 @@ function conceder(ruta) {
   }
 }
 
-const AYUDANTE_SERVICIO = '/usr/local/sbin/codex-v6-reiniciar-servicio';
+const AYUDANTE_SERVICIO = '/usr/local/sbin/codex-v7-reiniciar-servicio';
 
 function reiniciarServicio(servicio) {
   try {

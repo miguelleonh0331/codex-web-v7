@@ -42,7 +42,7 @@
 // repetirlo- y las comprobaciones de permiso del kernel, al escribir en
 // ellos, resuelven la cadena de mapeos hasta el uid de verdad: un fichero
 // escrito desde aqui queda, en el disco real, como propiedad de
-// codex-web-v6, no de root. Verificado leyendo el fichero y su dueño
+// codex-web-v7, no de root. Verificado leyendo el fichero y su dueño
 // DESPUES de que el proceso terminara, no fiandose de lo que el mismo dijera.
 
 const { execFileSync } = require('node:child_process');

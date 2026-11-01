@@ -784,7 +784,7 @@ async function api(req, res, url) {
     return json(res, 200, {
       version: 2,
       exportado_en: new Date().toISOString(),
-      instalacion: cfg.nombre || 'codex-web-v6',
+      instalacion: cfg.nombre || 'codex-web-v7',
       proyecto: { nombre: proyecto.name, ruta: proyecto.ruta_principal },
       especialistas: store.listAgents(proyecto.id, true).map((a) => ({
         name: a.name,
