@@ -52,35 +52,51 @@ proyecto, explorará `/opt/codex-web-v6` y repartirá especialistas.
 
 Todo lo demás del código es idéntico. Esto es lo que cambia, y por qué.
 
-### 1. La asimetría de los helpers de root — la razón de ser de v7
+### 1. v7 tiene AUTORIDAD COMPLETA sobre v6
 
-v6 es **el sistema a moldear**. v7 tiene acceso completo a su código y a todo lo que hace
-falta para desarrollarlo; lo único cerrado son los secretos.
+Decisión explícita del usuario: *"v7 tiene autoridad porque va a mejorar a v6"*. **Nada de v6
+está cerrado para v7**, ni código, ni datos, ni configuración.
 
-| Ruta de v6 | v7 puede | Por qué |
-| --- | --- | --- |
-| `/opt/codex-web-v6` | ✅ **leer y escribir todo** | es el objeto de trabajo: `src/`, `public/`, `core/`, `.git/`, crear y borrar |
-| `/var/lib/codex-web-v6/logs` | ✅ leer y escribir | sin los logs no se puede depurar lo que se acaba de romper |
-| `/var/lib/codex-web-v6/backups` | ✅ leer y escribir | respaldos antes de un cambio grande |
-| `/var/lib/codex-web-v6/v4.db` | ✅ leer y escribir | migraciones de esquema |
-| `/var/lib/codex-web-v6/proyectos` | ❌ **ni leer** | credenciales OAuth de Claude/ChatGPT de los pisos de v6 |
-| `/var/lib/codex-web-v6/agents` | ❌ **ni leer** | cada `mcp.json` lleva el `bridgeToken` de v6: con él se suplanta a cualquier agente suyo |
-| `/var/lib/codex-web-v6/secretos`, `session`, `session-codex`, `vapid.json` | ❌ ni leer | secretos |
-| `/etc/codex-web-v6` | ❌ **ni leer** | su config: `authToken` y `bridgeToken` |
+| Ruta de v6 | v7 |
+| --- | --- |
+| `/opt/codex-web-v6` | ✅ leer y escribir (código, `.git/`, crear y borrar) |
+| `/var/lib/codex-web-v6` | ✅ leer y escribir (base `v4.db`, logs, backups, vaults, sesiones) |
+| `/etc/codex-web-v6` | ✅ leer y escribir (su configuración) |
+| `codex-web-v6.service` | ✅ reiniciar |
+| `git` sobre v6 | ✅ (`safe.directory` configurado) |
 
-**El criterio:** un fallo de código es reversible; una credencial filtrada no lo es. Si hace
-falta cambiar el config de v6 o tocar sus credenciales, se hace a mano y lo pide el usuario.
+**Lo que esto implica, con los ojos abiertos:** un agente de v7 puede leer el `bridgeToken`
+de v6 y hablar con su API interna suplantando a cualquiera de sus agentes, y puede leer las
+credenciales OAuth de sus pisos. **El aislamiento entre v6 y v7 es de una sola dirección**, a
+propósito: v7 manda sobre v6, v6 no puede tocar v7.
 
-Y los servicios:
+### 1-bis. Lo que sigue cerrado, y no se abre sin que el usuario lo pida
 
-| | Helper de v6 | Helper de v7 |
-| --- | --- | --- |
-| Reiniciar `codex-web-v6.service` | ❌ prohibido (mataría su propio turno) | ✅ **permitido** |
-| Reiniciar `codex-web-v7.service` | — | ❌ (mataría el turno que lo pide) |
-| `codex-web`, `codex-web-v4`, `sshd`, `tailscaled`, `dbus`, `codex-webv2` | ❌ | ❌ |
+| | Por qué |
+| --- | --- |
+| `codex-web`, `codex-web-v4`, `codex-webv2` (`/opt`, `/var/lib`, `/etc`) | producción de verdad |
+| `codex-web.service`, `codex-web-v4.service`, `sshd`, `tailscaled`, `dbus` | no se reinician |
+| v7 **sobre sí mismo** (`/opt`, `/var/lib`, `/etc` de v7) | un sistema que se modifica a sí mismo se queda sin taller |
+| `codex-web-v7.service` | reiniciarse mataría el turno que lo pide |
+| Los **cuatro** helpers de root (`codex-v6-*`, `codex-v7-*`) | si v7 pudiera escribirlos, la lista negra dejaría de existir: sería root total |
+| `/etc/sudoers(.d)`, `/etc/shadow`, `/etc/passwd`, `/etc/ssh`, `/root`, `/boot`, `/etc/systemd`, `/proc`, `/sys`, `/dev` | lo de siempre |
 
-`git` funciona sobre v6 desde v7: hay `safe.directory` para `/opt/codex-web-v6` y
-`/opt/codex-web-v7` en `/var/lib/codex-web-v7/.gitconfig`.
+**El límite fino NO es esta lista: es el CONTRATO de cada especialista**, aplicado por
+`jaula.js` en un namespace de montaje nuevo por turno. Esto solo marca **el techo de lo que
+`Arqui Mariana` puede repartir**. Un especialista con contrato a `/opt/codex-web-v6/src/db.js`
+no puede tocar nada más, aunque la ACL del usuario alcance a todo v6.
+
+### 1-ter. Respaldo de v6
+
+Antes de abrir la autoridad se dejó en `/var/lib/codex-web-v7/backups/`:
+
+- `v6-codigo-<fecha>.tar.gz` — el árbol de `/opt/codex-web-v6`
+- `v6-base-<fecha>.db` — la base, copiada en caliente con `VACUUM INTO` (un `cp` saldría a
+  medias: va en WAL). Verificada: contiene `ZYNERVOX-DIALER` y `Viexperu`
+- `v6-config-<fecha>.tar.gz` — `/etc/codex-web-v6`
+
+Para restaurar el código: `tar xzf <respaldo> -C /opt`. Para la base: parar v6, copiar el
+`.db` sobre `/var/lib/codex-web-v6/v4.db`, borrar `-wal` y `-shm`, arrancar.
 
 ### 2. El unit cierra lo que v6 deja abierto
 
