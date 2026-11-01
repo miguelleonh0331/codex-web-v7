@@ -1,0 +1,1267 @@
+:root{
+  --bg:#0f1115; --bg2:#151821; --bg3:#1c2029; --line:#262b36;
+  --fg:#e6e9ef; --muted:#8b93a7; --accent:#5b9dff; --accent2:#2bd4a0;
+  --warn:#ffb020; --err:#ff6b6b; --peer:#b98cff;
+  --radius:10px; --font:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;
+  /* Texto sobre un fondo de color: en oscuro va tinta, en claro va papel. */
+  --sobre-acento:#06101f;
+  --sobre-aviso:#241a05;
+  --aviso-texto:#ffd79a;
+  /* Superficies que antes iban con el color escrito a mano. */
+  --panel-hondo:#0c0e13;
+  --linea-chat:var(--linea-chat);
+  --vidrio:rgba(10,13,17,.92);
+  --vidrio-fuerte:rgba(10,13,17,.94);
+  --bloque:rgba(0,0,0,.55);
+  /* Lluvia de caracteres del fondo. */
+  --matrix:#2bd4a0;
+  --matrix-brillo:#9ff5cf;
+  --matrix-estela:rgba(8,10,13,0.08);
+  --borde-sel:#fff;
+  /* Zona de conversacion. Estaba todo escrito a pelo y era lo que dejaba
+     letras negras sobre fondo negro al cambiar de tema. */
+  --chat-fondo:#080a0d;
+  --campo-fondo:#05070a;
+  --campo-foco:#2bd4a0;
+  --bloque-fondo:#0b0e13;
+  --bloque-texto:#d7e3f4;
+  --dicho:#cad5df;
+  --dicho-mio:#e6f4ec;
+  --dicho-sistema:#f2dcac;
+  --dicho-par:#d9d0ee;
+  --sep:#7e8a9c;
+  --hora:#79838f;
+  --enlace:#6fe3b0;
+  --ruta:#8fd6b4;
+  --ruta-borde:#3b5e4e;
+  --borde-mio:#2bd4a0;
+  --borde-suyo:#3d6ea8;
+  --cita-fondo:#070910;
+  --linea-tenue:rgba(255,255,255,.06);
+  --tab-apagada:#aab2c5;
+  --mal:#ff8080;
+  --inseguro-fondo:#2a2113; --inseguro-borde:#5a4a1e; --inseguro-texto:#e8d9a8;
+  /* Para que el navegador pinte barras, menus y autorelleno acordes. */
+  color-scheme: dark;
+}
+*{box-sizing:border-box}
+body{margin:0;font-family:var(--font);background:var(--bg);color:var(--fg);height:100vh;overflow:hidden}
+button{font:inherit;cursor:pointer;border:1px solid var(--line);background:var(--bg3);color:var(--fg);
+  padding:.5rem .8rem;border-radius:var(--radius)}
+button:hover{border-color:var(--accent)}
+button.primary{background:var(--accent);border-color:var(--accent);color:var(--sobre-acento);font-weight:600}
+input,textarea{font:inherit;background:var(--bg);color:var(--fg);border:1px solid var(--line);
+  border-radius:var(--radius);padding:.55rem .7rem;width:100%}
+input:focus,textarea:focus{outline:none;border-color:var(--accent)}
+.muted{color:var(--muted)}
+.error{color:var(--err);min-height:1.2em;font-size:.85rem;margin:.4rem 0 0}
+
+.overlay{position:fixed;inset:0;display:grid;place-items:center;background:var(--bg);z-index:10}
+.card{background:var(--bg2);border:1px solid var(--line);border-radius:14px;padding:2rem;width:min(360px,90vw);
+  display:flex;flex-direction:column;gap:.8rem}
+.card h1{margin:0;font-size:1.3rem}
+
+#app{display:grid;grid-template-columns:260px 1fr 320px;height:100vh}
+
+.sidebar{background:var(--bg2);border-right:1px solid var(--line);display:flex;flex-direction:column;padding:1rem;gap:.8rem;overflow:hidden}
+.brand{display:flex;align-items:center;gap:.6rem}
+.brand small{display:block;font-size:.72rem}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--accent2);box-shadow:0 0 10px var(--accent2)}
+.agents{display:flex;flex-direction:column;gap:.35rem;overflow-y:auto;flex:1}
+.agent{display:flex;flex-direction:column;gap:.15rem;padding:.55rem .65rem;border-radius:var(--radius);
+  border:1px solid transparent;cursor:pointer}
+.agent:hover{background:var(--bg3)}
+.agent.sel{background:var(--bg3);border-color:var(--accent)}
+.agent .n{font-weight:600;font-size:.9rem;display:flex;align-items:center;gap:.4rem}
+.agent .a{font-size:.74rem;color:var(--muted)}
+.pill{width:7px;height:7px;border-radius:50%;background:var(--muted);flex:0 0 auto}
+.pill.working{background:var(--warn);animation:pulse 1.1s infinite}
+.pill.idle{background:var(--accent2)}
+@keyframes pulse{50%{opacity:.25}}
+.status{font-size:.74rem;border-top:1px solid var(--line);padding-top:.6rem}
+
+.chat{display:flex;flex-direction:column;overflow:hidden}
+.chat-head{display:flex;justify-content:space-between;align-items:center;gap:1rem;
+  padding:.9rem 1.2rem;border-bottom:1px solid var(--line);background:var(--bg2)}
+.chat-head h2{margin:0;font-size:1rem}
+.chat-actions{display:flex;gap:.4rem}
+.chat-actions button{font-size:.8rem;padding:.35rem .6rem}
+
+/* Boton de icono: cuadrado, sin texto. El trazo hereda el color del boton
+   con currentColor, asi que .peligro o el estado activo lo tinen solos sin
+   una regla por cada tema. */
+.chat-actions .ico{display:flex;align-items:center;justify-content:center;
+  width:34px;height:34px;padding:0;border-radius:8px;flex:0 0 auto}
+.chat-actions .ico svg{width:18px;height:18px;display:block;
+  fill:none;stroke:currentColor;stroke-width:2;
+  stroke-linecap:round;stroke-linejoin:round}
+/* Compositor abierto a mano mientras trabaja: el boton se queda encendido
+   para que se vea que es un estado, no un clic que no hizo nada. */
+.chat-actions .ico.activo{border-color:var(--accent);color:var(--accent)}
+
+/* "Esta trabajando", debajo del ultimo mensaje. Ocupa el sitio que deja el
+   cuadro de escribir al esconderse, asi que la pantalla no da un salto. */
+.trabajando{display:flex;align-items:center;gap:.6rem;
+  padding:.5rem .2rem;color:var(--muted);font-size:.84rem}
+.trabajando .puntos{display:inline-flex;gap:.3rem;align-items:center}
+.trabajando .puntos i{width:7px;height:7px;border-radius:50%;
+  background:var(--accent2);display:block;animation:latido 1.2s infinite ease-in-out}
+.trabajando .puntos i:nth-child(2){animation-delay:.18s}
+.trabajando .puntos i:nth-child(3){animation-delay:.36s}
+@keyframes latido{
+  0%,60%,100%{opacity:.25;transform:translateY(0)}
+  30%{opacity:1;transform:translateY(-4px)}
+}
+/* Quien prefiere no ver animaciones no las ve: el aviso sigue leyendose. */
+@media (prefers-reduced-motion:reduce){
+  .trabajando .puntos i{animation:none;opacity:.8}
+}
+.messages{flex:1;overflow-y:auto;padding:1.2rem;display:flex;flex-direction:column;gap:.9rem}
+.composer{display:flex;gap:.6rem;padding:.9rem 1.2rem;border-top:1px solid var(--line);background:var(--bg2)}
+.composer textarea{resize:vertical}
+.composer button{align-self:flex-end}
+
+.panel{background:var(--bg2);border-left:1px solid var(--line);display:flex;flex-direction:column;overflow:hidden}
+.tabs{display:flex;border-bottom:1px solid var(--line)}
+.tab{flex:1;border:none;border-radius:0;background:transparent;font-size:.78rem;padding:.7rem .3rem;color:var(--muted)}
+.tab.active{color:var(--fg);box-shadow:inset 0 -2px 0 var(--accent)}
+.tab-body{flex:1;overflow-y:auto;padding:.8rem;display:flex;flex-direction:column;gap:.6rem}
+.item{border:1px solid var(--line);border-radius:var(--radius);padding:.6rem .7rem;font-size:.8rem;background:var(--bg)}
+.item .hdr{display:flex;justify-content:space-between;gap:.5rem;margin-bottom:.35rem;font-size:.72rem;color:var(--muted)}
+.item .flow{color:var(--peer);font-weight:600}
+.item.blocked{border-color:var(--err)}
+.item .body{white-space:pre-wrap;line-height:1.4;max-height:7.5em;overflow:hidden}
+
+dialog{background:var(--bg2);color:var(--fg);border:1px solid var(--line);border-radius:14px;
+  width:min(560px,92vw);padding:1.4rem}
+dialog::backdrop{background:rgba(0,0,0,.6)}
+dialog h3{margin:0 0 1rem}
+dialog label{display:block;margin-bottom:.8rem;font-size:.82rem;color:var(--muted)}
+dialog label input,dialog label textarea{margin-top:.3rem;color:var(--fg)}
+dialog menu{display:flex;justify-content:flex-end;gap:.6rem;padding:0;margin:1rem 0 0}
+
+/* ------------------------------------------------------------------ movil */
+
+.icon-btn{display:none;font-size:1.5rem;line-height:1;padding:.1rem .55rem;border-radius:999px}
+.chat-title{min-width:0}
+.chat-title h2{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mobile-nav{display:none}
+
+@media (max-width:900px){
+  body{height:100dvh}
+  /* El montaje en rejilla esta al final del archivo: ahi se define el alto. */
+  .sidebar,.chat,.panel{border:none;display:none}
+  .sidebar{border-right:none}
+  body.view-agents .sidebar,
+  body.view-chat   .chat,
+  body.view-panel  .panel{display:flex}
+
+  .sidebar{padding-top:calc(1rem + env(safe-area-inset-top))}
+  .chat-head{padding-top:calc(.9rem + env(safe-area-inset-top));gap:.5rem}
+  .tabs{padding-top:env(safe-area-inset-top)}
+
+  .chat-actions button{font-size:.72rem;padding:.3rem .5rem}
+  .messages{padding:.9rem}
+  .composer{padding:.7rem .9rem}
+  .composer textarea{font-size:16px}          /* evita el zoom automatico en iOS */
+  .composer button{padding:.6rem 1rem}
+
+  .agent{padding:.8rem .7rem}                  /* objetivos tactiles mayores */
+  .agent .n{font-size:1rem}
+  .tab{padding:.9rem .3rem;font-size:.85rem}
+
+  .mobile-nav{
+    display:grid;grid-template-columns:repeat(3,1fr);
+    position:fixed;left:0;right:0;bottom:0;z-index:5;
+    background:var(--bg2);border-top:1px solid var(--line);
+    padding-bottom:env(safe-area-inset-bottom)
+  }
+  .mobile-nav button{
+    border:none;border-radius:0;background:transparent;color:var(--muted);
+    display:flex;flex-direction:column;align-items:center;gap:.15rem;
+    font-size:.68rem;padding:.55rem .2rem;min-height:58px
+  }
+  .mobile-nav button span{font-size:1.15rem;line-height:1}
+  .mobile-nav button.active{color:var(--fg)}
+  .mobile-nav button.active span{filter:drop-shadow(0 0 6px var(--accent))}
+  .mobile-nav button.avisa{color:var(--peer)}
+
+  dialog{width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;border-radius:0;
+    margin:0;padding:1.1rem;padding-top:calc(1.1rem + env(safe-area-inset-top))}
+  dialog label textarea{min-height:9rem}
+  dialog menu{position:sticky;bottom:0;background:var(--bg2);padding-bottom:env(safe-area-inset-bottom)}
+}
+
+@media (max-width:900px) and (orientation:landscape){
+  .mobile-nav button{min-height:50px;flex-direction:row;gap:.4rem}
+}
+
+/* En pantallas muy anchas el panel lateral no necesita crecer mas */
+@media (min-width:1600px){
+  #app{grid-template-columns:300px 1fr 380px}
+}
+
+/* ------------------------------------------------------- caras animadas */
+
+.cara{display:block;flex:0 0 auto;overflow:visible}
+.cara .cuerpo{transform-box:fill-box;transform-origin:center;
+  animation:flotar calc(var(--ritmo) * 2) ease-in-out infinite}
+.cara .ojos{transform-box:fill-box;transform-origin:center;
+  animation:parpadear var(--ritmo) infinite}
+.cara .bocas{transform-box:fill-box;transform-origin:center}
+.cara .antena-luz{transform-box:fill-box;transform-origin:center;
+  animation:latir calc(var(--ritmo) / 1.6) ease-in-out infinite}
+
+@keyframes parpadear{
+  0%,92%,100%{transform:scaleY(1)}
+  95%,97%{transform:scaleY(.08)}
+}
+@keyframes flotar{
+  0%,100%{transform:translateY(0) rotate(0deg)}
+  50%{transform:translateY(-2.5%) rotate(-1.2deg)}
+}
+@keyframes latir{
+  0%,100%{opacity:.55;transform:scale(.88)}
+  50%{opacity:1;transform:scale(1.12)}
+}
+
+/* Mientras el especialista trabaja: habla, se mueve mas y se le nota vivo */
+.cara.working .bocas{animation:hablar .42s ease-in-out infinite}
+.cara.working .cuerpo{animation-duration:1.1s}
+.cara.working .ojos{animation-duration:1.9s}
+@keyframes hablar{
+  0%,100%{transform:scaleY(.55) translateY(1px)}
+  50%{transform:scaleY(1.35) translateY(-1px)}
+}
+
+@media (prefers-reduced-motion:reduce){
+  .cara .cuerpo,.cara .ojos,.cara .bocas,.cara .antena-luz{animation:none}
+}
+
+/* Colocacion en cada sitio */
+.agent{flex-direction:row;align-items:center;gap:.6rem}
+.agent .txt{display:flex;flex-direction:column;gap:.1rem;min-width:0;flex:1}
+.agent .txt .n,.agent .txt .a{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.agent .cara{width:34px;height:34px}
+
+.chat-head .cara{width:40px;height:40px}
+.chat-head .chat-title{display:flex;align-items:center;gap:.7rem}
+.chat-head .chat-title .txt{min-width:0}
+
+.msg{position:relative}
+
+.msg .cara{width:28px;height:28px;margin-top:.1rem}
+.msg .cuerpo-msg{min-width:0;flex:1}
+
+.item .caritas{display:flex;align-items:center;gap:.3rem}
+.item .cara{width:20px;height:20px}
+
+#agent-dialog .vista-previa{display:flex;align-items:center;gap:.9rem;margin-bottom:1rem}
+#agent-dialog .vista-previa .cara{width:62px;height:62px}
+
+.dos-columnas{display:grid;grid-template-columns:1fr 1fr;gap:.8rem}
+.dos-columnas label{margin-bottom:0}
+select{font:inherit;background:var(--bg);color:var(--fg);border:1px solid var(--line);
+  border-radius:var(--radius);padding:.55rem .7rem;width:100%;margin-top:.3rem}
+select:focus{outline:none;border-color:var(--accent)}
+.agent .meta{font-size:.68rem;color:var(--muted);display:flex;gap:.35rem;flex-wrap:wrap}
+.agent .tag{background:var(--bg3);border-radius:4px;padding:0 .3rem}
+@media (max-width:900px){.dos-columnas{grid-template-columns:1fr}}
+
+/* -------------------------------------------------- avatares robot */
+.robot{display:block;flex:0 0 auto;overflow:visible}
+.robot .cuerpo{transform-box:fill-box;transform-origin:center;animation:flotar 3.4s ease-in-out infinite}
+.robot .antena-luz,.robot .nucleo{transform-box:fill-box;transform-origin:center;animation:latido 2.3s ease-in-out infinite}
+.robot .barrido{animation:barrer 4.2s linear infinite}
+.robot .ojos{transform-box:fill-box;transform-origin:center;animation:parpadeo 5.2s infinite}
+.robot .rayo,.robot .fuego{transform-box:fill-box;transform-origin:center;animation:latido 3s ease-in-out infinite}
+
+@keyframes flotar{0%,100%{transform:translateY(0)}50%{transform:translateY(-3%)}}
+@keyframes latido{0%,100%{opacity:.55;transform:scale(.9)}50%{opacity:1;transform:scale(1.1)}}
+@keyframes barrer{0%{transform:translateY(0);opacity:.05}50%{opacity:.18}100%{transform:translateY(32px);opacity:.05}}
+@keyframes parpadeo{0%,94%,100%{transform:scaleY(1)}96%,98%{transform:scaleY(.1)}}
+
+.robot.escucha .led-barra{transform-box:fill-box;transform-origin:center;animation:escuchar .9s ease-in-out infinite}
+.robot.escucha .ojos{animation:none}
+@keyframes escuchar{0%,100%{transform:scaleX(1)}50%{transform:scaleX(.55)}}
+
+.robot.piensa .led-arriba{transform-box:fill-box;transform-origin:center;animation:mirar-arriba 2.4s ease-in-out infinite}
+.robot.piensa .ojos{animation:none}
+.robot.piensa .punto{opacity:.2;animation:pensar 1.4s infinite}
+.robot.piensa .punto.p1{animation-delay:.18s}
+.robot.piensa .punto.p2{animation-delay:.36s}
+@keyframes mirar-arriba{0%,100%{transform:translate(0,0)}50%{transform:translate(2px,-2.5px)}}
+@keyframes pensar{0%,70%,100%{opacity:.2}35%{opacity:1}}
+
+.robot.responde .onda-barra{transform-box:fill-box;transform-origin:center;animation:hablar .5s ease-in-out infinite}
+.robot.responde .onda-barra.o1{animation-delay:.08s}
+.robot.responde .onda-barra.o2{animation-delay:.16s}
+.robot.responde .onda-barra.o3{animation-delay:.24s}
+.robot.responde .onda-barra.o4{animation-delay:.32s}
+@keyframes hablar{0%,100%{transform:scaleY(.45)}50%{transform:scaleY(1.5)}}
+
+.robot.alerta .ojos{animation:avisar .8s steps(1) infinite}
+@keyframes avisar{0%,60%{opacity:1}61%,100%{opacity:.35}}
+.robot.error .ojos{animation:apagon 1.6s infinite}
+@keyframes apagon{0%,46%,54%,100%{opacity:1}48%,52%{opacity:.2}}
+.robot.curioso .cuerpo{animation:flotar 3.4s ease-in-out infinite, ladear 3s ease-in-out infinite}
+@keyframes ladear{0%,100%{rotate:0deg}50%{rotate:-6deg}}
+
+@media (prefers-reduced-motion:reduce){.robot *{animation:none!important}}
+
+/* colocacion */
+.agent .robot{width:41px;height:41px}
+.chat-head .robot{width:48px;height:48px}
+
+.item .robot{width:25px;height:25px}
+#agent-dialog .vista-previa .robot{width:85px;height:85px}
+.previa-texto strong{display:block;font-size:.95rem}
+.previa-texto p{margin:.2rem 0 0;font-size:.76rem}
+
+.galeria-avatares{display:grid;grid-template-columns:repeat(auto-fill,minmax(53px,1fr));gap:.3rem;
+  max-height:152px;overflow-y:auto;margin-bottom:.9rem;padding:.3rem;
+  border:1px solid var(--line);border-radius:var(--radius);background:var(--bg)}
+.galeria-avatares button{padding:.15rem;border:2px solid transparent;border-radius:10px;background:transparent;line-height:0}
+.galeria-avatares button.sel{border-color:var(--accent);background:var(--bg3)}
+.galeria-avatares .robot{width:44px;height:44px}
+
+.colores{display:flex;flex-wrap:wrap;gap:.35rem;align-items:center;margin-top:.3rem}
+.colores button{width:24px;height:24px;border-radius:50%;padding:0;border:2px solid transparent}
+.colores button.sel{border-color:var(--borde-sel);box-shadow:0 0 0 2px var(--accent)}
+.colores input[type=color]{width:34px;height:26px;padding:0;border-radius:6px;cursor:pointer;background:var(--bg)}
+.colores .quitar{width:auto;height:26px;border-radius:13px;padding:0 .6rem;font-size:.72rem;border:1px solid var(--line);color:var(--muted)}
+
+/* ----------------------------------------------------- adjuntos del chat */
+.composer{align-items:stretch}
+.composer-cuerpo{flex:1;display:flex;flex-direction:column;gap:.5rem;min-width:0}
+.composer-acciones{display:flex;flex-direction:column;justify-content:flex-end;gap:.4rem}
+.composer-acciones .icon-btn{display:block;font-size:1.1rem;padding:.4rem .6rem;border-radius:var(--radius)}
+.composer.arrastrando{outline:2px dashed var(--accent);outline-offset:-6px;background:var(--bg3)}
+
+.adjuntos{display:flex;flex-wrap:wrap;gap:.45rem}
+.adj{position:relative;display:flex;align-items:center;gap:.4rem;background:var(--bg);border:1px solid var(--line);
+  border-radius:10px;padding:.3rem .5rem;font-size:.76rem;max-width:230px}
+.adj img{width:34px;height:34px;object-fit:cover;border-radius:6px;display:block}
+.adj .nom{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.adj .peso{color:var(--muted);font-size:.68rem}
+.adj .quitar-adj{border:none;background:transparent;color:var(--muted);padding:0 .2rem;font-size:1rem;line-height:1}
+.adj .quitar-adj:hover{color:var(--err)}
+.adj.subiendo{opacity:.55}
+
+.msg .adjuntos{margin-top:.5rem}
+.msg .adj{background:rgba(0,0,0,.25)}
+.msg .adj img{width:46px;height:46px}
+.msg a.adj{color:inherit;text-decoration:none}
+.msg a.adj:hover{border-color:var(--accent)}
+
+/* ------------------------------------------- modo de espera con caracter */
+/* Cada avatar arranca con su propio desfase (--retraso) para que el grupo
+   nunca parezca una sola animacion repetida quince veces. */
+.robot .gestos > g{opacity:0}
+.robot .cuerpo,.robot .ojos,.robot .gestos > g{animation-delay:var(--retraso,0s)}
+
+/* tranquilo: respira y mira de vez en cuando */
+.robot.t-tranquilo .cuerpo{animation:flotar calc(var(--ritmo) * 1.3) ease-in-out infinite}
+.robot.t-tranquilo .ojos{animation:parpadeo calc(var(--ritmo) * 1.9) infinite, ojear calc(var(--ritmo) * 4) ease-in-out infinite}
+
+/* nervioso: tiembla, mira a todos lados y parpadea mucho */
+.robot.t-nervioso .cuerpo{animation:flotar calc(var(--ritmo) * .55) ease-in-out infinite, tiritar 3.5s ease-in-out infinite}
+.robot.t-nervioso .ojos{animation:parpadeo calc(var(--ritmo) * .8) infinite, ojear calc(var(--ritmo) * 1.1) ease-in-out infinite}
+.robot.t-nervioso .antena-luz{animation:latido .9s ease-in-out infinite}
+
+/* dormilon: cabecea, cierra los ojos y le salen zetas */
+.robot.t-dormilon .cuerpo{animation:flotar calc(var(--ritmo) * 2.2) ease-in-out infinite, cabecear calc(var(--ritmo) * 2.2) ease-in-out infinite}
+.robot.t-dormilon .ojos{animation:dormitar calc(var(--ritmo) * 2.2) ease-in-out infinite}
+.robot.t-dormilon .g-zzz{animation:subir-zzz calc(var(--ritmo) * 2.2) ease-in-out infinite}
+
+/* alegre: rebota, canturrea y echa destellos */
+.robot.t-alegre .cuerpo{animation:rebotar calc(var(--ritmo) * .8) ease-in-out infinite}
+.robot.t-alegre .ojos{animation:parpadeo calc(var(--ritmo) * 1.2) infinite}
+.robot.t-alegre .g-nota{animation:flotar-nota calc(var(--ritmo) * 2.6) ease-in-out infinite}
+.robot.t-alegre .g-destello{animation:destellar calc(var(--ritmo) * 1.8) ease-in-out infinite}
+
+/* serio: casi inmovil; solo el barrido del visor delata que esta encendido */
+.robot.t-serio .cuerpo{animation:flotar calc(var(--ritmo) * 2.6) ease-in-out infinite}
+.robot.t-serio .ojos{animation:parpadeo calc(var(--ritmo) * 3.2) infinite}
+.robot.t-serio .barrido{animation:barrer calc(var(--ritmo) * 1.2) linear infinite}
+
+@keyframes ojear{
+  0%,58%,100%{transform:translateX(0)}
+  64%,72%{transform:translateX(-3.5px)}
+  80%,88%{transform:translateX(3.5px)}
+}
+@keyframes tiritar{
+  0%,88%,100%{transform:translateX(0)}
+  90%,94%{transform:translateX(1.4px)}
+  92%,96%{transform:translateX(-1.4px)}
+}
+@keyframes cabecear{
+  0%,100%{transform:translateY(0) rotate(0deg)}
+  45%{transform:translateY(4%) rotate(5deg)}
+  55%{transform:translateY(3%) rotate(4deg)}
+}
+@keyframes dormitar{
+  0%,34%{transform:scaleY(1)}
+  42%,88%{transform:scaleY(.12)}
+  96%,100%{transform:scaleY(1)}
+}
+@keyframes subir-zzz{
+  0%,44%{opacity:0;transform:translate(0,6px) scale(.7)}
+  60%{opacity:.95}
+  88%{opacity:0;transform:translate(6px,-14px) scale(1.1)}
+  100%{opacity:0}
+}
+@keyframes rebotar{
+  0%,100%{transform:translateY(0) scaleY(1)}
+  40%{transform:translateY(-7%) scaleY(1.03)}
+  55%{transform:translateY(0) scaleY(.96)}
+}
+@keyframes flotar-nota{
+  0%,62%{opacity:0;transform:translate(0,4px)}
+  74%{opacity:.95}
+  96%{opacity:0;transform:translate(-8px,-16px) rotate(-12deg)}
+  100%{opacity:0}
+}
+@keyframes destellar{
+  0%,70%{opacity:0;transform:scale(.6)}
+  80%{opacity:.9;transform:scale(1.1)}
+  92%,100%{opacity:0;transform:scale(.7)}
+}
+
+/* Trabajando manda el estado: la personalidad se calla y todos piensan igual. */
+.robot.piensa .cuerpo,.robot.escucha .cuerpo,.robot.responde .cuerpo{animation:flotar 2.2s ease-in-out infinite}
+.robot.piensa .gestos > g,.robot.escucha .gestos > g,
+.robot.responde .gestos > g,.robot.error .gestos > g,.robot.alerta .gestos > g{animation:none;opacity:0}
+
+/* ------------------------------------- cinta de trabajo en la fila del agente */
+/* Ocupa exactamente el alto de la linea de area, para que la fila no de un salto
+   al empezar a trabajar. */
+.agent .cinta{position:relative;display:block;height:1.15em;overflow:hidden;
+  font-size:.74rem;mask-image:linear-gradient(90deg,transparent,#000 12%,#000 88%,transparent);
+  -webkit-mask-image:linear-gradient(90deg,transparent,#000 12%,#000 88%,transparent)}
+.agent .cinta .fila{display:inline-flex;gap:.7rem;white-space:nowrap;will-change:transform;
+  animation:cinta-correr 14s linear infinite}
+.agent .cinta .w0{color:var(--accent);opacity:.95}
+.agent .cinta .w1{color:var(--muted);opacity:.55}
+.agent .cinta .w2{color:var(--accent2);opacity:.75}
+.agent .cinta .w0,.agent .cinta .w1,.agent .cinta .w2{animation:cinta-latir 2.6s ease-in-out infinite}
+.agent .cinta .w1{animation-delay:.5s}
+.agent .cinta .w2{animation-delay:1.1s}
+
+/* hilo luminoso que barre por debajo */
+.agent .cinta .hilo{position:absolute;left:0;bottom:0;height:1.5px;width:38%;border-radius:2px;
+  background:linear-gradient(90deg,transparent,var(--accent),transparent);
+  animation:cinta-hilo 2.2s ease-in-out infinite}
+
+@keyframes cinta-correr{from{transform:translateX(0)}to{transform:translateX(-50%)}}
+@keyframes cinta-latir{0%,100%{filter:brightness(1)}50%{filter:brightness(1.6)}}
+@keyframes cinta-hilo{0%{transform:translateX(-110%)}100%{transform:translateX(290%)}}
+
+@media (prefers-reduced-motion:reduce){
+  .agent .cinta .fila,.agent .cinta .hilo,.agent .cinta span{animation:none}
+}
+
+/* ------------------------------------------------------------- proveedor */
+.prov-estado{background:var(--bg);border:1px solid var(--line);border-radius:var(--radius);
+  padding:.8rem .9rem;font-size:.85rem;line-height:1.6;margin-bottom:1rem}
+.prov-estado .fila{display:flex;justify-content:space-between;gap:1rem}
+.prov-estado .k{color:var(--muted)}
+.prov-estado .bien{color:var(--accent2)}
+.prov-estado .mal{color:var(--err)}
+.prov-url{background:var(--bg);border:1px solid var(--accent);border-radius:var(--radius);
+  padding:.6rem .7rem;margin:.6rem 0;word-break:break-all;font-size:.74rem}
+.prov-url a{color:var(--accent)}
+#btn-proveedor{text-align:left}
+#btn-proveedor.aviso{border-color:var(--err);color:var(--err)}
+
+/* ------------------------------------------------- limites de uso */
+.prov-limites{display:flex;flex-direction:column;gap:.7rem;margin-bottom:1rem}
+.lim{background:var(--bg);border:1px solid var(--line);border-radius:var(--radius);padding:.6rem .7rem}
+.lim .cab{display:flex;justify-content:space-between;align-items:baseline;gap:.6rem;font-size:.8rem;margin-bottom:.4rem}
+.lim .cab b{font-weight:600}
+.lim .reloj{font-variant-numeric:tabular-nums;color:var(--accent);font-size:.82rem}
+.lim .barra{height:6px;border-radius:3px;background:var(--bg3);overflow:hidden}
+.lim .barra i{display:block;height:100%;background:linear-gradient(90deg,var(--accent2),var(--accent));border-radius:3px;
+  transition:width .4s ease}
+.lim .barra.alto i{background:linear-gradient(90deg,var(--warn),var(--err))}
+.lim .nota{font-size:.7rem;color:var(--muted);margin-top:.35rem}
+.lim.sobreuso{border-color:var(--warn)}
+.uso-mini{display:block;font-size:.66rem;color:var(--muted);margin-top:.15rem;font-variant-numeric:tabular-nums}
+
+/* ------------------------------------------------- actividad y contexto */
+.check{display:inline-flex;align-items:center;gap:.35rem;font-size:.76rem;color:var(--muted);
+  cursor:pointer;user-select:none;white-space:nowrap}
+.check input{width:auto;margin:0;accent-color:var(--accent)}
+
+.actividad{max-height:34vh;overflow-y:auto;border-top:1px solid var(--line);background:var(--panel-hondo);
+  padding:.5rem .9rem;font-size:.76rem;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.actividad .act{display:flex;gap:.5rem;padding:.18rem 0;align-items:baseline;border-bottom:1px solid rgba(255,255,255,.03)}
+.actividad .hora{color:var(--muted);font-size:.68rem;flex:0 0 auto}
+.actividad .herr{color:var(--accent2);flex:0 0 auto}
+.actividad .res{color:var(--fg);opacity:.85;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;cursor:pointer}
+.actividad .res.abierto{white-space:pre-wrap;opacity:1}
+.actividad .vacia{color:var(--muted);padding:.4rem 0}
+
+.ctx{display:block;height:3px;border-radius:2px;background:var(--bg3);margin-top:.3rem;overflow:hidden}
+.ctx i{display:block;height:100%;background:var(--accent);border-radius:2px;transition:width .5s ease}
+.ctx.medio i{background:var(--warn)}
+.ctx.alto i{background:var(--err)}
+
+button.peligro{border-color:var(--err);color:var(--err)}
+button.peligro:hover{background:rgba(255,107,107,.12);border-color:var(--err)}
+.msg.system{border-color:var(--warn)}
+
+/* --------------------------------------------- codigo, enlaces y rutas */
+.msg .bloque{margin:.55rem 0;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--bloque-fondo)}
+.msg .bloque-cab{display:flex;justify-content:space-between;align-items:center;gap:.6rem;
+  padding:.3rem .5rem .3rem .7rem;background:rgba(255,255,255,.03);border-bottom:1px solid var(--line);
+  font-size:.68rem;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+/* Tope de alto: un volcado de doscientas lineas empujaba la conversacion
+   entera fuera de la pantalla. Con tope, se desplaza dentro de su caja. */
+.msg .bloque pre{margin:0;padding:.7rem .8rem;overflow:auto;max-height:50vh}
+.msg .bloque code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.78rem;
+  white-space:pre;color:var(--bloque-texto)}
+button.copiar{font-size:.68rem;padding:.2rem .55rem;border-radius:6px;text-transform:none;letter-spacing:0}
+button.copiar.copiado{border-color:var(--accent2);color:var(--accent2)}
+
+.msg code.copiable{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.82em;
+  background:rgba(255,255,255,.07);border-radius:4px;padding:.05em .35em;cursor:pointer}
+.msg .ruta{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.86em;
+  border-bottom:1px dotted var(--muted);cursor:pointer}
+.msg code.copiable:hover,.msg .ruta:hover{background:rgba(91,157,255,.18)}
+.msg .copiado{background:rgba(43,212,160,.25)!important}
+.msg a{color:var(--accent);text-decoration:underline;text-underline-offset:2px;word-break:break-all}
+.msg a:hover{color:var(--accent2)}
+
+/* botón de copiar en cada mensaje: discreto hasta que pasas por encima */
+button.copiar-msg{margin-left:auto;font-size:.64rem;padding:.1rem .4rem;border-radius:5px;
+  text-transform:none;letter-spacing:0;color:var(--muted);border-color:transparent;background:transparent;
+  opacity:0;transition:opacity .15s ease}
+.msg:hover button.copiar-msg,button.copiar-msg:focus{opacity:1}
+button.copiar-msg:hover{color:var(--fg);border-color:var(--line);background:var(--bg3)}
+button.copiar-msg.copiado{color:var(--accent2);border-color:var(--accent2);opacity:1}
+@media (max-width:900px){button.copiar-msg{opacity:.65}}
+
+/* ------------------------------------------------ avisos sin leer */
+.agent{position:relative}
+.agent .aviso{position:absolute;right:.5rem;top:.5rem;min-width:18px;height:18px;border-radius:9px;
+  background:var(--err);color:#fff;font-size:.66rem;font-weight:700;display:flex;align-items:center;
+  justify-content:center;padding:0 .3rem;box-shadow:0 0 0 2px var(--bg2);animation:pulso-aviso 1.8s ease-in-out infinite}
+.agent.sel .aviso{animation:none}
+@keyframes pulso-aviso{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(1.14);opacity:.8}}
+.agent.pendiente .n{color:var(--fg)}
+.agent.pendiente{background:rgba(255,107,107,.07)}
+.status{display:flex;flex-direction:column;gap:.45rem;align-items:flex-start}
+#sonido-caja{font-size:.72rem}
+@media (prefers-reduced-motion:reduce){.agent .aviso{animation:none}}
+
+.aviso-version{position:fixed;top:0;left:0;right:0;z-index:50;background:var(--warn);color:var(--sobre-aviso);
+  font-size:.82rem;font-weight:600;padding:.5rem .9rem;display:flex;gap:.7rem;align-items:center;
+  justify-content:center}
+.aviso-version button{background:var(--sobre-aviso);color:var(--aviso-texto);border-color:var(--sobre-aviso);font-size:.76rem;padding:.25rem .7rem}
+
+.menu-editar{flex-wrap:wrap;align-items:center;gap:.6rem}
+.menu-editar .separa{flex:1}
+#purgar-caja{font-size:.72rem}
+
+/* ------------------------------------------------------------ menciones */
+.caja-escribir{position:relative;flex:1;display:flex;flex-direction:column}
+.menciones{position:absolute;bottom:calc(100% + .35rem);left:0;right:0;max-height:220px;overflow-y:auto;
+  background:var(--bg2);border:1px solid var(--accent);border-radius:var(--radius);z-index:20;
+  box-shadow:0 12px 32px rgba(0,0,0,.5)}
+.menciones .op{display:flex;align-items:center;gap:.55rem;padding:.4rem .6rem;cursor:pointer;font-size:.84rem}
+.menciones .op:hover,.menciones .op.sel{background:var(--bg3)}
+.menciones .op .robot{width:26px;height:26px}
+.menciones .op .a{color:var(--muted);font-size:.72rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.msg .mencion{color:var(--accent);background:rgba(91,157,255,.14);border-radius:4px;padding:0 .25em;font-weight:600}
+
+/* Ojo con esta caja: lleva flex:1 y min-width:0, asi que se encoge hasta
+   cero si un hermano se niega a ceder sitio. Sin overflow:hidden el nombre
+   se sale de su propio hueco y lo pinta encima quien venga detras. Paso:
+   el reloj con el aviso de cuota dentro tapaba "Masterchief" y se quedaba
+   ademas con sus clics, de modo que renombrar la instalacion no funcionaba. */
+.marca-texto{min-width:0;flex:1;overflow:hidden}
+#app-nombre{cursor:pointer;border-bottom:1px dotted transparent;
+  display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#app-nombre:hover{border-bottom-color:var(--muted)}
+#app-nombre-edit{font:inherit;font-weight:700;padding:.1rem .3rem;width:100%}
+
+/* la salida vive ahora en el panel derecho */
+/* --------------------------------- lo que esta lanzando ahora mismo ------
+   Ocupa el hueco del cuadro de escribir mientras trabaja. Solo la ORDEN,
+   nunca su salida: con el resultado detras, lo que se busca —que esta
+   intentando hacer— queda enterrado entre volcados de texto.
+
+   Letra pequeña a proposito: en esta franja baja, bajar de .74 a .66rem es
+   pasar de seis lineas visibles a once. */
+.tira-cli{flex:0 0 auto;border-top:1px solid var(--line);background:var(--panel-hondo);
+  padding:.45rem 1.2rem .6rem;display:flex;flex-direction:column;gap:.25rem;
+  max-height:min(34vh,15rem);position:relative;min-height:3.2rem}
+/* Con un alto puesto a mano manda ese, no el tope de reparto. */
+.tira-cli.medida{max-height:none}
+
+/* Asa de estirar. Ocupa todo el borde superior y sobresale un poco hacia
+   arriba: una franja de 4px se falla con el raton y es inalcanzable con el
+   dedo. Se pinta solo una marquita en el centro. */
+.tira-asa{position:absolute;left:0;right:0;top:-5px;height:12px;cursor:row-resize;
+  touch-action:none;z-index:2;display:flex;align-items:center;justify-content:center}
+.tira-asa::before{content:"";width:46px;height:3px;border-radius:999px;
+  background:var(--line);transition:background .15s}
+.tira-asa:hover::before,.tira-asa:focus-visible::before{background:var(--accent2)}
+.tira-asa:focus-visible{outline:none}
+/* Mientras se arrastra, nada de seleccionar texto por el camino. */
+body.estirando{user-select:none;cursor:row-resize}
+.tira-cab{display:flex;align-items:baseline;justify-content:space-between;gap:.6rem;flex:0 0 auto}
+.tira-tit{font-size:.62rem;letter-spacing:.09em;text-transform:uppercase;color:var(--muted)}
+.tira-quieto{font-size:.64rem;color:var(--muted);font-variant-numeric:tabular-nums}
+.tira-quieto.alarma{color:var(--warn)}
+.tira-lineas{flex:1;overflow-y:auto;font-family:ui-monospace,SFMono-Regular,Menlo,"Cascadia Mono",monospace;
+  font-size:.66rem;line-height:1.5}
+
+.tira-lineas .tl{display:flex;gap:.45rem;align-items:flex-start;padding:.1rem 0}
+.tira-lineas .sig{color:var(--accent2);flex:0 0 auto;user-select:none}
+/* pre-wrap y no pre: el comando conserva SUS saltos (un python -c de varias
+   lineas es justo donde se lee la intencion) pero una linea larguisima
+   sigue partiendo en vez de sacar una barra horizontal. */
+.tira-lineas .cmd{flex:1;min-width:0;white-space:pre-wrap;word-break:break-word;
+  overflow-wrap:anywhere;color:var(--fg)}
+/* Lo que no es consola se distingue de un vistazo: sin "$" y con el verbo
+   delante. Si no, un fichero reescrito con una herramienta propia pareceria
+   un comando que nadie escribio. */
+.tira-lineas .tl.fich .verbo{flex:0 0 auto;color:var(--muted);min-width:4.6rem}
+.tira-lineas .tl.fich .ruta{flex:1;min-width:0;color:var(--ruta);
+  white-space:pre-wrap;word-break:break-all;overflow-wrap:anywhere}
+
+@media (max-width:900px){
+  .tira-cli{padding:.4rem .7rem .5rem;max-height:30vh}
+  .tira-lineas .tl.fich .verbo{min-width:4rem}
+}
+
+/* ---------------------------------------- la consola del CLI, en vivo ----
+   El scroll es de la lista, no de la pestana: la cabecera con el reloj de
+   "sin novedad" tiene que quedarse a la vista, porque es lo que dice si algo
+   se atasco y leerlo no puede depender de donde este el scroll. */
+#tab-salida{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.74rem;
+  background:var(--panel-hondo);gap:0;overflow:hidden}
+.cli-cab{display:flex;align-items:center;justify-content:space-between;gap:.6rem;
+  padding:0 0 .4rem;border-bottom:1px solid var(--line);flex:0 0 auto}
+.cli-turno{color:var(--muted);font-size:.7rem}
+.cli-quieto{color:var(--muted);font-size:.7rem;font-variant-numeric:tabular-nums}
+.cli-quieto.alarma{color:var(--warn)}
+.cli-lineas{flex:1;overflow-y:auto;padding-top:.3rem}
+.cli-lineas .vacia{color:var(--muted);padding:.4rem 0}
+
+.cli{display:flex;gap:.5rem;padding:.22rem 0;align-items:flex-start;
+  border-bottom:1px solid var(--linea-tenue)}
+.cli .hora{color:var(--muted);font-size:.66rem;flex:0 0 auto;padding-top:.12rem;
+  font-variant-numeric:tabular-nums}
+.cli .que{flex:1;min-width:0;line-height:1.45;
+  white-space:pre-wrap;word-break:break-word;overflow-wrap:anywhere;
+  display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+.cli .que.hay-mas{cursor:pointer}
+.cli .que.abierto{display:block;-webkit-line-clamp:unset;overflow:visible;
+  background:var(--cita-fondo);border-left:2px solid var(--accent2);
+  padding:.35rem .5rem;margin:.15rem 0}
+/* Un color por tipo: de un vistazo se distingue lo que PIDE de lo que
+   RECIBE, que es lo que se viene a mirar aqui. */
+.cli.herramienta .que{color:var(--accent2)}
+.cli.resultado .que{color:var(--fg);opacity:.75}
+.cli.pensando .que{color:var(--muted);font-style:italic}
+.cli.dice .que{color:var(--fg)}
+.cli.sistema .que{color:var(--accent)}
+.cli.error .que{color:var(--err)}
+.cli.otro .que{color:var(--muted)}
+/* A pantalla completa sobra sitio: se enseñan muchas mas lineas de golpe. */
+body.panel-ancho .cli .que{-webkit-line-clamp:16;line-height:1.5}
+
+.fila-botones{display:flex;gap:.4rem}
+.fila-botones button{flex:1;font-size:.76rem;padding:.4rem .3rem}
+
+/* ===================================================== centro: terminal */
+.chat{position:relative;background:var(--chat-fondo)}
+.matrix{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:0;opacity:.14}
+.chat-head,.messages,.composer{position:relative;z-index:1}
+
+.chat-head{background:var(--vidrio);border-bottom:1px solid var(--linea-chat)}
+.messages{font-family:ui-monospace,SFMono-Regular,Menlo,"Cascadia Mono",monospace;
+  background:transparent;gap:.55rem}
+
+/* los mensajes dejan de ser burbujas y pasan a ser lineas de consola */
+.messages 
+.messages .msg.user{align-self:stretch;background:transparent;border-left-color:var(--borde-mio)}
+.messages .msg.assistant{border-left-color:var(--borde-suyo)}
+.messages .msg.peer{border-left-color:var(--peer);background:transparent}
+.messages .msg.system{align-self:stretch;border-left-color:var(--warn);background:rgba(255,176,32,.05)}
+
+.messages .msg a{color:var(--enlace)}
+.messages .msg .bloque{background:var(--bloque);border-color:var(--linea-chat)}
+.messages .msg .ruta{color:var(--ruta);border-bottom-color:var(--ruta-borde)}
+
+/* el cuadro de escritura, como una linea de comandos */
+.composer{background:var(--vidrio-fuerte);border-top:1px solid var(--linea-chat)}
+.composer textarea{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--campo-fondo);
+  border-color:var(--linea-chat);border-radius:4px}
+.composer textarea:focus{border-color:var(--campo-foco);box-shadow:0 0 0 1px color-mix(in srgb,var(--campo-foco) 25%,transparent)}
+.composer button[type=submit]{border-radius:4px}
+
+@media (prefers-reduced-motion:reduce){.matrix{display:none}}
+
+/* ====== la franja de color ocupa el turno entero, no solo el texto ===== */
+.messages{display:block;padding:.6rem 0}
+
+.messages .msg{
+  display:block;width:100%;margin:0;border-radius:0;font-size:.86rem;line-height:1.6;
+  padding:.38rem 1.1rem;
+  border-left:3px solid var(--color-quien,transparent);
+  background-color:color-mix(in srgb, var(--color-quien, #5b9dff) 9%, transparent);
+}
+.messages .msg + .msg{margin-top:2px}
+.messages .msg::before,.messages .msg::after{content:none}
+.messages .msg .robot{display:none}
+.messages .msg:hover{background-color:color-mix(in srgb, var(--color-quien, #5b9dff) 16%, transparent)}
+
+/* lo tuyo, a la derecha dentro de su franja */
+.messages .msg.user{border-left:none;border-right:3px solid var(--color-quien,var(--borde-mio));text-align:right}
+
+/* La respuesta del especialista aprovecha todo el ancho del chat; lo tuyo se
+   queda recogido a la derecha para distinguirse de un vistazo. */
+/* Sin sangria francesa: text-indent solo afecta a la PRIMERA linea del
+   bloque, asi que en un mensaje de varios parrafos desplazaba todo menos esa
+   y dejaba un escalon. Todas las lineas al mismo margen. */
+.messages .linea{display:inline-block;text-align:left;width:100%}
+.messages .msg.user .linea{width:auto;max-width:72ch}
+
+/* Los parrafos se separan con aire, no con sangria. */
+.messages .dicho{display:inline}
+
+.messages .quien{font-weight:700;white-space:nowrap}
+.messages .sep{color:var(--sep);margin:0 .35rem 0 .25rem}
+.messages .dicho{white-space:pre-wrap;word-wrap:break-word;color:var(--dicho)}
+.messages .msg.user .dicho{color:var(--dicho-mio)}
+.messages .msg.system .dicho{color:var(--dicho-sistema)}
+.messages .msg.peer .dicho{color:var(--dicho-par)}
+
+.messages .hora{color:var(--hora);font-size:.68rem;margin-left:.6rem;opacity:0;
+  transition:opacity .15s ease;font-variant-numeric:tabular-nums}
+.messages .msg:hover .hora{opacity:.75}
+.messages .copiar-msg{margin-left:.3rem;opacity:0;vertical-align:baseline}
+.messages .msg:hover .copiar-msg{opacity:.7}
+.messages .adjuntos{display:flex;flex-wrap:wrap;gap:.4rem;margin-top:.35rem}
+.messages .bloque{margin:.45rem 0}
+
+.matrix{opacity:.07}
+
+@media (max-width:900px){ .messages .linea{max-width:100%} }
+
+/* ===================================================== movil, al dia ===== */
+/* El bloque de arriba se escribio cuando la interfaz tenia la mitad de
+   elementos. Esto cubre lo anadido despues: cabecera con cuatro botones,
+   cuatro pestanas, compositor con adjuntos y dialogos muy altos. */
+@media (max-width:900px){
+
+  /* --- cabecera del chat: lo primero que se rompia --- */
+  .chat-head{flex-wrap:wrap;row-gap:.5rem;padding-left:.6rem;padding-right:.6rem}
+  .chat-head .chat-title{flex:1 1 auto;min-width:0;gap:.5rem}
+  .chat-head .robot{width:34px;height:34px}
+  .chat-head h2{font-size:.92rem}
+  .chat-head #chat-area{font-size:.68rem;display:block;overflow:hidden;
+    text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+  .chat-actions{flex:1 1 100%;order:3;display:flex;gap:.35rem;overflow-x:auto;
+    -webkit-overflow-scrolling:touch;scrollbar-width:none}
+  .chat-actions::-webkit-scrollbar{display:none}
+  .chat-actions button{flex:0 0 auto;font-size:.74rem;padding:.35rem .6rem;min-height:34px}
+
+  /* --- pestanas del panel: ya son cuatro --- */
+  .tabs{overflow-x:auto;scrollbar-width:none}
+  .tabs::-webkit-scrollbar{display:none}
+  .tab{flex:0 0 auto;padding:.75rem .7rem;font-size:.78rem;white-space:nowrap}
+
+  /* --- barra lateral: botones mas compactos para que quepa la lista --- */
+  .sidebar{gap:.5rem;padding:1rem .7rem}
+  .sidebar > button{font-size:.8rem;padding:.5rem .6rem}
+  .fila-botones button{font-size:.72rem}
+  .status{font-size:.7rem;gap:.3rem}
+
+  /* --- compositor: los botones en fila, no apilados --- */
+  /* El boton de enviar deja de ser una barra con texto y pasa a un icono
+     redondo junto al cuadro de escribir: Enter es la via normal y el boton
+     queda como respaldo, sin robar alto a la conversacion. */
+  .composer{flex-direction:row;align-items:stretch;gap:.45rem}
+  /* Adjuntar encima de enviar: en columna, en el orden del documento. */
+  .composer-acciones{flex-direction:column;align-items:center;justify-content:flex-end;gap:.35rem}
+  .composer-acciones button{flex:0 0 auto;width:42px;height:42px;padding:0;
+    display:flex;align-items:center;justify-content:center;border-radius:50%;line-height:1}
+  /* font-size:0 esconde la palabra pero la deja como nombre accesible del
+     boton, que es lo que lee un lector de pantalla. */
+  .composer-acciones button[type=submit]{font-size:0;background:var(--accent);
+    color:var(--sobre-acento);border-color:transparent}
+  .composer-acciones button[type=submit]::after{content:"➤";font-size:1.05rem}
+  .composer-acciones button[type=submit]:disabled{opacity:.45}
+  .adj{max-width:100%}
+
+  /* --- conversacion --- */
+  .messages{padding:.7rem .6rem}
+  .messages .msg{padding:.4rem .7rem;font-size:.88rem}
+  .messages .msg.user{padding-right:.7rem}
+  /* en una pantalla tactil no hay raton: la hora y el copiar se ven siempre */
+  .messages .hora{opacity:.55}
+  .messages .copiar-msg{opacity:.6}
+
+  /* --- dialogos: altos de verdad, deben poder desplazarse --- */
+  dialog{overflow-y:auto;-webkit-overflow-scrolling:touch}
+  .galeria-avatares{max-height:118px}
+  #agent-dialog .vista-previa .robot{width:66px;height:66px}
+
+  /* --- la salida ocupa su pestana entera --- */
+  #tab-salida{font-size:.72rem}
+}
+
+/* pantallas estrechas de verdad */
+@media (max-width:420px){
+  .chat-actions button{font-size:.7rem;padding:.3rem .5rem}
+  .tab{padding:.7rem .5rem;font-size:.74rem}
+  .messages .msg{font-size:.85rem}
+  .brand strong{font-size:.9rem}
+}
+
+@media (max-width:900px){
+  /* En un movil la pantalla es vertical y escasa: la conversacion manda.
+     El area de escribir arranca en dos lineas y crece si hace falta. */
+  .composer{padding:.6rem .7rem calc(.6rem + env(safe-area-inset-bottom))}
+  .composer-cuerpo{flex:1;min-width:0}
+  /* El cuadro de escribir iguala el alto de los dos botones apilados en vez
+     de dejar un hueco muerto al lado. */
+  .caja-escribir textarea{flex:1}
+  .composer textarea{min-height:5.6rem;max-height:36dvh}
+  .composer-acciones .icon-btn{font-size:1.05rem;padding:0}
+  .chat-head .chat-title .txt{min-width:0;overflow:hidden}
+  .chat-head #chat-face{flex:0 0 auto}
+  .sidebar .brand small{font-size:.66rem}
+  /* La lista de especialistas es lo que hay que poder recorrer, no el resto. */
+  .sidebar .agents{min-height:0}
+}
+
+/* ============================================== el atributo hidden manda ===
+   Una regla de autor con display: gana sobre el display:none que el navegador
+   aplica a [hidden]. Por eso .tab-body{display:flex} dejaba las cuatro
+   pestanas visibles a la vez, apiladas, con huecos negros entre ellas.
+   Esta linea tiene que ir despues de todo lo demas. */
+[hidden]{display:none !important}
+
+/* ================================== panel a pantalla completa ============= */
+.expandir{flex:0 0 auto;border:none;background:transparent;color:var(--muted);
+  font-size:1rem;padding:.7rem .6rem;border-radius:0;cursor:pointer}
+.expandir:hover{color:var(--fg);background:var(--bg3)}
+body.panel-ancho .panel{position:fixed;inset:0;z-index:40;border-left:none}
+body.panel-ancho .expandir{color:var(--accent)}
+/* A pantalla completa el contenido respira y la salida se lee de verdad. */
+body.panel-ancho .tab-body{padding:1.1rem 1.4rem}
+body.panel-ancho #tab-salida{font-size:.82rem}
+body.panel-ancho .item .body{max-height:none}
+@media (max-width:900px){
+  /* En un movil el panel ya ocupa la pantalla: el boton sobra. */
+  .expandir{display:none}
+}
+
+@media (max-width:900px){
+  /* En un movil la hora se come el ancho del texto: se pone encima. */
+  .cli{flex-wrap:wrap;gap:.2rem}
+  .cli .que{flex:1 1 100%;-webkit-line-clamp:4}
+}
+
+/* Ojo: la hora NO se esconde aqui. Antes si, porque la lista iba en orden y
+   solo robaba ancho. Ahora es el dato principal: saber si la ultima linea
+   llego hace dos segundos o hace cuatro minutos es toda la diferencia entre
+   "va trabajando" y "se quedo colgado". */
+
+/* ============================== pestanas legibles y chat con estado =======
+   En gris apagado las pestanas inactivas parecian desactivadas, sobre todo
+   en el movil. Se sube el contraste y la activa lleva fondo propio, no solo
+   una linea de dos pixeles que apenas se ve en una pantalla pequena. */
+.tab{color:var(--tab-apagada);font-weight:500}
+.tab:hover{color:var(--fg);background:var(--bg3)}
+.tab.active{color:var(--fg);background:var(--bg3);box-shadow:inset 0 -2px 0 var(--accent)}
+
+/* Sin especialista abierto la conversacion era un hueco negro: parecia roto. */
+.vacio-chat{margin:auto;text-align:center;color:var(--muted);
+  display:flex;flex-direction:column;align-items:center;gap:.9rem;padding:2rem 1rem}
+.vacio-chat p{margin:0;font-size:.9rem}
+.vacio-chat button{font-size:.85rem}
+
+@media (max-width:900px){
+  .tab{font-size:.8rem;padding:.8rem .75rem;min-height:44px}
+  .tab.active{box-shadow:inset 0 -3px 0 var(--accent)}
+  /* Que se note que la fila se desplaza y hay mas pestanas a la derecha. */
+  .tabs{scroll-snap-type:x proximity;
+    -webkit-mask-image:linear-gradient(90deg,#000 88%,transparent);
+    mask-image:linear-gradient(90deg,#000 88%,transparent)}
+  .tab{scroll-snap-align:start}
+}
+
+/* ================================ montaje movil, deterministico ==========
+   Antes las tres columnas iban en position:absolute con bottom:58px, un
+   numero que tenia que coincidir a mano con el alto de la barra inferior
+   (que en realidad mide 59px + area segura). Cualquier desajuste tapaba el
+   pie de la conversacion: el area de escribir y su boton de enviar.
+
+   Ahora #app es una rejilla de dos filas: el contenido ocupa la primera y la
+   barra inferior es una fila de verdad, no algo fijo flotando encima. El
+   alto restante queda definido, que es justo lo que necesita .messages para
+   poder desplazarse. */
+@media (max-width:900px){
+  #app{display:grid;grid-template-columns:1fr;grid-template-rows:1fr auto;
+    height:100dvh;position:relative;overflow:hidden}
+
+  .sidebar,.chat,.panel{
+    grid-row:1;grid-column:1;
+    position:relative;inset:auto;bottom:auto;
+    min-height:0;overflow:hidden}
+
+  .mobile-nav{grid-row:2;grid-column:1;
+    position:relative;left:auto;right:auto;bottom:auto;z-index:1}
+
+  /* Un hijo flexible no se encoge por debajo de su contenido salvo que se le
+     diga: sin esto la lista empuja al compositor fuera de la pantalla. */
+  .messages{min-height:0;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+  .chat-head,.composer{flex:0 0 auto}
+  .tab-body{min-height:0}
+  .sidebar .agents{min-height:0}
+
+  /* El area segura inferior ya la pone la barra: aqui sobraba y subia el
+     compositor dejando una franja muerta. */
+  .composer{padding:.6rem .7rem}
+}
+
+
+/* Estado de las notificaciones, bajo su casilla. */
+.push-estado{font-size:.68rem;color:var(--muted);line-height:1.3}
+.push-estado.bien{color:var(--accent2)}
+.push-estado.mal{color:var(--mal)}
+
+/* ===================================== interruptores compactos ===========
+   Tres casillas con su texto ocupaban cuatro lineas del pie. Pasan a una
+   sola fila de iconos: apagado se ve atenuado, encendido se enciende. El
+   titulo de cada uno sigue explicando que hace. */
+.status{flex-direction:row;align-items:center;justify-content:space-between;gap:.5rem;flex-wrap:wrap}
+#status-line{flex:1;min-width:0;font-size:.7rem}
+.interruptores{display:flex;gap:.3rem;flex:0 0 auto}
+.sw{position:relative;display:inline-flex;align-items:center;justify-content:center;
+  width:32px;height:28px;border:1px solid var(--line);border-radius:8px;cursor:pointer;
+  background:var(--bg);opacity:.4;transition:opacity .15s,border-color .15s,background .15s}
+.sw input{position:absolute;width:0;height:0;opacity:0}
+.sw span{font-size:.95rem;line-height:1}
+.sw:hover{opacity:.75}
+/* :has permite reflejar el estado sin JavaScript y sin perder la casilla
+   real, que es lo que hace que siga siendo accesible por teclado. */
+.sw:has(input:checked){opacity:1;border-color:var(--accent);background:var(--bg3)}
+.sw:has(input:focus-visible){outline:2px solid var(--accent);outline-offset:1px}
+.push-estado{flex:1 0 100%}
+.push-estado:empty{display:none}
+
+@media (max-width:900px){
+  .sw{width:38px;height:34px}
+  .sw span{font-size:1.05rem}
+}
+
+/* Si el navegador no admite :has, los interruptores se ven todos al 100% en
+   vez de quedarse atenuados y parecer desactivados. */
+@supports not selector(:has(*)) {
+  .sw{opacity:1}
+}
+
+/* Aviso de origen inseguro: ambar, no rojo. No es un error del sistema,
+   es que se entro por la direccion equivocada. */
+.aviso-inseguro{background:var(--inseguro-fondo);border-color:var(--inseguro-borde);color:var(--inseguro-texto)}
+.aviso-inseguro a{color:var(--accent);margin-left:.4rem}
+
+/* El aviso de origen inseguro se puede cerrar: la franja no debe vivir
+   para siempre en un servidor al que se entra por IP a proposito. */
+.aviso-inseguro{display:flex;align-items:center;gap:.5rem}
+.aviso-inseguro span{flex:1}
+#cerrar-inseguro{background:transparent;border:none;color:inherit;
+  font-size:1.1rem;line-height:1;padding:0 .3rem;cursor:pointer;opacity:.7}
+#cerrar-inseguro:hover{opacity:1}
+
+/* El boton de notas avisa, con un punto, de que ya hay algo escrito: si no,
+   habria que abrirlo para saberlo. */
+#notas.tiene{position:relative;border-color:var(--accent2)}
+#notas.tiene::after{content:"";position:absolute;top:3px;right:3px;
+  width:6px;height:6px;border-radius:50%;background:var(--accent2)}
+#notas-texto{width:100%;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;
+  font-size:.82rem;line-height:1.5;resize:vertical}
+
+/* Reloj junto al nombre de la instalacion. En la zona del servidor, que es
+   la de los avisos de cuota: con otra habria que hacer la cuenta a mano. */
+.reloj{display:block;font-size:.68rem;color:var(--muted);font-variant-numeric:tabular-nums}
+.reloj.esperando{color:var(--warn)}
+
+/* Codigo de un solo uso de Codex: hay que teclearlo en otro dispositivo, asi
+   que se muestra grande y con espaciado, no como texto corrido. */
+.codigo-grande{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;
+  font-size:1.5rem;letter-spacing:.18em;text-align:center;
+  background:var(--bg);border:1px solid var(--accent);border-radius:8px;
+  padding:.6rem;margin:.5rem 0;color:var(--accent);user-select:all}
+
+/* Pestana que reclama atencion: algo protegido cambio sin permiso. */
+.tab.avisa{color:var(--mal)}
+.tab.avisa::after{content:" ●";font-size:.6em;vertical-align:super}
+.item.nota{cursor:pointer}
+.item.nota:hover{background:var(--bg3)}
+#vault-volver{margin-bottom:.5rem;font-size:.76rem}
+
+/* Enlaces entre notas: navegar por ellos es lo que convierte el vault en un
+   mapa en vez de una lista de ficheros. */
+.item .enlaces a{color:var(--accent);text-decoration:none}
+.item .enlaces a:hover{text-decoration:underline}
+
+/* Acciones en linea dentro de una ficha: revocar, borrar. */
+button.enlace{background:none;border:none;color:var(--accent);cursor:pointer;
+  font-size:.72rem;padding:0 .25rem;text-decoration:underline}
+button.enlace:hover{color:var(--fg)}
+
+/* Token de agente externo: 32 caracteres que hay que copiar enteros. No vale
+   el estilo del codigo de dispositivo, que es corto y se tecleaba a mano: ahi
+   se cortaba por la derecha y un token cortado no sirve de nada. */
+.token-largo{
+  font-family:ui-monospace,SFMono-Regular,Menlo,"Cascadia Mono",monospace;
+  font-size:.82rem;line-height:1.5;
+  word-break:break-all;overflow-wrap:anywhere;white-space:normal;
+  background:var(--bg);border:1px solid var(--accent);border-radius:8px;
+  padding:.6rem .7rem;margin:.4rem 0;color:var(--accent);user-select:all}
+
+/* Barra lateral mas compacta: el sitio es para la lista de especialistas,
+   no para los botones. */
+.sidebar > button{padding:.45rem .6rem;font-size:.82rem}
+.sidebar .fila-botones{gap:.35rem}
+.sidebar .fila-botones button{padding:.4rem .3rem;font-size:.74rem}
+#btn-proveedor{padding:.4rem .6rem;font-size:.78rem}
+
+/* El parte de actividad de LILIT: se distingue cuando hay gente trabajando. */
+#tab-lilit .item.activo{border-left:2px solid var(--accent2)}
+
+/* Cargar lo anterior en una conversacion larga. */
+.cargar-antes{display:block;margin:.4rem auto .8rem;font-size:.76rem;
+  background:transparent;border:1px solid var(--line);color:var(--muted)}
+.cargar-antes:hover{color:var(--fg);border-color:var(--accent)}
+
+/* Informe de gasto: la barra deja comparar de un vistazo quien consume mas,
+   que es para lo que se mira. */
+.periodo{display:flex;gap:.3rem;margin-bottom:.6rem}
+.periodo button{flex:1;font-size:.74rem;padding:.3rem;background:transparent;
+  border:1px solid var(--line);color:var(--muted)}
+.periodo button.sel{border-color:var(--accent);color:var(--fg);background:var(--bg3)}
+.gasto-fila .barra{height:4px;background:var(--bg);border-radius:2px;margin:.3rem 0;overflow:hidden}
+.gasto-fila .barra i{display:block;height:100%;background:var(--accent)}
+.gasto-fila .body{white-space:pre-wrap}
+
+/* Actualizar desde la propia web. La caja tiene que decir tres cosas de un
+   vistazo: que version corre, si hay algo nuevo, y si ahora mismo se esta
+   instalando algo. */
+#act-caja{background:var(--bg);border:1px solid var(--line);border-radius:var(--radius);
+  padding:.7rem .8rem;margin-bottom:1rem}
+#act-caja .fila{display:flex;justify-content:space-between;gap:1rem}
+#act-caja .fila .k{color:var(--muted)}
+.act-titulo{font-size:.76rem;color:var(--muted);margin:.25rem 0 0;line-height:1.4}
+.act-hay{color:var(--accent);font-weight:600}
+.act-dia{color:var(--accent2)}
+
+/* Lista de cambios que llegarian al instalar. Limitada en alto: con veinte
+   commits la caja no debe empujar los botones fuera de la pantalla. */
+#act-novedades{margin:.5rem 0 .2rem;max-height:9rem;overflow-y:auto;
+  border-left:2px solid var(--accent);padding-left:.55rem}
+#act-novedades .cambio{font-size:.76rem;line-height:1.45;color:var(--fg);
+  padding:.12rem 0}
+#act-novedades .cambio code{color:var(--muted);font-size:.72rem;margin-right:.35rem}
+
+/* Pasos de la instalacion en marcha. */
+.act-progreso{margin:.5rem 0 .2rem;display:flex;flex-direction:column;gap:.2rem}
+.act-progreso .p{font-size:.76rem;line-height:1.4;display:flex;gap:.4rem;align-items:flex-start}
+.act-progreso .p .ic{flex:0 0 1rem;text-align:center}
+.act-progreso .p.curso{color:var(--fg)}
+.act-progreso .p.hecho{color:var(--muted)}
+.act-progreso .p.listo{color:var(--accent2)}
+.act-progreso .p.error,.act-progreso .p.revertido{color:var(--err)}
+.act-progreso .p.aviso{color:var(--warn)}
+
+/* Cabecera compacta. El sitio de la barra lateral es para la lista de
+   especialistas: todo lo de arriba es transito. */
+.brand{align-items:flex-start}
+/* nowrap + no encoger solo es seguro porque aqui ya solo va la hora, que
+   mide lo que mide. El texto variable se fue a .aviso-cuota. */
+.brand .reloj{flex:0 0 auto;margin-top:.1rem;font-size:.72rem;white-space:nowrap}
+
+/* Aviso de cuota: linea propia, de lado a lado, y que parta si hace falta. */
+.aviso-cuota{font-size:.7rem;line-height:1.35;color:var(--warn);
+  border:1px solid color-mix(in srgb,var(--warn) 45%,transparent);
+  background:color-mix(in srgb,var(--warn) 10%,transparent);
+  border-radius:6px;padding:.3rem .45rem;margin-top:-.3rem}
+.aviso-cuota b{font-weight:600;font-variant-numeric:tabular-nums}
+#new-agent{padding:.45rem .6rem;font-size:.82rem}
+
+/* El selector de piso: cambiar de proyecto cambia el equipo entero de la
+   barra lateral. El boton "+" vive al lado, no escondido en un menu: crear
+   un proyecto es la accion de entrada a todo lo demas. */
+.piso-selector{display:flex;gap:.4rem;align-items:center}
+.piso-selector select{flex:1;min-width:0;background:var(--bg2);color:var(--fg);
+  border:1px solid var(--line);border-radius:6px;padding:.35rem .4rem;font-size:.8rem}
+.piso-selector button{flex:0 0 auto;font-size:.74rem;padding:.35rem .55rem;
+  border:1px solid var(--line);border-radius:6px;background:transparent;color:var(--muted)}
+.piso-selector button:hover{color:var(--fg);border-color:var(--accent)}
+
+/* El formulario de proyecto nuevo: lista de rutas/servicios con su propio
+   boton "+", cada fila con una entrada de texto y una equis para quitarla
+   antes de enviar (quitar algo que acabas de añadir no deberia doler). */
+.piso-lista{margin:.6rem 0}
+.piso-lista-tit{display:block;font-size:.76rem;color:var(--muted);margin-bottom:.3rem}
+.piso-lista .fila{display:flex;gap:.4rem;margin-bottom:.3rem}
+.piso-lista .fila input{flex:1;min-width:0}
+.piso-lista .fila button{flex:0 0 auto;color:var(--err);background:transparent;
+  border:1px solid var(--line);border-radius:6px;width:1.8rem}
+button.mini{font-size:.74rem;padding:.3rem .55rem;border:1px dashed var(--line);
+  border-radius:6px;background:transparent;color:var(--muted)}
+button.mini:hover{color:var(--fg);border-color:var(--accent)}
+
+/* Filas del panel de edicion: la ruta/servicio ya existente, con su estado
+   (concedida o no) y las acciones que le tocan. Monoespaciado: son rutas
+   de sistema, y alineadas se leen mejor. */
+.pe-fila{display:flex;align-items:center;gap:.5rem;padding:.35rem 0;
+  border-bottom:1px solid var(--line);font-size:.78rem}
+.pe-fila .ruta{flex:1;min-width:0;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pe-fila .estado{flex:0 0 auto;font-size:.68rem;padding:.1rem .4rem;border-radius:999px}
+.pe-fila .estado.si{color:var(--accent2);border:1px solid var(--accent2)}
+.pe-fila .estado.no{color:var(--warn);border:1px solid var(--warn)}
+.pe-fila button{flex:0 0 auto;font-size:.7rem;padding:.25rem .5rem;
+  border:1px solid var(--line);border-radius:6px;background:transparent;color:var(--muted)}
+.pe-fila button:hover{color:var(--fg);border-color:var(--accent)}
+.pe-fila button.quitar{color:var(--err)}
+
+/* Cuatro acciones en una fila: icono arriba, palabra pequena debajo. Antes
+   eran dos filas de dos y en movil empujaban la lista fuera de la pantalla. */
+.fila-iconos{display:flex;gap:.3rem}
+.fila-iconos button{flex:1;display:flex;flex-direction:column;align-items:center;
+  gap:.1rem;padding:.35rem .15rem;font-size:.62rem;line-height:1.1;
+  background:transparent;border:1px solid var(--line);color:var(--muted);
+  min-width:0;overflow:hidden}
+.fila-iconos button span{font-size:.92rem;line-height:1}
+.fila-iconos button:hover{color:var(--fg);border-color:var(--accent);background:var(--bg3)}
+
+/* Elegir icono de la aplicacion. Se ven las opciones al tamano real al que
+   se usan, no en miniatura: un icono se juzga pequeno. */
+#icono-caja{background:var(--bg);border:1px solid var(--line);border-radius:var(--radius);
+  padding:.7rem .8rem;margin-bottom:1rem}
+#icono-caja .fila{display:flex;justify-content:space-between;gap:1rem}
+#icono-caja .fila .k{color:var(--muted)}
+.icono-rejilla{display:grid;grid-template-columns:repeat(auto-fill,minmax(54px,1fr));
+  gap:.45rem;margin:.5rem 0 .2rem}
+.icono-rejilla button{padding:0;border:2px solid transparent;border-radius:12px;
+  background:transparent;cursor:pointer;line-height:0;overflow:hidden}
+.icono-rejilla img{width:100%;aspect-ratio:1;display:block;border-radius:10px}
+.icono-rejilla button:hover{border-color:var(--line)}
+.icono-rejilla button.sel{border-color:var(--accent)}
+
+/* Contexto: el numero a la vista, no escondido en el tooltip. En el movil no
+   hay tooltip, asi que un dato que solo vive ahi es un dato que no existe. */
+.ctx-caja{display:flex;align-items:center;gap:.4rem;margin-top:.3rem}
+.ctx-caja .ctx{flex:1;margin-top:0}
+.ctx-num{flex:0 0 auto;font-size:.66rem;color:var(--muted);
+  font-variant-numeric:tabular-nums;white-space:nowrap}
+.ctx-num em{font-style:normal;opacity:.75}
+.ctx-caja.medio .ctx-num{color:var(--warn)}
+.ctx-caja.alto .ctx-num{color:var(--err)}
+
+/* ---------------------------------------------------------------- temas
+   Un tema es solo otro juego de variables. El atributo va en <html> y lo
+   pone un script en la cabecera ANTES de pintar: ponerlo al cargar app.js
+   daria un parpadeo de tema oscuro al entrar en el claro. */
+
+/* Matrix: verde fosforo sobre negro. El fondo es mas negro que el oscuro
+   normal para que la lluvia de caracteres destaque, que es su gracia. */
+html[data-tema="matrix"]{
+  --bg:#000500; --bg2:#031007; --bg3:#07200f; --line:#0d3a1c;
+  --fg:#8cffb9; --muted:#3f8f63; --accent:#2bd4a0; --accent2:#7bff9e;
+  --warn:#d7ff4a; --err:#ff5f5f; --peer:#4affd0;
+  --sobre-acento:#001a0c; --sobre-aviso:#141a00; --aviso-texto:#e9ffa8;
+  --panel-hondo:#010a04; --linea-chat:#0d3a1c;
+  --vidrio:rgba(0,8,3,.92); --vidrio-fuerte:rgba(0,8,3,.95);
+  --bloque:rgba(0,0,0,.6);
+  --matrix:#2bd4a0; --matrix-brillo:#d8ffe9; --matrix-estela:rgba(0,5,0,0.07);
+  --borde-sel:#8cffb9;
+  --font:ui-monospace,SFMono-Regular,Menlo,"Cascadia Mono",monospace;
+  --chat-fondo:#000400; --campo-fondo:#000a04; --campo-foco:#2bd4a0;
+  --bloque-fondo:#021008; --bloque-texto:#9effc4;
+  --dicho:#86e8ab; --dicho-mio:#c9ffdc; --dicho-sistema:#d7ff4a; --dicho-par:#4affd0;
+  --sep:#4f9c70; --hora:#4b9268;
+  --enlace:#7bff9e; --ruta:#9effc4; --ruta-borde:#1d5c35;
+  --borde-mio:#2bd4a0; --borde-suyo:#1d7a52;
+  --cita-fondo:#010a05; --tab-apagada:#4f9c70; --mal:#ff7a7a;
+  --linea-tenue:rgba(120,255,170,.10);
+  --inseguro-fondo:#141a00; --inseguro-borde:#3d4a0a; --inseguro-texto:#e9ffa8;
+  color-scheme: dark;
+}
+
+/* Claro: papel. Lo dificil aqui no son los fondos, son los textos sobre
+   color: lo que en oscuro era tinta oscura ahora tiene que ser papel. */
+html[data-tema="claro"]{
+  --bg:#ffffff; --bg2:#f4f6f9; --bg3:#e9edf3; --line:#d4dae3;
+  --fg:#1a1f29; --muted:#5d6676; --accent:#1f6feb; --accent2:#0f9d76;
+  --warn:#b26a00; --err:#c62828; --peer:#7044c7;
+  --sobre-acento:#ffffff; --sobre-aviso:#5a4300; --aviso-texto:#fff4d6;
+  --panel-hondo:#f0f3f7; --linea-chat:#d4dae3;
+  --vidrio:rgba(255,255,255,.92); --vidrio-fuerte:rgba(255,255,255,.95);
+  --bloque:rgba(0,0,0,.05);
+  --matrix:#9fb4cc; --matrix-brillo:#6b89ad; --matrix-estela:rgba(255,255,255,0.10);
+  --borde-sel:#1a1f29;
+  --chat-fondo:#ffffff; --campo-fondo:#ffffff; --campo-foco:#1f6feb;
+  --bloque-fondo:#f4f6f9; --bloque-texto:#1a1f29;
+  --dicho:#242a35; --dicho-mio:#13351f; --dicho-sistema:#6b4a00; --dicho-par:#3c2a6b;
+  --sep:#6b7585; --hora:#6e7786;
+  --enlace:#0a7f5c; --ruta:#0a6b4e; --ruta-borde:#9ed3c0;
+  --borde-mio:#0f9d76; --borde-suyo:#1f6feb;
+  --cita-fondo:#f0f3f7; --tab-apagada:#5d6676; --mal:#c62828;
+  --linea-tenue:rgba(0,0,0,.09);
+  --inseguro-fondo:#fff6e0; --inseguro-borde:#e3c67a; --inseguro-texto:#5a4300;
+  color-scheme: light;
+}
+
+/* En claro, un bloque de codigo sobre fondo casi transparente no se separa
+   del texto: necesita su propio borde. */
+html[data-tema="claro"] .messages .msg .bloque{border:1px solid var(--line)}
+/* Y la sombra de los dialogos, que en oscuro no se veia, aqui si hace falta. */
+html[data-tema="claro"] dialog{box-shadow:0 10px 40px rgba(16,24,40,.18)}
+
+/* Selector de tema: se ve el tema, no su nombre. */
+.temas{display:flex;gap:.4rem;margin:.5rem 0 .2rem}
+.temas button{flex:1;display:flex;flex-direction:column;align-items:center;gap:.3rem;
+  padding:.5rem .3rem;font-size:.7rem;background:transparent;border:2px solid var(--line)}
+.temas button.sel{border-color:var(--accent)}
+.temas .muestra{width:100%;height:26px;border-radius:6px;display:flex;overflow:hidden;
+  border:1px solid rgba(128,128,128,.25)}
+.temas .muestra i{flex:1;display:block}
+
+/* Tablas. Antes llegaban como texto crudo con barras, que es justo donde
+   peor se lee un dato: las columnas se desalinean en cuanto un valor es mas
+   largo que otro. */
+.tabla-caja{margin:.55rem 0;overflow-x:auto;border:1px solid var(--line);
+  border-radius:10px;background:var(--bloque-fondo)}
+.tabla{border-collapse:collapse;width:100%;font-size:.8rem;
+  font-variant-numeric:tabular-nums}
+.tabla th,.tabla td{padding:.38rem .6rem;border-bottom:1px solid var(--line);
+  white-space:nowrap}
+.tabla thead th{position:sticky;top:0;background:var(--bg3);color:var(--fg);
+  font-weight:600;font-size:.74rem;text-transform:uppercase;letter-spacing:.04em}
+.tabla tbody tr:last-child td{border-bottom:none}
+/* Rayado suave: con muchas filas, seguir una con la vista es mas facil. */
+.tabla tbody tr:nth-child(even){background:color-mix(in srgb,var(--fg) 4%,transparent)}
+.tabla tbody tr:hover{background:color-mix(in srgb,var(--accent) 12%,transparent)}
+.tabla td{color:var(--dicho)}
+
+/* Titulos y negrita del markdown. En linea, no en bloque: el texto va con
+   white-space:pre-wrap y el salto de la propia linea ya separa; un bloque
+   anadiria el hueco por duplicado. */
+.messages .tit-md{display:inline-block;font-weight:700;color:var(--fg);
+  letter-spacing:.01em;margin-top:.15rem}
+.messages .tit-md.n1{font-size:1.06em}
+.messages .tit-md.n2{font-size:1.0em}
+.messages .tit-md.n3,.messages .tit-md.n4{font-size:.94em;color:var(--accent)}
+.messages .msg strong{font-weight:700;color:var(--fg)}

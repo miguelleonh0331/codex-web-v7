@@ -1,0 +1,592 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<title>codex-web-v4 · especialistas</title>
+<meta name="description" content="Equipo de especialistas que conversan entre si para desarrollar sobre tu sistema.">
+<meta name="theme-color" content="#080a0d">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icons/icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="v4">
+<link rel="stylesheet" href="/style.css">
+<script>
+// El tema se aplica ANTES de pintar nada. Si esperase a app.js, al entrar en
+// el tema claro veriamos un fogonazo oscuro en cada carga.
+try {
+  var t = localStorage.getItem('v4-tema');
+  if (t && t !== 'oscuro') document.documentElement.dataset.tema = t;
+} catch (e) { /* sin almacenamiento: tema por defecto */ }
+</script>
+</head>
+<body>
+<!-- login:inicio -->
+<div id="login" class="overlay">
+  <form id="login-form" class="card">
+    <h1>codex-web-v4</h1>
+    <p class="muted">Introduce el token de acceso.</p>
+    <input id="token-input" type="password" placeholder="token" autocomplete="off">
+    <button type="submit">Entrar</button>
+    <p id="login-error" class="error"></p>
+  </form>
+</div>
+<!-- login:fin -->
+
+<div id="aviso-inseguro" class="aviso-version aviso-inseguro" hidden>
+  <span>Entrando por HTTP: no se puede instalar la aplicacion ni recibir
+  notificaciones.</span>
+  <a id="ir-seguro" href="#" hidden></a>
+  <button type="button" id="cerrar-inseguro" aria-label="No volver a avisar">×</button>
+</div>
+
+<div id="aviso-version" class="aviso-version" hidden>
+  Hay una version nueva de la interfaz. <button type="button" id="recargar-ya">Recargar</button>
+</div>
+
+<div id="app" hidden>
+  <aside class="sidebar">
+    <header class="brand">
+      <span class="dot"></span>
+      <div class="marca-texto">
+        <strong id="app-nombre" title="Pulsa para renombrar esta instalacion">codex-web-v6</strong>
+        <input id="app-nombre-edit" maxlength="60" hidden>
+        <small id="project-label" class="muted" hidden></small>
+      </div>
+      <small id="reloj" class="reloj" title="Hora del servidor, en la misma zona que los avisos de cuota"></small>
+    </header>
+    <!-- El selector de piso. Cada proyecto es un piso: su equipo, su
+         contrato, su cuenta. Cambiar aqui cambia TODO lo de abajo -el
+         equipo de la barra lateral, a quien se puede preguntar a todos-. -->
+    <div class="piso-selector">
+      <select id="piso-select" title="Proyecto activo"></select>
+      <button id="piso-editar" type="button" title="Editar el proyecto activo">⚙</button>
+      <button id="piso-nuevo" type="button" title="Crear un proyecto nuevo">+ Proyecto</button>
+    </div>
+    <!-- El aviso de cuota vive aqui y no pegado al reloj: en la cabecera no
+         cabe y empujaba el nombre de la instalacion hasta taparlo. -->
+    <div id="aviso-cuota" class="aviso-cuota" hidden></div>
+    <button id="new-agent" class="primary">+ Nuevo especialista</button>
+    <!-- Una sola fila: el icono basta y el nombre completo vive en el tooltip.
+         Antes eran dos filas de dos, y en movil se comian la lista. -->
+    <div class="fila-iconos">
+      <button id="ask-team" title="Preguntar lo mismo a todo el equipo"><span>📣</span>Equipo</button>
+      <button id="lilit-estado" title="Que LILIT informe del estado ahora mismo"><span>👁</span>Estado</button>
+      <button id="exportar" title="Descargar la configuracion del equipo"><span>⇩</span>Exportar</button>
+      <button id="importar" title="Cargar un equipo desde un archivo"><span>⇧</span>Importar</button>
+      <input type="file" id="importar-archivo" accept=".json,application/json" hidden>
+    </div>
+    <button id="btn-proveedor">🔌 <span id="proveedor-etiqueta">Claudio</span>
+      <small id="proveedor-uso" class="uso-mini"></small></button>
+    <nav id="agent-list" class="agents"></nav>
+    <footer class="status muted">
+      <span id="status-line">·</span>
+      <div class="interruptores">
+        <label class="sw" id="sonido-caja" title="Sonido al terminar un trabajo">
+          <input type="checkbox" id="sonido" checked><span id="sonido-icono">🔔</span>
+        </label>
+        <label class="sw" title="Lluvia de caracteres detras de la conversacion">
+          <input type="checkbox" id="matrix-on" checked><span>▚</span>
+        </label>
+        <label class="sw" id="voz-caja" title="Cada especialista anuncia en voz alta cuando termina">
+          <input type="checkbox" id="voz-on"><span>🔊</span>
+        </label>
+        <label class="sw" id="lilit-caja" title="LILIT te avisa por voz de lo que se tuerce">
+          <input type="checkbox" id="lilit-on"><span>👁</span>
+        </label>
+        <label class="sw" id="push-caja" title="Avisos en el telefono aunque la aplicacion este cerrada">
+          <input type="checkbox" id="push-on"><span>📲</span>
+        </label>
+      </div>
+      <span id="push-estado" class="push-estado"></span>
+    </footer>
+  </aside>
+
+  <main class="chat">
+    <header class="chat-head">
+      <div class="chat-title">
+        <span id="chat-face"></span>
+        <div class="txt">
+          <h2 id="chat-name">Selecciona un especialista</h2>
+          <small id="chat-area" class="muted"></small>
+        </div>
+      </div>
+      <!-- Botones de icono, sin palabra dentro: en la cabecera del chat el
+           sitio es escaso y cinco etiquetas de texto no caben. El nombre no
+           se pierde, vive en title (raton encima) y en aria-label (lector de
+           pantalla). Los trazos son de Lucide, el mismo juego que los iconos
+           de la aplicacion; el estilo comun esta en .chat-actions .ico svg. -->
+      <div class="chat-actions">
+        <button id="parar" class="ico peligro" hidden title="Parar el trabajo en marcha" aria-label="Parar el trabajo en marcha">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><rect x="9" y="9" width="6" height="6" rx="1"/></svg>
+        </button>
+        <button id="edit-agent" class="ico" hidden title="Instrucciones del especialista" aria-label="Instrucciones del especialista">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 5H3"/><path d="M12 19H3"/><path d="M14 3v4"/><path d="M16 17v4"/><path d="M21 12h-9"/><path d="M21 19h-5"/><path d="M21 5h-7"/><path d="M8 10v4"/><path d="M8 12H3"/></svg>
+        </button>
+        <button id="notas" class="ico" hidden title="Notas: tus apuntes sobre este especialista. El no los lee nunca" aria-label="Notas sobre este especialista">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13.4 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7.4"/><path d="M2 6h4"/><path d="M2 10h4"/><path d="M2 14h4"/><path d="M2 18h4"/><path d="M21.378 5.626a1 1 0 1 0-3.004-3.004l-5.01 5.012a2 2 0 0 0-.506.854l-.837 2.87a.5.5 0 0 0 .62.62l2.87-.837a2 2 0 0 0 .854-.506z"/></svg>
+        </button>
+        <button id="compactar" class="ico" hidden title="Compactar: resume la conversacion y libera contexto, conservando lo importante" aria-label="Compactar la conversacion">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22v-6"/><path d="M12 8V2"/><path d="M4 12H2"/><path d="M10 12H8"/><path d="M16 12h-2"/><path d="M22 12h-2"/><path d="m15 19-3-3-3 3"/><path d="m15 5-3 3-3-3"/></svg>
+        </button>
+        <button id="reset-session" class="ico" hidden title="Reiniciar contexto: el especialista empieza de cero" aria-label="Reiniciar contexto">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
+        </button>
+        <!-- Mientras trabaja, el cuadro de escribir se esconde. Este boton lo
+             trae de vuelta para poder dejar la siguiente tarea en cola. -->
+        <button id="ver-compositor" class="ico" hidden title="Escribir mientras trabaja" aria-label="Mostrar el cuadro de escribir">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z"/></svg>
+        </button>
+      </div>
+    </header>
+    <canvas id="matrix" class="matrix" aria-hidden="true"></canvas>
+    <div id="messages" class="messages"></div>
+    <!-- Lo que esta lanzando ahora mismo, en el hueco que deja el cuadro de
+         escribir al esconderse. Solo la orden, nunca su salida. -->
+    <div id="tira-cli" class="tira-cli" hidden>
+      <!-- Asa para estirar la tira. role=separator con tabindex la hace
+           manejable tambien con las flechas del teclado: arrastrar con el
+           raton no es una opcion para todo el mundo. -->
+      <div id="tira-asa" class="tira-asa" role="separator" aria-orientation="horizontal"
+           tabindex="0" title="Arrastra para cambiar el alto · doble clic para volver al normal"
+           aria-label="Cambiar el alto de la consola"></div>
+      <div class="tira-cab">
+        <span class="tira-tit">ejecutando</span>
+        <span id="tira-quieto" class="tira-quieto"></span>
+      </div>
+      <div id="tira-lineas" class="tira-lineas"></div>
+    </div>
+    <form id="send-form" class="composer" hidden>
+      <div class="composer-cuerpo">
+        <div id="adjuntos-pendientes" class="adjuntos" hidden></div>
+        <div class="caja-escribir">
+          <textarea id="send-text" rows="3" placeholder="Escribe una tarea…  @ para mencionar · Enter envia · Mayus+Enter salta de linea"></textarea>
+          <div id="menciones" class="menciones" hidden></div>
+        </div>
+      </div>
+      <div class="composer-acciones">
+        <button type="button" id="btn-adjuntar" class="icon-btn" title="Adjuntar archivos">📎</button>
+        <button type="submit">Enviar</button>
+      </div>
+      <input type="file" id="file-input" multiple hidden>
+    </form>
+  </main>
+
+  <aside class="panel">
+    <div class="tabs">
+      <button class="tab active" data-tab="mailbox">Entre agentes</button>
+      <button class="tab" data-tab="salida">Salida</button>
+      <button class="tab" data-tab="claims">Reservas</button>
+      <button class="tab" data-tab="vault">Vault</button>
+      <button class="tab" data-tab="guardia">Guardia</button>
+      <button class="tab" data-tab="lilit">LILIT</button>
+      <button class="tab" data-tab="gasto">Gasto</button>
+      <button class="tab" data-tab="activity">Sistema</button>
+      <button id="panel-ancho" class="expandir" title="Ver a pantalla completa" aria-label="Ver a pantalla completa">⛶</button>
+    </div>
+    <div id="tab-mailbox" class="tab-body"></div>
+    <!-- Consola del CLI en vivo. La cabecera no se desplaza con el texto:
+         el reloj de "sin novedad" es lo que dice si algo se atasco, y mirarlo
+         no puede depender de donde este el scroll. -->
+    <div id="tab-salida" class="tab-body" hidden>
+      <div class="cli-cab">
+        <span id="cli-turno" class="cli-turno"></span>
+        <span id="cli-quieto" class="cli-quieto"></span>
+      </div>
+      <div id="cli-lineas" class="cli-lineas"></div>
+    </div>
+    <div id="tab-claims" class="tab-body" hidden></div>
+    <div id="tab-vault" class="tab-body" hidden></div>
+    <div id="tab-guardia" class="tab-body" hidden></div>
+    <div id="tab-lilit" class="tab-body" hidden></div>
+    <div id="tab-gasto" class="tab-body" hidden></div>
+    <div id="tab-activity" class="tab-body" hidden></div>
+  </aside>
+
+  <nav class="mobile-nav">
+    <button data-view="agents" class="active"><span>☰</span>Especialistas</button>
+    <button data-view="chat"><span>💬</span>Conversacion</button>
+    <button data-view="panel"><span>⇄</span>Equipo</button>
+  </nav>
+</div>
+
+<dialog id="piso-dialog">
+  <form method="dialog" id="piso-form">
+    <h3>Nuevo proyecto</h3>
+    <p class="muted" style="margin:.2rem 0 .9rem;font-size:.8rem">
+      Un proyecto es un piso: su propio equipo, su propio contrato de rutas y su
+      propia cuenta. Nace con un unico especialista, el arquitecto: el resto los
+      reparte el segun lo que descubra, o los das de alta tu a mano.</p>
+
+    <label>Nombre
+      <input name="name" maxlength="60" required placeholder="Ej: Viexperu">
+    </label>
+    <label>Ruta principal (donde vivira su documentacion y sus contratos)
+      <input name="rutaPrincipal" required placeholder="/srv/www/htdocs/mi-proyecto">
+    </label>
+    <label>Cuenta de este piso
+      <select name="proveedor">
+        <option value="claude">Claude</option>
+        <option value="codex">Codex</option>
+      </select>
+    </label>
+
+    <div class="piso-lista">
+      <span class="piso-lista-tit">Rutas secundarias (opcional, se pueden añadir despues tambien)</span>
+      <div id="piso-rutas"></div>
+      <button type="button" id="piso-ruta-add" class="mini">+ Añadir ruta</button>
+    </div>
+
+    <div class="piso-lista">
+      <span class="piso-lista-tit">Servicios que puede reiniciar (opcional)</span>
+      <div id="piso-servicios"></div>
+      <button type="button" id="piso-servicio-add" class="mini">+ Añadir servicio</button>
+    </div>
+
+    <p class="error" id="piso-error"></p>
+    <menu>
+      <button value="cancel" type="button" id="piso-cancel">Cancelar</button>
+      <button value="ok" class="primary">Crear proyecto</button>
+    </menu>
+  </form>
+</dialog>
+
+<dialog id="piso-editar-dialog">
+  <form method="dialog" id="piso-editar-form">
+    <h3>Proyecto: <span id="pe-nombre"></span></h3>
+    <p class="muted" style="margin:.2rem 0 .7rem;font-size:.78rem">
+      Ruta principal: <code id="pe-principal"></code> — no cambia nunca: ahi viven
+      los contratos de este proyecto.</p>
+
+    <label>Cuenta de este piso
+      <select name="proveedor">
+        <option value="claude">Claude</option>
+        <option value="codex">Codex</option>
+      </select>
+    </label>
+    <label>Tope de turnos simultaneos (vacio = el de la instalacion)
+      <input name="maxTurnos" type="number" min="1" placeholder="por defecto">
+    </label>
+    <label>Tope de gasto diario en $ (vacio = sin tope)
+      <input name="topeGasto" type="number" min="0" step="0.01" placeholder="sin tope">
+    </label>
+
+    <div class="piso-lista">
+      <span class="piso-lista-tit">Rutas de trabajo</span>
+      <div id="pe-rutas"></div>
+      <div class="fila">
+        <input id="pe-ruta-nueva" placeholder="/opt/otra-ruta-del-proyecto">
+        <button type="button" id="pe-ruta-add" class="mini" style="width:auto">+</button>
+      </div>
+    </div>
+
+    <div class="piso-lista">
+      <span class="piso-lista-tit">Servicios que puede reiniciar</span>
+      <div id="pe-servicios"></div>
+      <div class="fila">
+        <input id="pe-servicio-nueva" placeholder="mi-servicio.service">
+        <button type="button" id="pe-servicio-add" class="mini" style="width:auto">+</button>
+      </div>
+    </div>
+
+    <p class="error" id="pe-error"></p>
+    <menu>
+      <button value="cancel" type="button" id="pe-cancel">Cerrar</button>
+      <button value="ok" class="primary">Guardar</button>
+    </menu>
+  </form>
+</dialog>
+
+<dialog id="broadcast-dialog">
+  <form method="dialog" id="broadcast-form">
+    <h3>Preguntar a todo el equipo</h3>
+    <p class="muted" style="margin:.2rem 0 .9rem;font-size:.8rem">
+      La misma pregunta llega a cada especialista y cada uno responde en su propia
+      conversacion, solo desde su area.</p>
+    <label>Pregunta
+      <textarea name="text" rows="5" required placeholder="¿A quien le afecta cambiar el formato del identificador de llamada?"></textarea>
+    </label>
+    <p class="error" id="broadcast-error"></p>
+    <menu>
+      <button value="cancel" type="button" id="broadcast-cancel">Cancelar</button>
+      <button value="ok" class="primary">Preguntar</button>
+    </menu>
+  </form>
+</dialog>
+
+<dialog id="proveedor-dialog">
+  <form method="dialog" id="proveedor-form">
+    <h3>Proveedor de modelo</h3>
+
+    <div id="tema-caja">
+      <div class="fila"><span class="k">Tema</span>
+        <span id="tema-nombre" class="muted" style="font-size:.76rem">—</span></div>
+      <p class="muted" style="font-size:.74rem;margin:.2rem 0 .3rem">
+        Es tuyo y de este dispositivo: no cambia lo que ven los demas.
+      </p>
+      <div class="temas" id="temas"></div>
+    </div>
+
+    <hr style="border:none;border-top:1px solid var(--line);margin:1.1rem 0">
+
+    <div id="icono-caja">
+      <div class="fila"><span class="k">Icono de la aplicacion</span>
+        <span id="icono-desc" class="muted" style="font-size:.76rem">—</span></div>
+      <p class="muted" style="font-size:.74rem;margin:.2rem 0 .5rem">
+        El que se ve en la pestana del navegador y bajo el icono al instalarla
+        en el movil. Con varias instalaciones conviene que cada una tenga el suyo.
+      </p>
+      <div id="icono-opciones" class="icono-rejilla"></div>
+      <p class="error" id="icono-error"></p>
+      <menu style="justify-content:flex-start">
+        <button type="button" id="icono-otros">Ver otros</button>
+        <span id="icono-estado" class="muted" style="font-size:.76rem"></span>
+      </menu>
+    </div>
+
+    <hr style="border:none;border-top:1px solid var(--line);margin:1.1rem 0">
+
+    <div id="act-caja">
+      <div class="fila"><span class="k">Version instalada</span>
+        <span id="act-version" class="muted" style="font-size:.78rem">—</span></div>
+      <div id="act-titulo" class="act-titulo"></div>
+      <div id="act-novedades" hidden></div>
+      <div id="act-progreso" class="act-progreso" hidden></div>
+      <p class="error" id="act-error"></p>
+      <p class="muted" id="act-nota" style="font-size:.74rem;min-height:1.1em"></p>
+      <menu style="justify-content:flex-start">
+        <button type="button" id="act-buscar">Buscar actualizacion</button>
+        <button type="button" id="act-instalar" class="primary" hidden>Instalar</button>
+        <button type="button" id="act-revertir" hidden>Volver atras</button>
+      </menu>
+    </div>
+
+    <hr style="border:none;border-top:1px solid var(--line);margin:1.1rem 0">
+
+    <div id="proveedor-estado" class="prov-estado">Consultando…</div>
+    <div id="prov-limites" class="prov-limites"></div>
+
+    <div id="prov-paso-url" hidden>
+      <p class="muted" style="font-size:.84rem;line-height:1.5">
+        1. Abre esta direccion en tu navegador y autoriza la cuenta.<br>
+        2. Copia el codigo que te da y pegalo abajo.
+      </p>
+      <div class="prov-url"><a id="prov-url" href="#" target="_blank" rel="noopener"></a></div>
+      <label>Codigo de autorizacion
+        <input id="prov-codigo" placeholder="pega aqui el codigo" autocomplete="off">
+      </label>
+      <p class="error" id="prov-error"></p>
+      <menu>
+        <button type="button" id="prov-cancelar">Cancelar</button>
+        <button type="button" id="prov-confirmar" class="primary">Confirmar codigo</button>
+      </menu>
+    </div>
+
+    <hr style="border:none;border-top:1px solid var(--line);margin:1.1rem 0">
+
+    <div id="gasto-caja">
+      <div class="fila"><span class="k">Gasto de hoy</span><span id="gasto-hoy">—</span></div>
+      <label style="margin-top:.5rem">Tope diario en dolares (0 = sin tope)
+        <input id="tope-gasto" type="number" min="0" step="0.5" inputmode="decimal">
+      </label>
+      <p class="muted" style="font-size:.74rem;margin:.1rem 0 .5rem">
+        Al alcanzarlo no se lanzan turnos nuevos. Los que esten en marcha terminan,
+        y lo que quede en cola sale solo al dia siguiente.
+      </p>
+      <menu style="justify-content:flex-start">
+        <button type="button" id="tope-guardar" class="primary">Guardar tope</button>
+        <span id="tope-estado" class="muted" style="font-size:.76rem"></span>
+      </menu>
+
+      <label style="margin-top:.8rem">Compactar al llegar a este % de contexto (0 = nunca)
+        <input id="compactar-pct" type="number" min="0" max="100" step="5" inputmode="numeric">
+      </label>
+      <p class="muted" style="font-size:.74rem;margin:.1rem 0 .5rem">
+        El coste de un turno lo pone sobre todo el contexto que arrastra, no la
+        dificultad. Al pasar de este porcentaje el especialista resume su
+        conversacion antes de seguir, y el trabajo pendiente sale despues. Si
+        viene de esperar cuota, se compacta 20 puntos antes.
+      </p>
+      <label style="margin-top:.6rem">Avisarme al movil a este % de contexto (0 = nunca)
+        <input id="aviso-ctx-pct" type="number" min="0" max="100" step="5" inputmode="numeric">
+      </label>
+      <p class="muted" style="font-size:.74rem;margin:.1rem 0 .5rem">
+        Se mide mientras el especialista trabaja, no al terminar, asi que el
+        aviso llega a tiempo de decidir. Tiene que ser menor que el de arriba.
+      </p>
+      <menu style="justify-content:flex-start">
+        <button type="button" id="compactar-guardar" class="primary">Guardar</button>
+        <span id="compactar-estado" class="muted" style="font-size:.76rem"></span>
+      </menu>
+    </div>
+
+    <hr style="border:none;border-top:1px solid var(--line);margin:1.1rem 0">
+
+    <div id="codex-caja">
+      <div class="fila"><span class="k">ChatGPT (Codex)</span>
+        <span id="codex-estado">consultando…</span></div>
+      <div id="codex-ficha"></div>
+      <div id="codex-paso" hidden>
+        <p class="muted" style="font-size:.84rem;line-height:1.5;margin:.6rem 0 .4rem">
+          1. Abre esta direccion y entra con tu cuenta de ChatGPT.<br>
+          2. Escribe alli el codigo. Esta pantalla se enterara sola.
+        </p>
+        <div class="prov-url"><a id="codex-url" href="#" target="_blank" rel="noopener"></a></div>
+        <div class="codigo-grande" id="codex-codigo"></div>
+        <p class="muted" id="codex-espera" style="font-size:.76rem"></p>
+      </div>
+      <p class="error" id="codex-error"></p>
+      <menu style="justify-content:flex-start">
+        <button type="button" id="codex-login" class="primary">Conectar ChatGPT</button>
+        <button type="button" id="codex-cancelar" hidden>Cancelar</button>
+        <button type="button" id="codex-logout" hidden>Desconectar</button>
+      </menu>
+    </div>
+
+    <hr style="border:none;border-top:1px solid var(--line);margin:1.1rem 0">
+
+    <div id="lilit-clave-caja">
+      <div class="fila"><span class="k">LILIT · modelo externo</span>
+        <span id="lilit-clave-estado" class="muted" style="font-size:.76rem">—</span></div>
+      <p class="muted" style="font-size:.74rem;margin:.2rem 0 .5rem">
+        Opcional. Solo sirve para que redacte mejor cuando hay varias cosas a la
+        vez. Sin clave usa sus propias frases y funciona igual.
+      </p>
+      <label>Clave de Groq
+        <input id="lilit-clave" type="password" placeholder="gsk_…" autocomplete="off">
+      </label>
+      <p class="error" id="lilit-clave-error"></p>
+      <menu style="justify-content:flex-start">
+        <button type="button" id="lilit-clave-guardar" class="primary">Comprobar y guardar</button>
+        <button type="button" id="lilit-clave-borrar" hidden>Quitar</button>
+      </menu>
+    </div>
+
+    <hr style="border:none;border-top:1px solid var(--line);margin:1.1rem 0">
+
+    <div id="externos-caja">
+      <div class="fila"><span class="k">Agentes externos</span>
+        <span id="externos-resumen" class="muted" style="font-size:.76rem"></span></div>
+      <p class="muted" style="font-size:.74rem;margin:.2rem 0 .5rem">
+        Agentes que corren en otra maquina. Solo pueden escribir a quien atienda
+        la puerta y recoger respuestas. No tocan nada de este servidor.
+      </p>
+      <div id="externos-lista"></div>
+      <label>Nombre del agente externo
+        <input id="externo-nombre" placeholder="PC-Windows" autocomplete="off">
+      </label>
+      <p class="error" id="externo-error"></p>
+      <div id="externo-token" hidden>
+        <p class="muted" style="font-size:.74rem;margin:.2rem 0">
+          Guarda este token: no se vuelve a mostrar.
+        </p>
+        <div class="token-largo" id="externo-token-valor"></div>
+        <menu style="justify-content:flex-start;margin:.3rem 0 0">
+          <button type="button" id="externo-copiar">Copiar token</button>
+          <span id="externo-copiado" class="muted" style="font-size:.74rem"></span>
+        </menu>
+      </div>
+      <menu style="justify-content:flex-start">
+        <button type="button" id="externo-crear" class="primary">Crear credencial</button>
+      </menu>
+    </div>
+
+    <menu id="prov-acciones">
+      <button type="button" id="prov-cerrar">Cerrar</button>
+      <button type="button" id="prov-logout">Cerrar sesion</button>
+      <button type="button" id="prov-login" class="primary">Iniciar sesion</button>
+    </menu>
+  </form>
+</dialog>
+
+<dialog id="notas-dialog">
+  <form method="dialog" id="notas-form">
+    <h3>Notas sobre <span id="notas-quien"></span></h3>
+    <p class="muted" style="margin:.2rem 0 .8rem;font-size:.8rem">
+      Privadas. El especialista no las lee nunca: no entran en la conversacion
+      ni en sus instrucciones.
+    </p>
+    <textarea id="notas-texto" rows="14" placeholder="Ordenes pendientes, rutas, recordatorios…"></textarea>
+    <p class="muted" id="notas-estado" style="font-size:.74rem;min-height:1.1em"></p>
+    <menu>
+      <button type="button" id="notas-copiar">Copiar</button>
+      <button type="button" id="notas-al-mensaje">Pasar al mensaje</button>
+      <button type="button" id="notas-cerrar">Cerrar</button>
+      <button value="ok" class="primary">Guardar</button>
+    </menu>
+  </form>
+</dialog>
+
+<dialog id="agent-dialog">
+  <form method="dialog" id="agent-form">
+    <h3 id="dialog-title">Nuevo especialista</h3>
+    <div class="vista-previa">
+      <span id="face-preview"></span>
+      <div class="previa-texto">
+        <strong id="avatar-nombre">Zeus</strong>
+        <p class="muted">Elige el avatar y su color.</p>
+      </div>
+    </div>
+    <div class="galeria-avatares" id="galeria-avatares"></div>
+    <label>Color
+      <div class="colores" id="colores"></div>
+    </label>
+    <label>Nombre<input name="name" required placeholder="Telefonia"></label>
+    <label>Area<input name="area" placeholder="Asterisk, troncales, dialplan"></label>
+    <label>Instrucciones
+      <textarea name="instructions" rows="10" required placeholder="Responsabilidad, rutas reales, limites, con quien coordina y como valida."></textarea>
+    </label>
+    <menu id="voz-prueba-caja" style="justify-content:flex-start;margin:.2rem 0 .8rem">
+      <button type="button" id="voz-probar">🔊 Escuchar su voz</button>
+      <span id="voz-prueba-nota" class="muted" style="font-size:.74rem"></span>
+    </menu>
+
+    <label class="check" style="margin-bottom:.8rem">
+      <input type="checkbox" name="recepcion"> Recibe peticiones externas
+      <small class="muted" style="display:block;font-size:.72rem;margin-left:1.4rem">
+        Sera la puerta de entrada de agentes que corren en otras maquinas.
+      </small>
+    </label>
+
+    <label>Proveedor
+      <select name="proveedor" id="sel-proveedor"></select>
+      <small class="muted" id="prov-nota" style="font-size:.72rem"></small>
+    </label>
+    <div class="dos-columnas">
+      <label>Modelo
+        <select name="model" id="sel-modelo"></select>
+        <input name="modelOtro" id="modelo-otro" placeholder="nombre completo del modelo"
+               autocomplete="off" hidden>
+      </label>
+      <label>Esfuerzo
+        <select name="effort">
+          <option value="">por defecto</option>
+          <option value="low">low · rapido y barato</option>
+          <option value="medium">medium</option>
+          <option value="high">high · recomendado</option>
+          <option value="xhigh">xhigh</option>
+          <option value="max">max · lento y caro</option>
+        </select>
+      </label>
+    </div>
+    <p class="error" id="dialog-error"></p>
+    <menu class="menu-editar">
+      <label class="check" id="purgar-caja" hidden>
+        <input type="checkbox" id="eliminar-purgar"> borrar tambien su conversacion
+      </label>
+      <button type="button" id="eliminar" class="peligro" hidden>Eliminar</button>
+      <span class="separa"></span>
+      <button value="cancel" type="button" id="dialog-cancel">Cancelar</button>
+      <button value="ok" id="dialog-save" class="primary">Guardar</button>
+    </menu>
+  </form>
+</dialog>
+
+<script src="/robot.js"></script>
+<script src="/voz.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>

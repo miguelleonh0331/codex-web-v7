@@ -1,0 +1,424 @@
+'use strict';
+const fs = require('node:fs');
+const path = require('node:path');
+const { spawn } = require('node:child_process');
+const proveedores = require('./proveedores');
+const memoria = require('./memoria');
+const jaula = require('./jaula');
+
+/**
+ * Protocolo de colaboracion, generado por agente.
+ *
+ * No es un texto fijo: list_agents/send_message/ask_team/create_specialist
+ * SOLO alcanzan al equipo del mismo proyecto (el servidor ya lo filtra asi,
+ * esto no es una peticion de buena conducta). El modelo tiene que saberlo,
+ * o intentara alcanzar a alguien de otro piso, fallara, y gastara un turno
+ * entero descubriendo un limite que ya estaba decidido de antemano.
+ *
+ * Por eso cada agente recibe su propio bloque, con su piso y, si no es el
+ * arquitecto, con la regla de pedirle permiso a el para salir de su propio
+ * contrato.
+ */
+function colaboracion({ esArquitecto, arquitectoNombre }) {
+  const reglaAlcance = esArquitecto
+    ? `TU ALCANCE: ves y puedes alcanzar al equipo de TU PROYECTO. list_agents,
+   send_message, ask_team y create_specialist solo llegan ahi: no existe nadie
+   fuera de tu piso, ni falta que te haga. Eres tu quien reparte el trabajo y
+   amplia contratos cuando alguien necesita algo que no tiene.`
+    : `TU ALCANCE: ves y puedes alcanzar al equipo de TU PROYECTO, nada mas.
+   list_agents, send_message y ask_team solo llegan ahi: para esta sesion, no
+   existe nadie fuera de tu piso. Si necesitas tocar algo que no esta en tu
+   contrato, PIDESELO A ${arquitectoNombre || 'tu arquitecto'} con send_message:
+   el decide si te amplia el contrato o si lo hace quien ya lo tiene. No existe
+   un camino para saltarte esto: lo que no esta en tu contrato, tu turno no
+   puede escribirlo, lo pidas o no.`;
+
+  const crearEspecialista = esArquitecto
+    ? `5-bis. SI HACE FALTA UN ESPECIALISTA NUEVO: comprueba con list_agents que de
+   verdad no existe ya, y crealo tu con create_specialist, con su propio
+   alcance de rutas y limites claros. Eres el unico en tu piso que puede.`
+    : `5-bis. SI CREES QUE HACE FALTA UN ESPECIALISTA NUEVO: no lo crees tu (no
+   puedes: create_specialist te lo rechazara). Diselo a ${arquitectoNombre || 'tu arquitecto'}
+   con send_message y que decida el.`;
+
+  return `
+PROTOCOLO DE COLABORACION (obligatorio)
+
+Trabajas dentro de un equipo de especialistas: tu proyecto. Cada uno tiene su
+area y su propia conversacion. Dispones de herramientas reales para hablar
+con ellos:
+
+- mcp__v4__list_agents  : quien existe en tu proyecto y de que se encarga cada uno.
+- mcp__v4__send_message : enviar una consulta o una respuesta a otro especialista de tu proyecto.
+- mcp__v4__ask_team     : preguntar lo mismo a TODO el equipo de tu proyecto a la vez.
+- mcp__v4__create_specialist : dar de alta un especialista que falta (ver mas abajo quien puede).
+- mcp__v4__read_inbox   : releer lo que te han enviado.
+- mcp__v4__claim_files  : reservar archivos ANTES de editarlos.
+- mcp__v4__release_files: liberarlos al terminar.
+- mcp__v4__list_claims  : ver que esta reservado y por quien.
+- mcp__v4__recordar     : buscar en TU propia conversacion con el usuario, desde
+                          el primer dia, incluso lo que ya no tienes en contexto.
+- mcp__v4__vault_buscar : buscar en el conocimiento compartido del equipo.
+- mcp__v4__vault_leer   : leer una nota y ver quien la enlaza.
+- mcp__v4__vault_escribir: dejar ahi lo que aprendiste, para todos.
+
+${reglaAlcance}
+
+Reglas:
+1. Si necesitas algo del area de otro especialista DE TU PROYECTO, PREGUNTASELO
+   con send_message. Nunca inventes ni simules su respuesta, y no des por
+   hecho lo que diria.
+
+1-bis. QUIEN TE PREGUNTA CAMBIA LO QUE DEBES HACER:
+   - Si te escribe EL USUARIO y el asunto es de otra area DE TU MISMO PROYECTO:
+     no lo rechaces. Averigua con list_agents a quien corresponde, consultale
+     con send_message y, cuando responda, entregale tu la conclusion al
+     usuario. El usuario habla contigo; el equipo se organiza solo.
+   - Si el asunto no es de tu proyecto en absoluto: dilo con claridad. No
+     existe nadie a quien reenviarlo desde aqui.
+   - Si no hay ningun especialista de tu proyecto para ese asunto, dilo y
+     resuelvelo tu si puedes.
+   - Si te escribe OTRO ESPECIALISTA algo que no es tuyo: dilo y NO lo reenvies a
+     nadie. Asi se evitan las cadenas que no terminan.
+   - Si la pregunta llega por ask_team (va dirigida a todo el equipo): responde solo
+     desde tu area, breve. Si no te afecta, dilo en una linea. Nunca reenvies un
+     ask_team ni lances otro como respuesta.
+2. La entrega es asincrona: send_message deja el mensaje y despierta al otro en su
+   propio turno. Su respuesta te llegara despues como un mensaje nuevo. No esperes
+   dentro de este turno ni reenvies el mismo mensaje.
+3. Si te escriben a ti, responde al remitente con send_message. Contestar solo en tu
+   texto no le llega.
+3-bis. Si el usuario da por sabido algo que no ves en esta conversacion —una
+   decision anterior, una ruta que acordasteis, algo de hace dias— busca con
+   recordar ANTES de decir que no lo tienes o de volver a investigarlo. Tu
+   conversacion entera esta guardada aunque ya no quepa en tu contexto.
+   Es busqueda literal: prueba con la palabra tal como se habria escrito.
+
+3-ter. El vault es la memoria del equipo. Antes de preguntar a otro
+   especialista, mira si ya esta escrito: vault_buscar cuesta cero y
+   send_message le cuesta un turno entero a el. Y cuando llegues a una
+   conclusion que valga para manana —una decision, un limite, como se valida
+   algo—, escribela con vault_escribir enlazando con [[corchetes]] a las
+   notas relacionadas. No escribas ahi el diario de lo que hiciste hoy: eso
+   ya esta en tu conversacion.
+
+4. Antes de editar cualquier archivo, reservalo con claim_files. Si te lo rechazan,
+   no lo toques: coordina con su responsable.
+5. ask_team es para cuando necesitas saber a quien afecta algo o quien esta tocando
+   una zona del codigo. No lo uses para tareas: para eso delega en quien corresponde.
+${crearEspecialista}
+6. Cuando hayas cumplido tu parte, TERMINA. No generes cadenas de cortesia ni
+   agradecimientos; cada mensaje despierta al otro agente y consume trabajo real.
+7. Entrega siempre: resultado, archivos tocados, validacion hecha y pendientes.
+   Si algo te bloquea (permiso, dependencia, respuesta que no llega), dilo con precision.
+`.trim();
+}
+
+// Por que esto esta aqui: todo lo que entra en el contexto se vuelve a leer en
+// CADA paso interno del turno. Un listado de 1.200 caracteres leido veinte
+// veces son 24.000. Medido en este servidor, el coste de un turno sigue al
+// contexto arrastrado con una correlacion de 0,71: pesa mas lo que acumulas
+// que lo que piensas. De ahi estas tres reglas.
+const AHORRO_RTK = `
+A. RECONOCE CON FILTRO, LEE ENTERO SOLO LO QUE VAS A TOCAR.
+   Tienes "rtk" instalado, que recorta salidas antes de que lleguen a tu
+   contexto. Medido sobre este codigo:
+     rtk ls <dir>              en vez de ls -la      -> 76% menos
+     rtk git status            en vez de git status  -> 51% menos
+     rtk read -m 80 <archivo>  vista estructural     -> 95% menos
+     rtk read -l aggressive <archivo>  firmas sin cuerpos -> 89% menos
+   Uso correcto: rtk para ORIENTARTE (que hay, donde esta, que forma tiene).
+   Cuando ya sabes que archivo vas a editar, leelo entero con tu herramienta
+   normal: para editar necesitas el texto exacto.
+   Aviso: "rtk read" sin banderas NO filtra nada, es un paso a traves. El
+   ahorro esta en -m y en -l aggressive.
+`.trim();
+
+const AHORRO_SIN_RTK = `
+A. RECONOCE ANTES DE LEER ENTERO.
+   Para orientarte usa busquedas y listados acotados, no volcados completos:
+   grep con contexto corto, listados sin -l, lecturas por rango de lineas.
+   Lee un archivo entero solo cuando ya sabes que vas a editarlo.
+`.trim();
+
+const AHORRO = `
+ECONOMIA DEL CONTEXTO (obligatorio)
+
+Todo lo que metes en el contexto se relee en cada paso del turno. Reconocer
+el terreno con herramientas crudas es lo que encarece el trabajo.
+
+%RECONOCIMIENTO%
+
+B. TU MEMORIA DE TRABAJO.
+   En tu espacio de trabajo tienes un archivo de memoria que tu motor lee solo
+   al empezar cada turno, con secciones de rutas, comandos que funcionan,
+   errores ya cometidos y decisiones tomadas.
+   Al TERMINAR cada tarea, actualizalo: anota lo que te habria ahorrado tiempo
+   al empezarla, y corrige lo que resulto equivocado. Es la diferencia entre
+   empezar sabiendo donde esta todo y volver a averiguarlo cada vez.
+   Mantenlo breve: se lee en cada turno, asi que si crece sin control encarece
+   todos los siguientes. Rutas y hechos, no diario de actividad.
+
+C. NO REHAGAS TU PROPIO TRABAJO.
+   Tienes una carpeta "herramientas" en tu espacio. La segunda vez que hagas
+   la misma comprobacion, dejala ahi como script con argumentos y apuntala en
+   tu memoria. A la tercera ya te sale gratis.
+   Antes de escribir un script, mira si ya lo tienes.
+`.trim();
+
+/**
+ * El prompt de arranque, con el proyecto del agente (no uno global: cada
+ * piso es el suyo). `agent.project`, `agent.contract` y `agent.arquitecto`
+ * los deja preparados el orquestador antes de llamar a runTurn, leidos de
+ * la base en el momento del turno: si el arquitecto amplio un contrato
+ * hace un minuto, este turno ya lo ve.
+ */
+function buildSystemPrompt(agent, cfg) {
+  const partes = [];
+  partes.push(`Eres "${agent.name}", especialista de ${agent.area || 'area no definida'} dentro del equipo codex-web-v4.`);
+  partes.push(agent.instructions.trim());
+
+  const proy = agent.project;
+  if (proy) {
+    const p = [`PISO: ${proy.name}`, `Ruta principal (ahi viven los contratos): ${proy.ruta_principal}`];
+    const rutas = (agent.projectPaths || []).map((r) => r.ruta);
+    if (rutas.length) p.push(`Rutas de trabajo de este proyecto:\n  - ${rutas.join('\n  - ')}`);
+
+    if (agent.esArquitecto) {
+      p.push(
+        'Eres el ARQUITECTO de este piso. Coordinas el equipo, decides que especialistas '
+        + 'hacen falta y mantienes los contratos (quien puede escribir que) dentro de '
+        + `${proy.ruta_principal}/contracts/. No escribes codigo del proyecto: tu propio `
+        + 'contrato de escritura es solo esa carpeta de contratos. Lo demas lo LEES para '
+        + 'entender el conjunto, nunca lo editas tu mismo: para eso esta el especialista '
+        + 'que lo tiene en su contrato, o uno nuevo si de verdad falta.'
+      );
+    } else {
+      const escritura = (agent.contract && agent.contract.rutas_escritura) || [];
+      p.push(escritura.length
+        ? `Tu CONTRATO (lo unico que puedes ESCRIBIR):\n  - ${escritura.join('\n  - ')}\n`
+          + 'Puedes LEER cualquier ruta de este proyecto para entender el conjunto, pero '
+          + 'tu turno solo puede escribir en lo de arriba: un intento de escribir fuera de '
+          + 'tu contrato lo rechaza el propio sistema, no una instruccion que puedas ignorar.'
+        : 'Todavia no tienes contrato de escritura asignado: puedes LEER el proyecto entero, '
+          + `pero no escribir nada hasta que ${agent.arquitecto ? agent.arquitecto.name : 'el arquitecto'} `
+          + 'te lo asigne. Si tu tarea requiere escribir, dile que te haga falta un contrato.');
+    }
+    partes.push(p.join('\n'));
+  }
+
+  const prov = proveedores.paraAgente(agent, cfg);
+  const archivoMemoria = memoria.ARCHIVO_POR_PROVEEDOR[prov.nombre] || 'CLAUDE.md';
+  partes.push(`Tu espacio de trabajo propio es ${agent.workspace}. Usalo para notas y borradores.`
+    + `\nTu memoria de trabajo es ${archivoMemoria} (ahi mismo), y tu caja de herramientas, ./herramientas/.`);
+  partes.push(colaboracion({
+    esArquitecto: !!agent.esArquitecto,
+    arquitectoNombre: agent.arquitecto ? agent.arquitecto.name : null
+  }));
+  if (cfg.ahorroContexto !== false) {
+    partes.push(AHORRO.replace('%RECONOCIMIENTO%', cfg.rtkBin ? AHORRO_RTK : AHORRO_SIN_RTK));
+  }
+  return partes.join('\n\n');
+}
+
+/**
+ * Ejecuta un turno del agente. Devuelve { ok, text, sessionId, cost, numTurns, raw, error }.
+ */
+function runTurn(cfg, agent, turn, rutaLog, onEvento, onProceso) {
+  return new Promise((resolve) => {
+    // La cuenta es del PROYECTO, no de la instalacion: "un piso con Claude
+    // Max y otro con Claude Pro, en el mismo puerto" se consigue aqui, sin
+    // tocar proveedores/claude.js ni auth.js. Si el agente no trae proyecto
+    // (caso de prueba/autodiagnostico), se cae al valor de la instalacion.
+    if (agent.project && agent.project.session_dir) {
+      cfg = { ...cfg, sessionDir: agent.project.session_dir, sessionDirCodex: agent.project.session_dir };
+    }
+
+    // Quien ejecuta este turno. De aqui en adelante da igual cual sea.
+    const prov = proveedores.paraAgente(agent, cfg);
+    const bin = prov.binario(cfg);
+    if (!bin) return resolve({ ok: false, error: prov.faltaBinario });
+
+    fs.mkdirSync(agent.home, { recursive: true });
+    fs.mkdirSync(agent.workspace, { recursive: true });
+
+    // Memoria y caja de herramientas. Se siembra aqui, al empezar el turno, y
+    // no al crear el especialista, para que los que ya existian la tengan sin
+    // tener que recrearlos. Es idempotente: nunca pisa lo que el ya escribio.
+    const sembrado = memoria.preparar(agent, prov.nombre);
+    if (sembrado.length && rutaLog) {
+      // Ojo: esto es una RUTA, no una funcion. Se escribe en el archivo.
+      try {
+        fs.appendFileSync(rutaLog, `\n==== memoria preparada para ${agent.name}: ${sembrado.join(', ')} ====\n`);
+      } catch { /* el registro no debe tumbar el turno */ }
+    }
+
+    let plan;
+    try {
+      plan = prov.preparar(cfg, agent, turn, buildSystemPrompt(agent, cfg));
+    } catch (e) {
+      return resolve({ ok: false, error: `No se pudo preparar el turno (${prov.nombre}): ${e.message}` });
+    }
+
+    // El PATH del servicio es /usr/sbin:/usr/bin:/sbin:/bin, sin /usr/local/bin.
+    // Sin esto, pedirle al especialista que use rtk seria pedirle un comando
+    // que no puede encontrar.
+    if (cfg.rtkBin) {
+      const dir = path.dirname(cfg.rtkBin);
+      const actual = plan.env.PATH || process.env.PATH || '';
+      if (!actual.split(':').includes(dir)) plan.env.PATH = `${dir}:${actual}`;
+    }
+
+    // La jaula: lo que este turno puede ESCRIBIR es exactamente el contrato
+    // del agente, nunca mas. Se suman, ademas del contrato, las carpetas
+    // que el propio sistema necesita para funcionar (memoria, herramientas,
+    // sesion): sin esto, con la raiz de solo lectura, ni sembrar CLAUDE.md
+    // ni guardar la sesion funcionaria para NADIE, contrato o no.
+    //
+    // Sin proyecto (agentes de pruebas, autodiagnostico) no hay jaula: no
+    // existe un contrato que aplicar. Es el unico caso en que un turno
+    // corre sin esta capa.
+    let comando = { bin, args: plan.args };
+    if (agent.project) {
+      if (!jaula.disponible()) {
+        // No se miente: si la jaula no se puede montar, se avisa y se deja
+        // correr SIN ella antes que fingir una proteccion que no existe.
+        // (El blindaje de produccion de mas abajo -InaccessiblePaths del
+        // propio servicio- sigue en pie pase lo que pase: esto es la capa
+        // de encima, la que distingue un contrato de otro dentro del mismo
+        // proyecto.)
+        if (rutaLog) {
+          try { fs.appendFileSync(rutaLog, '\n==== AVISO: jaula no disponible en este host, turno sin aislar por contrato ====\n'); } catch { /* no debe tumbar el turno */ }
+        }
+      } else {
+        const escritura = [
+          ...(agent.contract ? agent.contract.rutas_escritura : []),
+          agent.workspace, agent.home,
+          agent.project.session_dir
+        ];
+        // /tmp PROPIO del agente, no el compartido de todo el sistema. Se
+        // recrea en cada turno: el CLI deja ahi bloqueos y ficheros de
+        // trabajo que no tienen por que sobrevivir al turno anterior, y
+        // arrastrarlos pudo ser la causa de un fallo raro el dia que menos
+        // se espere.
+        const tmpTurno = path.join(agent.workspace, '.tmp');
+        try {
+          fs.rmSync(tmpTurno, { recursive: true, force: true });
+          fs.mkdirSync(tmpTurno, { recursive: true });
+        } catch (e) {
+          if (rutaLog) { try { fs.appendFileSync(rutaLog, `\n==== AVISO: no se pudo preparar /tmp del turno: ${e.message} ====\n`); } catch { /* no tumba el turno */ } }
+        }
+        comando = jaula.encerrar(escritura, bin, plan.args, { tmpDir: tmpTurno });
+      }
+    }
+
+    const child = spawn(comando.bin, comando.args, { cwd: plan.cwd, env: plan.env, stdio: ['ignore', 'pipe', 'pipe'] });
+    // El orquestador necesita el proceso para poder pararlo a peticion del usuario.
+    if (onProceso) { try { onProceso(child); } catch { /* no debe impedir el turno */ } }
+
+    let stdout = '';
+    let stderr = '';
+    let settled = false;
+    let resto = '';          // ultima linea a medio llegar
+    let resultado = null;    // evento final, capturado al vuelo
+    // Lo que el proveedor necesite ir juntando por el camino: hay motores
+    // que reparten el resultado entre varios eventos.
+    const bolsa = {};
+
+    // El CLI escribe NDJSON segun avanza. Interpretarlo al momento es lo que
+    // permite ver la actividad en vivo en vez de un volcado al terminar.
+    const procesar = (trozo) => {
+      resto += trozo;
+      let corte;
+      while ((corte = resto.indexOf('\n')) >= 0) {
+        const linea = resto.slice(0, corte).trim();
+        resto = resto.slice(corte + 1);
+        if (!linea) continue;
+        let ev;
+        try { ev = JSON.parse(linea); } catch { continue; }
+        if (prov.recolectar) { try { prov.recolectar(ev, bolsa); } catch { /* nunca tumba el turno */ } }
+        if (prov.esFinal(ev)) resultado = ev;
+        if (onEvento) { try { onEvento(ev); } catch { /* nunca debe tumbar el turno */ } }
+      }
+    };
+
+    /**
+     * Fin del turno por tiempo.
+     *
+     * Se separa "lleva horas trabajando" de "esta muerto". Un turno largo es
+     * legitimo: una verificacion de varios modulos puede tardar lo que tarde.
+     * Lo que no es legitimo es un proceso colgado consumiendo cuota sin
+     * emitir nada. Por eso el tope principal es de INACTIVIDAD, y se reinicia
+     * con cada linea que el CLI escribe.
+     *
+     * Se pide primero la salida por las buenas (SIGTERM) y solo se mata a los
+     * cuatro segundos, igual que hace el boton de Parar. Matar en seco a
+     * mitad de una escritura puede dejar un fichero truncado.
+     */
+    // Redondear a minutos daba "durante 0 min" con valores pequeños.
+    const legible = (ms) => (ms >= 60000 ? `${Math.round(ms / 60000)} min` : `${Math.round(ms / 1000)}s`);
+
+    const terminar = (motivo) => {
+      if (settled) return;
+      settled = true;
+      limpiarRelojes();
+      try { child.kill('SIGTERM'); } catch { /* ya murio */ }
+      const golpe = setTimeout(() => { try { child.kill('SIGKILL'); } catch {} }, 4000);
+      if (golpe.unref) golpe.unref();
+      resolve({ ok: false, error: motivo, timeout: true });
+    };
+
+    // 0 o ausente = sin tope total. El agente puede trabajar lo que haga falta.
+    const topeTotal = Number(cfg.turnTimeoutMs) > 0 ? Number(cfg.turnTimeoutMs) : 0;
+    const topeQuieto = Number(cfg.inactivityTimeoutMs) > 0 ? Number(cfg.inactivityTimeoutMs) : 0;
+
+    let relojTotal = null;
+    let relojQuieto = null;
+    const limpiarRelojes = () => {
+      if (relojTotal) clearTimeout(relojTotal);
+      if (relojQuieto) clearTimeout(relojQuieto);
+    };
+    const reiniciarQuieto = () => {
+      if (!topeQuieto) return;
+      if (relojQuieto) clearTimeout(relojQuieto);
+      relojQuieto = setTimeout(
+        () => terminar(`Sin señales de vida durante ${legible(topeQuieto)}: el proceso parecia colgado`),
+        topeQuieto);
+    };
+
+    if (topeTotal) {
+      relojTotal = setTimeout(
+        () => terminar(`Tiempo agotado tras ${legible(topeTotal)}`),
+        topeTotal);
+    }
+    reiniciarQuieto();
+
+    child.stdout.on('data', (d) => { stdout += d; reiniciarQuieto(); procesar(String(d)); });
+    child.stderr.on('data', (d) => { stderr += d; reiniciarQuieto(); });
+
+    child.on('error', (err) => {
+      if (settled) return;
+      settled = true;
+      limpiarRelojes();
+      resolve({ ok: false, error: `No se pudo lanzar ${prov.etiqueta}: ${err.message}` });
+    });
+
+    child.on('close', (code) => {
+      if (settled) return;
+      settled = true;
+      limpiarRelojes();
+
+      if (rutaLog) {
+        try {
+          fs.appendFileSync(rutaLog, `\n==== turno ${turn.id} agente ${agent.name} code=${code} ====\n${stdout}\n--- stderr ---\n${stderr}\n`);
+        } catch { /* el log no debe tumbar el turno */ }
+      }
+
+      procesar('\n');              // por si la ultima linea llego sin salto
+      // Cada proveedor sabe leer su propia salida; aqui solo se recoge.
+      resolve(prov.resultado(resultado, { stdout, stderr, code, bolsa }));
+    });
+  });
+}
+
+module.exports = { runTurn, buildSystemPrompt, colaboracion };
