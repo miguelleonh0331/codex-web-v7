@@ -29,7 +29,7 @@ const tomlv = (s) => `"${String(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"
  * todos los agentes compartirian el mismo V4_AGENT_ID y el puente no sabria
  * quien le habla. Por linea de comandos cada turno lleva los suyos.
  */
-function opcionesMcp(cfg, agent, { chainId, hop }) {
+function opcionesMcp(cfg, agent, { chainId, hop, turnId }) {
   const puente = path.join(cfg.appDir, 'src', 'bridge', 'mcp-server.js');
   const pares = [
     ['mcp_servers.v4.command', tomlv(process.execPath)],
@@ -37,6 +37,7 @@ function opcionesMcp(cfg, agent, { chainId, hop }) {
     ['mcp_servers.v4.env.V4_API', tomlv(cfg.apiUrl || `http://127.0.0.1:${cfg.port}`)],
     ['mcp_servers.v4.env.V4_BRIDGE_TOKEN', tomlv(cfg.bridgeToken)],
     ['mcp_servers.v4.env.V4_AGENT_ID', tomlv(agent.id)],
+    ['mcp_servers.v4.env.V4_TURN_ID', tomlv(String(turnId || 0))],
     ['mcp_servers.v4.env.V4_CHAIN_ID', tomlv(chainId || '')],
     ['mcp_servers.v4.env.V4_HOP', tomlv(String(hop || 0))]
   ];
@@ -101,7 +102,7 @@ module.exports = {
       '--dangerously-bypass-approvals-and-sandbox',
       '--skip-git-repo-check',
       '-C', agent.workspace,
-      ...opcionesMcp(cfg, agent, { chainId: turn.chain_id, hop: turn.hop })
+      ...opcionesMcp(cfg, agent, { chainId: turn.chain_id, hop: turn.hop, turnId: turn.id })
     );
     if (agent.model || cfg.modelCodex) args.push('--model', agent.model || cfg.modelCodex);
     args.push(texto);

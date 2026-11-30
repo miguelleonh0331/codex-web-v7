@@ -3,6 +3,7 @@
 const $ = (sel) => document.querySelector(sel);
 let TOKEN = localStorage.getItem('v4token') || new URL(location.href).searchParams.get('token') || '';
 let selected = null;
+let activeConversation = 'user';
 let ultimoMsgId = 0;        // hasta donde se ha pintado la conversacion
 let hayAnteriores = false;  // si queda historial por encima
 let agents = [];
@@ -132,7 +133,7 @@ async function refreshAllInterno() {
     const q = pisoActual ? `?projectId=${encodeURIComponent(pisoActual)}` : '';
     const state = await api(`/api/state${q}`);
     agents = state.agents;
-    detectarFinales(agents);
+    // Task notices, rather than individual turns, own completion alerts.
     if (selected) marcarVisto(selected);
     renderAgents();
     $('#status-line').textContent = `${agents.length} especialistas · ${state.running} en ejecucion · ${state.pending} en cola`;
@@ -182,6 +183,7 @@ async function refreshAllInterno() {
       await renderMessages();
     }
     await renderPanel();
+    if (typeof refreshWorkflow === 'function') await refreshWorkflow();
   } catch (err) { /* reintenta en el siguiente ciclo */ }
 }
 
@@ -381,6 +383,8 @@ function renderAgents() {
 
 async function selectAgent(id) {
   selected = id;
+  activeConversation = 'user';
+  $('#conversation-bar').hidden = true;
   const a = agents.find((x) => x.id === id);
   $('#chat-name').textContent = a ? a.name : '';
   $('#chat-area').textContent = a ? resumenAgente(a) : '';
@@ -420,6 +424,9 @@ let composerForzado = false;
  * de vista sin avisar, y eso no lo arregla ningun boton.
  */
 function ajustarCompositor() {
+  $('#compactar').hidden = activeConversation !== 'user';
+  $('#reset-session').hidden = activeConversation !== 'user';
+  if (activeConversation !== 'user') { $('#send-form').hidden = true; $('#ver-compositor').hidden = true; return; }
   const a = agents.find((x) => x.id === selected);
   const trabajando = !!a && a.status === 'working';
   if (!trabajando) composerForzado = false;
@@ -803,6 +810,7 @@ async function renderMessages(force) {
 async function pintarMensajes(force) {
   const box = $('#messages');
   const deQuien = selected;
+  const channel = activeConversation;
   const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
 
   const ruta = force
@@ -810,11 +818,12 @@ async function pintarMensajes(force) {
     : `/api/agents/${deQuien}/messages?desde=${ultimoMsgId}`;
 
   let datos;
-  try { datos = await api(ruta); } catch { return; }
+  try { datos = await api(ruta + (ruta.includes('?') ? '&' : '?') + 'conversation=' + encodeURIComponent(channel)); } catch { return; }
   // Si se cambio de especialista mientras llegaba la respuesta, se descarta:
   // pintarla meteria los mensajes de uno en la conversacion de otro.
-  if (selected !== deQuien) return;
+  if (selected !== deQuien || activeConversation !== channel) return;
 
+  if (typeof updateConversations === 'function') updateConversations(datos);
   const nuevos = datos.messages || [];
   if (!force && !nuevos.length) return;          // nada que hacer: ni un repintado
 
@@ -848,7 +857,7 @@ function botonAnteriores() {
     b.disabled = true;
     b.textContent = 'cargando…';
     try {
-      const d = await api(`/api/agents/${selected}/messages?antes=${antes}&limite=100`);
+      const d = await api(`/api/agents/${selected}/messages?antes=${antes}&limite=100&conversation=${encodeURIComponent(activeConversation)}`);
       const actual = agents.find((x) => x.id === selected);
       // Se conserva la posicion de lectura: insertar arriba sin esto
       // empujaria el texto y se perderia de vista lo que se estaba leyendo.
@@ -868,6 +877,7 @@ function botonAnteriores() {
 /** Construye la fila de un mensaje. Se saca aparte para poder anadir de uno
  *  en uno sin repintar la conversacion entera. */
 function filaMensaje(m, actual) {
+  if (activeConversation !== 'user' && m.role === 'assistant') actual = agents.find(a => a.id === m.agent_id) || actual;
   {
     const el = document.createElement('div');
     el.className = `msg ${m.role}`;
@@ -1304,10 +1314,11 @@ $('#send-form').addEventListener('submit', async (e) => {
   cerrarMenciones();
   adjuntos = [];
   pintarAdjuntos();
-  await api(`/api/agents/${selected}/messages`, {
+  const submitted = await api(`/api/agents/${selected}/messages`, {
     method: 'POST',
-    body: JSON.stringify({ text, attachments: listos.map((f) => ({ nombre: f.nombre, ruta: f.ruta, url: f.url, bytes: f.bytes })) })
+    body: JSON.stringify({ text, conversation: activeConversation, attachments: listos.map((f) => ({ nombre: f.nombre, ruta: f.ruta, url: f.url, bytes: f.bytes })) })
   });
+  if (submitted.chief_id && submitted.chief_id !== selected) await selectAgent(submitted.chief_id);
   // Enviado y sin borrador: ya puede esconderse si el especialista arranca.
   composerForzado = false;
   ajustarCompositor();

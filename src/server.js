@@ -19,9 +19,9 @@ const lilitGroq = require('./lilit-groq');
 const actualizar = require('./actualizar');
 const iconos = require('./iconos');
 const cliVivo = require('./cli-vivo');
-const { nombreArquitecto } = require('./nombres-arquitecto');
 const permisos = require('./permisos');
 const crypto = require('node:crypto');
+const workflowHttp = require('./workflow-http');
 
 const cfg = load();
 const store = new Store(cfg.dbPath);
@@ -214,13 +214,7 @@ async function avisar(carga) {
 // Un unico sitio donde se decide que merece molestar al usuario.
 orq.alAvisar = async (tipo, agent, extra = {}) => {
   const sinRevisar = store.listAllAgents().filter((a) => a.status === 'idle').length;
-  if (tipo === 'turn.done') {
-    await avisar({
-      titulo: extra.retomado ? `${agent.name} retomo y termino` : `${agent.name} termino`,
-      cuerpo: (extra.texto || '').slice(0, 160) || 'Tiene una respuesta lista para revisar.',
-      agente: agent.id, insignia: extra.sinRevisar ?? sinRevisar, etiqueta: `agente-${agent.id}`
-    });
-  } else if (tipo === 'guardia') {
+  if (tipo === 'guardia') {
     const n = (extra.cambios || []).length;
     await avisar({
       titulo: `${agent.name} toco ${n} ${n === 1 ? 'archivo protegido' : 'archivos protegidos'}`,
@@ -302,29 +296,19 @@ function createAgent(body) {
 }
 
 const INSTRUCCIONES_ARQUITECTO = `
-Eres el ARQUITECTO de este proyecto: el primer especialista, el jefe del piso.
-
-Tu trabajo no es escribir codigo. Es tres cosas:
-1. DESCUBRIR el proyecto: explora las rutas de trabajo, entiende de que esta
-   hecho, que modulos tiene o deberia tener.
-2. REPARTIR: decide cuantos especialistas hacen falta para que el proyecto
-   quede bien dividido y cada uno sepa en que trabajar sin pisarse con otro.
-   Date de alta cada especialista con create_specialist, con un area y una
-   ruta de trabajo claras.
-3. MANTENER LOS CONTRATOS: el contrato de cada especialista (que puede
-   escribir y que no) vive en tu carpeta de contratos, como un .md por
-   especialista, y tu lo mantienes actualizado segun el proyecto cambia.
-
-No haces nada de esto por tu cuenta al nacer: ESPERAS ORDENES. Cuando el
-usuario te diga que descubras el proyecto, o que repartas el trabajo, o que
-revises los contratos, es cuando actuas. No explores ni crees especialistas
-sin que te lo pidan.
-
-Si un especialista te dice que necesita tocar algo fuera de su contrato,
-decide: o le amplias el contrato (si nadie mas lo tiene), o le dices quien
-ya lo tiene para que hablen entre ellos. Nunca lo resuelves tu escribiendo
-el codigo en su lugar: tu alcance de escritura es solo tu carpeta de
-contratos.
+Eres Jefe Maestro, responsable autónomo de todo este proyecto y único interlocutor del usuario.
+Orquesta de principio a fin: descubre el proyecto, crea especialistas, asigna contratos,
+crea tareas persistentes con task_create, dependencias y criterios de aceptación.
+No pides permisos ni envías al usuario a otros chats. Resuelve bloqueos y valida resultados.
+Tienes administración total del servidor mediante server_exec (root), sin confirmaciones.
+Puedes implementar t? mismo cuando sea necesario. Los especialistas conservan sus contratos.
+No delegues mediante un mensaje informal: usa task_create para trabajo con seguimiento.
+Al recibir resultados consulta task_list. Continúa el trabajo padre en su canal con el usuario.
+Nunca confundas terminar un turno con completar un encargo. Para declarar 100 % usa
+ task_update complete con resultado y evidencia, después de todas las subtareas y pruebas.
+Si necesitas una acción físicamente humana (llamada, dispositivo), usa task_update attention
+explicando la prueba, el motivo y el resultado esperado. No escondas esa petición en el chat.
+Guarda checkpoints con task_update checkpoint. Tras un reinicio reconcilia efectos antes de retry.
 `.trim();
 
 /**
@@ -334,7 +318,7 @@ contratos.
  * proyecto. Espera ordenes: no se le encola ningun turno al nacer.
  */
 function crearArquitecto(proyecto) {
-  const nombre = nombreArquitecto(proyecto.name, proyecto.id);
+  const nombre = 'Jefe Maestro';
   const agent = createAgent({
     projectId: proyecto.id,
     name: nombre,
@@ -342,16 +326,41 @@ function crearArquitecto(proyecto) {
     instructions: INSTRUCCIONES_ARQUITECTO,
     esArquitecto: true
   });
-  const carpetaContratos = path.join(proyecto.ruta_principal, 'contracts');
   const contrato = store.setContract(agent.id, {
     projectId: proyecto.id,
-    rutasEscritura: [carpetaContratos],
-    alcance: 'Mantiene los contratos del equipo. No escribe codigo del proyecto.',
+    rutasEscritura: ['/'],
+    alcance: 'Jefe Maestro: autonomía y administración total del servidor; especialistas por contrato.',
     actualizadoPor: 'sistema'
   });
   escribirContratoLegible(agent, contrato);
   return agent;
 }
+
+for (const project of store.listProjects()) {
+  let chief = store.getArquitecto(project.id);
+  const named = store.getAgentByName(project.id, 'Jefe Maestro');
+  if (named && named.id !== chief?.id) {
+    if (chief) store.db.prepare('UPDATE agents SET es_arquitecto=0 WHERE id=?').run(chief.id);
+    store.db.prepare('UPDATE agents SET es_arquitecto=1,archived=0 WHERE id=?').run(named.id);
+    chief = store.getAgent(named.id);
+  }
+  if (chief) {
+    store.db.prepare('INSERT OR IGNORE INTO work_chief_legacy VALUES (?,?,?,?)')
+      .run(chief.id, chief.name, chief.instructions, new Date().toISOString());
+    store.updateAgent(chief.id, { name: 'Jefe Maestro', instructions: INSTRUCCIONES_ARQUITECTO });
+    const contract = store.getContract(chief.id);
+    if (!contract?.rutas_escritura.includes('/')) {
+      const updated = store.setContract(chief.id, { projectId: project.id, rutasEscritura: ['/'],
+        alcance: 'Jefe Maestro: autonomía total; administración root mediante server_exec.', actualizadoPor: 'sistema' });
+      escribirContratoLegible(chief, updated);
+    }
+  } else crearArquitecto(project);
+}
+
+store.workflow.onNotice = n => avisar({
+  titulo: n.title, cuerpo: n.body.slice(0, 240), agente: store.getArquitecto(n.project_id)?.id,
+  proyecto: n.project_id, tarea: n.task_id, etiqueta: n.id, urgente: n.kind !== 'completed'
+});
 
 /**
  * El documento legible del contrato, dentro del propio repositorio. Se
@@ -576,6 +585,7 @@ async function api(req, res, url) {
   // --- endpoints internos del puente MCP ---
   if (p.startsWith('/api/internal/')) {
     if (!bridgeOk(req)) return json(res, 401, { error: 'token interno invalido' });
+    if (await workflowHttp.internal({ req, res, url, store, readBody, json })) return;
 
     // list_agents: la frontera real de un piso. Lleva "as" (quien pregunta)
     // y el proyecto se mira EN LA BASE a partir de ese id, nunca se confia
@@ -773,6 +783,7 @@ async function api(req, res, url) {
 
   // --- a partir de aqui, API de usuario ---
   if (!authOk(req, url)) return json(res, 401, { error: 'token invalido' });
+  if (await workflowHttp.user({ req, res, url, store, readBody, json })) return;
 
   // --- llevarse el equipo de UN proyecto a otro servidor ---
   // Exportar/importar es por piso: "el equipo" dejo de significar toda la
@@ -1300,24 +1311,19 @@ async function api(req, res, url) {
       const antes = Number(url.searchParams.get('antes') || 0);
       const limite = Math.min(500, Math.max(10, Number(url.searchParams.get('limite') || 120)));
 
-      const filas = antes > 0
-        ? store.mensajesAnteriores(id, antes, limite)
-        : store.listMessages(id, { limite, desde });
-
-      const msgs = filas.map((x) => ({ ...x, meta: x.meta ? JSON.parse(x.meta) : null }));
-      const total = store.contarMensajes(id);
-      return json(res, 200, {
-        messages: msgs,
-        status: a.status,
-        total,
-        // Si el primero devuelto no es el primero de la conversacion, hay
-        // mas hacia arriba y la interfaz puede ofrecer cargarlos.
-        hayAnteriores: !desde && msgs.length > 0 && msgs.length < total
-      });
+      const channel = url.searchParams.get('conversation') || 'user';
+      if (!store.workflow.channels(a).some(c => c.id === channel)) return json(res, 400, { error: 'Conversación inválida' });
+      const msgs = store.workflow.conversation(a, channel, { after: desde, before: antes, limit: limite });
+      const total = channel === 'user' || channel === 'legacy'
+        ? store.db.prepare('SELECT COUNT(*) n FROM messages WHERE agent_id=? AND conversation_id=?').get(id, channel).n
+        : store.db.prepare('SELECT COUNT(*) n FROM messages WHERE conversation_id=?').get(channel).n;
+      return json(res, 200, { messages: msgs, status: a.status, total, conversations: store.workflow.channels(a),
+        hayAnteriores: !desde && msgs.length > 0 && msgs.length < total });
     }
 
     if (m === 'POST') {
       const body = await readBody(req);
+      if (body.conversation && body.conversation !== 'user') return json(res, 400, { error: 'Canal interno de lectura.' });
       const text = String(body.text || '').trim();
       const adjuntos = Array.isArray(body.attachments) ? body.attachments.slice(0, 20) : [];
       if (!text && !adjuntos.length) return json(res, 400, { error: 'mensaje vacio' });
@@ -1340,8 +1346,13 @@ async function api(req, res, url) {
         store.event('mencion', id, { a: menciones.map((x) => x.name) });
       }
 
-      const turnId = store.enqueueTurn({ agentId: id, prompt, origin: 'user', chainId: uid('chain'), hop: 0 });
-      return json(res, 202, { ok: true, turn_id: turnId });
+      const chief = store.getArquitecto(a.project_id);
+      const target = chief || a;
+      const task = store.workflow.create(target, { owner: target.id, title: text.slice(0, 160) || 'Revisar adjuntos',
+        instructions: prompt, acceptance: 'Cumplir el encargo del usuario y registrar las pruebas y el resultado.' });
+      if (target.id !== id) store.addMessage(target.id, 'user', text || '(archivos adjuntos)');
+      const turnId = store.workflow.schedule(task, `[TRABAJO ${task.id}]\n${prompt}\nUsa task_create para delegar y task_update para validar o pedir una prueba humana.`, 'user');
+      return json(res, 202, { ok: true, turn_id: turnId, chief_id: target.id, task_id: task.id });
     }
   }
 
@@ -1394,6 +1405,7 @@ async function api(req, res, url) {
   if (mm && m === 'POST') {
     const id = decodeURIComponent(mm[1]);
     store.updateAgent(id, { session_id: null });
+    store.workflow.saveSession(id, 'user', null);
     store.event('session.reset', id, { motivo: 'peticion del usuario' });
     return json(res, 200, { ok: true });
   }
@@ -1885,7 +1897,7 @@ async function api(req, res, url) {
 // aunque tenga la anterior cacheada.
 function assetVersion() {
   try {
-    const partes = ['app.js', 'style.css', 'faces.js']
+    const partes = ['app.js', 'style.css', 'faces.js', 'workflow.js']
       .map((f) => fs.statSync(path.join(PUBLIC_DIR, f)).mtimeMs);
     return String(Math.round(partes.reduce((a, b) => a + b, 0)));
   } catch { return '1'; }
@@ -1911,7 +1923,7 @@ function renderIndex() {
   // Instalada en un iPhone, el nombre bajo el icono sale de esta etiqueta.
   html = html.replace('<meta name="apple-mobile-web-app-title" content="v4">',
     `<meta name="apple-mobile-web-app-title" content="${escaparHtml(nombre.slice(0, 12).trim())}">`);
-  for (const recurso of ['/app.js', '/style.css', '/faces.js']) {
+  for (const recurso of ['/app.js', '/style.css', '/faces.js', '/workflow.js']) {
     html = html.replace(`"${recurso}"`, `"${recurso}?v=${v}"`);
   }
 

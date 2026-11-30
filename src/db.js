@@ -268,6 +268,7 @@ function open(dbPath) {
 class Store {
   constructor(dbPath) {
     this.db = open(dbPath);
+    this.workflow = new (require('./workflow').Workflow)(this);
   }
 
   // ---------- eventos ----------
@@ -286,7 +287,7 @@ class Store {
     if (!q) return [];
     const filas = this.db.prepare(
       `SELECT id, role, body, created_at FROM messages
-        WHERE agent_id = ? AND body LIKE ? ESCAPE '\\'
+        WHERE agent_id = ? AND conversation_id = 'user' AND body LIKE ? ESCAPE '\\'
         ORDER BY id DESC LIMIT ?`
     ).all(agentId, `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`, limite);
 
@@ -792,10 +793,17 @@ class Store {
 
   // ---------- mensajes de la conversacion ----------
   addMessage(agentId, role, body, meta) {
+    if (role === 'peer' && meta?.mailbox_id) {
+      const existing = this.db.prepare("SELECT id FROM messages WHERE role='assistant' AND json_extract(meta,'$.mailbox_id')=? LIMIT 1").get(meta.mailbox_id);
+      if (existing) return existing.id;
+    }
     const ts = now();
     const info = this.db.prepare('INSERT INTO messages (agent_id, role, body, meta, created_at) VALUES (?,?,?,?,?)')
       .run(agentId, role, body, meta ? JSON.stringify(meta) : null, ts);
-    return Number(info.lastInsertRowid);
+    const id = Number(info.lastInsertRowid);
+    this.db.prepare('UPDATE messages SET conversation_id=? WHERE id=?')
+      .run(this.workflow.channel(agentId, meta, role), id);
+    return id;
   }
 
   /**
@@ -837,7 +845,7 @@ class Store {
     return this.db.prepare(`
       SELECT m.agent_id, m.id, m.role, m.created_at
       FROM messages m
-      JOIN (SELECT agent_id, MAX(id) AS maximo FROM messages GROUP BY agent_id) u
+      JOIN (SELECT agent_id, MAX(id) AS maximo FROM messages WHERE conversation_id='user' GROUP BY agent_id) u
         ON u.agent_id = m.agent_id AND u.maximo = m.id`).all();
   }
 
@@ -848,6 +856,7 @@ class Store {
                                   VALUES (?,?,?,?,?,'queued',?)`)
       .run(fromAgent, toAgent, body, chainId, hop, ts);
     const id = Number(info.lastInsertRowid);
+    this.addMessage(fromAgent, 'assistant', body, { conversation_id: require('./workflow').pair(fromAgent, toAgent), to: toAgent, mailbox_id: id });
     this.event('mail.queued', fromAgent, { mailbox_id: id, to: toAgent, chain_id: chainId, hop });
     return id;
   }
@@ -880,11 +889,13 @@ class Store {
   }
 
   // ---------- turnos ----------
-  enqueueTurn({ agentId, prompt, origin, mailboxId = null, chainId = null, hop = 0 }) {
+  enqueueTurn({ agentId, prompt, origin, mailboxId = null, chainId = null, hop = 0, conversationId = null, taskId = null }) {
     const info = this.db.prepare(`INSERT INTO turns (agent_id,prompt,origin,mailbox_id,chain_id,hop,status,created_at)
                                   VALUES (?,?,?,?,?,?,'pending',?)`)
       .run(agentId, prompt, origin, mailboxId, chainId, hop, now());
     const id = Number(info.lastInsertRowid);
+    const channel = conversationId || this.workflow.channel(agentId, mailboxId ? { mailbox_id: mailboxId } : null, origin === 'peer' ? 'peer' : 'user');
+    this.db.prepare('UPDATE turns SET conversation_id=?,task_id=? WHERE id=?').run(channel, taskId, id);
     this.event('turn.queued', agentId, { turn_id: id, origin });
     return id;
   }
@@ -937,9 +948,14 @@ class Store {
 
   markTurnRunning(id) {
     this.db.prepare("UPDATE turns SET status = 'running', started_at = ? WHERE id = ?").run(now(), id);
+    const turn = this.getTurn(id);
+    if (turn?.task_id) this.db.prepare("UPDATE work_tasks SET turn_id=?,status=CASE WHEN status='attention' THEN status ELSE 'running' END,updated_at=? WHERE id=? AND owner_id=? AND status NOT IN ('done','cancelled')")
+      .run(id, now(), turn.task_id, turn.agent_id);
   }
 
   finishTurn(id, { status, result, error, cost, numTurns, sessionId, uso, proveedor, modelo }) {
+    const turn = this.getTurn(id);
+    if (turn && sessionId) this.workflow.saveSession(turn.agent_id, turn.conversation_id, sessionId);
     // Los tokens se guardan aqui y no en otro sitio porque es el unico
     // momento en que se conocen: el proveedor los entrega al cerrar el turno.
     const u = uso || {};
@@ -951,6 +967,7 @@ class Store {
         u.input_tokens ?? null, u.output_tokens ?? null,
         (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0) || null,
         proveedor || null, modelo || null, now(), id);
+    if (turn) this.workflow.finish(turn, status, result, error);
   }
 
   /**

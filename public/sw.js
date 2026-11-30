@@ -76,7 +76,8 @@ self.addEventListener('push', (event) => {
     tag: d.etiqueta || 'v4',
     renotify: true,
     vibrate: d.urgente ? [120, 60, 120, 60, 120] : [80, 40, 80],
-    data: { agente: d.agente || null },
+    data: { agente: d.agente || null, proyecto: d.proyecto || null, tarea: d.tarea || null },
+    requireInteraction: !!d.urgente,
     actions: d.agente ? [{ action: 'abrir', title: 'Ver respuesta' }] : []
   };
 
@@ -95,7 +96,8 @@ self.addEventListener('push', (event) => {
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   const agente = event.notification.data && event.notification.data.agente;
-  const destino = agente ? `/?agente=${encodeURIComponent(agente)}` : '/';
+  const work = event.notification.data;
+  const destino = work?.tarea ? `/?proyecto=${encodeURIComponent(work.proyecto)}&tarea=${encodeURIComponent(work.tarea)}` : agente ? `/?agente=${encodeURIComponent(agente)}` : '/';
 
   // Si ya hay una ventana abierta se reutiliza, en vez de abrir otra encima.
   event.waitUntil((async () => {
@@ -103,7 +105,8 @@ self.addEventListener('notificationclick', (event) => {
     for (const c of clientes) {
       if (new URL(c.url).origin === self.location.origin) {
         await c.focus();
-        if (agente) c.postMessage({ tipo: 'abrir-agente', agente });
+        if (work?.tarea) c.postMessage({ tipo: 'abrir-trabajo', ...work });
+        else if (agente) c.postMessage({ tipo: 'abrir-agente', agente });
         return;
       }
     }

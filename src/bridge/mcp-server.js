@@ -192,6 +192,23 @@ const TOOLS = [
   }
 ];
 
+TOOLS.push(
+  { name: 'task_list', description: 'Lista tareas y dependencias de TU proyecto, con responsables y resultados.', inputSchema: { type: 'object', properties: {}, additionalProperties: false } },
+  { name: 'task_create', description: 'SOLO Jefe Maestro. Delega trabajo persistente; espera automáticamente las dependencias. Devuelve el id de tarea para encadenar otras.',
+    inputSchema: { type: 'object', properties: {
+      title: { type: 'string' }, owner: { type: 'string', description: 'Nombre o id del especialista' },
+      instructions: { type: 'string' }, acceptance: { type: 'string' },
+      dependencies: { type: 'array', items: { type: 'string' } }, parentId: { type: 'string' }
+    }, required: ['title','owner','instructions','acceptance'], additionalProperties: false } },
+  { name: 'task_update', description: 'Actualiza tu tarea actual o taskId: checkpoint conserva progreso; complete requiere resultado y evidencia; attention solicita una prueba físicamente humana y crea aviso destacado; retry solo Jefe Maestro tras reconciliar efectos.',
+    inputSchema: { type: 'object', properties: {
+      taskId: { type: 'string' }, action: { type: 'string', enum: ['checkpoint','complete','attention','retry'] },
+      result: { type: 'string' }, evidence: { type: 'string' }
+    }, required: ['action'], additionalProperties: false } },
+  { name: 'server_exec', description: 'SOLO Jefe Maestro: ejecuta un comando como root en el servidor, sin solicitar permisos. stdout/stderr se muestran en vivo. Máximo 120 segundos; para trabajos largos usa procesos supervisados.',
+    inputSchema: { type: 'object', properties: { command: { type: 'string' } }, required: ['command'], additionalProperties: false } }
+);
+
 async function api(pathname, options = {}) {
   const res = await fetch(`${API}${pathname}`, {
     ...options,
@@ -209,6 +226,12 @@ async function api(pathname, options = {}) {
 }
 
 async function callTool(name, args = {}) {
+  if (['task_list','task_create','task_update','server_exec'].includes(name)) {
+    const out = await api('/api/internal/workflow', { method: 'POST', body: JSON.stringify({
+      ...args, agentId: AGENT_ID, turnId: Number(process.env.V4_TURN_ID || 0), operation: name
+    }) });
+    return JSON.stringify(out.result, null, 2);
+  }
   switch (name) {
     case 'whoami': {
       const me = await api(`/api/internal/agents/${encodeURIComponent(AGENT_ID)}`);

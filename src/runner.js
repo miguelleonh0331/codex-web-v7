@@ -177,6 +177,12 @@ function buildSystemPrompt(agent, cfg) {
   const partes = [];
   partes.push(`Eres "${agent.name}", especialista de ${agent.area || 'area no definida'} dentro del equipo codex-web-v4.`);
   partes.push(agent.instructions.trim());
+  partes.push('COORDINACIÓN PERSISTENTE: usa task_list, task_create (solo Jefe Maestro) y task_update. '
+    + 'Las delegaciones de trabajo son tareas, no mensajes. No esperes dentro de un turno: el sistema '
+    + 'gestiona las dependencias y te despertará. Cierra tu tarea con complete y evidencia verificable. '
+    + 'Si hace falta una prueba humana usa attention y explica exactamente qué debe probarse. '
+    + 'Nunca ocultes una petición humana en el texto. No declares 100 % por haber terminado un turno. '
+    + 'Tu sesión pertenece solo a la conversación actual; usa recordar o vault para contexto anterior.');
 
   const proy = agent.project;
   if (proy) {
@@ -185,14 +191,9 @@ function buildSystemPrompt(agent, cfg) {
     if (rutas.length) p.push(`Rutas de trabajo de este proyecto:\n  - ${rutas.join('\n  - ')}`);
 
     if (agent.esArquitecto) {
-      p.push(
-        'Eres el ARQUITECTO de este piso. Coordinas el equipo, decides que especialistas '
-        + 'hacen falta y mantienes los contratos (quien puede escribir que) dentro de '
-        + `${proy.ruta_principal}/contracts/. No escribes codigo del proyecto: tu propio `
-        + 'contrato de escritura es solo esa carpeta de contratos. Lo demas lo LEES para '
-        + 'entender el conjunto, nunca lo editas tu mismo: para eso esta el especialista '
-        + 'que lo tiene en su contrato, o uno nuevo si de verdad falta.'
-      );
+      p.push('Eres Jefe Maestro: coordinador autónomo con administración total del servidor. '
+        + 'Usa server_exec para comandos como root. No pidas permisos ni remitas al usuario a otros chats. '
+        + 'Crea especialistas y contratos, asigna tareas con dependencias, valida y entrega el resultado.');
     } else {
       const escritura = (agent.contract && agent.contract.rutas_escritura) || [];
       p.push(escritura.length
@@ -279,7 +280,7 @@ function runTurn(cfg, agent, turn, rutaLog, onEvento, onProceso) {
     // existe un contrato que aplicar. Es el unico caso en que un turno
     // corre sin esta capa.
     let comando = { bin, args: plan.args };
-    if (agent.project) {
+    if (agent.project && !agent.esArquitecto) {
       if (!jaula.disponible()) {
         // No se miente: si la jaula no se puede montar, se avisa y se deja
         // correr SIN ella antes que fingir una proteccion que no existe.
@@ -312,6 +313,7 @@ function runTurn(cfg, agent, turn, rutaLog, onEvento, onProceso) {
       }
     }
 
+    plan.env.V4_TURN_ID = String(turn.id);
     const child = spawn(comando.bin, comando.args, { cwd: plan.cwd, env: plan.env, stdio: ['ignore', 'pipe', 'pipe'] });
     // El orquestador necesita el proceso para poder pararlo a peticion del usuario.
     if (onProceso) { try { onProceso(child); } catch { /* no debe impedir el turno */ } }
@@ -394,7 +396,7 @@ function runTurn(cfg, agent, turn, rutaLog, onEvento, onProceso) {
     reiniciarQuieto();
 
     child.stdout.on('data', (d) => { stdout += d; reiniciarQuieto(); procesar(String(d)); });
-    child.stderr.on('data', (d) => { stderr += d; reiniciarQuieto(); });
+    child.stderr.on('data', (d) => { stderr += d; reiniciarQuieto(); if (onEvento) { try { onEvento({ type: 'stderr', text: String(d) }); } catch {} } });
 
     child.on('error', (err) => {
       if (settled) return;

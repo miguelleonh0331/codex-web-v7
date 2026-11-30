@@ -10,7 +10,8 @@
   },
   "scripts": {
     "start": "node src/server.js",
-    "selftest": "node test/selftest.js"
+    "selftest": "node test/selftest.js",
+    "test:workflow": "node --test test/workflow.test.js test/workflow-http.test.js"
   },
   "engines": {
     "node": ">=22.5.0"

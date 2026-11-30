@@ -85,10 +85,21 @@ class Orchestrator {
     this.avisadosCtx = new Set();
     this.cancelados = new Set();     // turnos parados a mano: su error no es un fallo
     this.stopping = false;
+    this.store.workflow.onCancel = ids => {
+      for (const [turnId] of this.active) {
+        if (!ids.includes(this.store.getTurn(turnId)?.task_id)) continue;
+        this.cancelados.add(turnId);
+        this.store.workflow.stopCommand(turnId);
+        const proc = this.procesos.get(turnId);
+        try { proc?.kill('SIGTERM'); } catch {}
+        setTimeout(() => { try { proc?.kill('SIGKILL'); } catch {} }, 4000).unref();
+      }
+    };
   }
 
   start(intervalMs = 1000) {
     const recovered = this.store.recoverStaleTurns();
+    this.store.workflow.recover();
     if (recovered) console.log(`[orq] ${recovered} turno(s) interrumpido(s) por un reinicio previo, marcados como error`);
     this.timer = setInterval(() => this.tick().catch((e) => console.error('[orq]', e)), intervalMs);
     this.tick().catch(() => {});
@@ -103,6 +114,7 @@ class Orchestrator {
 
   async tick() {
     if (this.stopping) return;
+    this.store.workflow.tick();
     this.deliverMail();
     this.dispatch();
   }
@@ -376,6 +388,19 @@ class Orchestrator {
 
   /** Cada evento del CLI segun llega: limites, herramientas y contexto. */
   alVuelo(agent, turn, ev) {
+    if (ev.type === 'assistant') {
+      for (const b of ev.message?.content || []) {
+        if (b.type === 'tool_use') this.store.workflow.output(agent.id, turn.id, 'command', `${b.name}\n${JSON.stringify(b.input || {})}`);
+      }
+    } else if (ev.type === 'user') {
+      for (const b of ev.message?.content || []) {
+        if (b.type === 'tool_result') this.store.workflow.output(agent.id, turn.id, b.is_error ? 'error' : 'output', cliVivo.salida(b.content));
+      }
+    } else if (ev.type === 'item.started' || ev.type === 'item.completed') {
+      const item = ev.item || {};
+      if (item.command) this.store.workflow.output(agent.id, turn.id, 'command', item.command);
+      if (item.aggregated_output) this.store.workflow.output(agent.id, turn.id, item.exit_code ? 'error' : 'output', item.aggregated_output);
+    } else if (ev.type === 'stderr') this.store.workflow.output(agent.id, turn.id, 'error', ev.text);
     // Lo primero y aparte de todo lo demas: la consola en vivo tiene que ver
     // el evento aunque luego este se descarte por ser un aviso de limite.
     try { cliVivo.anotar(agent.id, turn.id, ev); } catch { /* nunca tumba el turno */ }
@@ -474,6 +499,7 @@ class Orchestrator {
     for (const [turnId, agente] of this.active) {
       if (agente !== agentId) continue;
       this.cancelados.add(turnId);
+      this.store.workflow.stopCommand(turnId);
       const proc = this.procesos.get(turnId);
       if (proc) {
         try { proc.kill('SIGTERM'); } catch { /* ya murio */ }
@@ -497,6 +523,7 @@ class Orchestrator {
   async execute(turn, agent) {
     this.active.set(turn.id, turn.agent_id);
     this.store.markTurnRunning(turn.id);
+    agent.session_id = this.store.workflow.session(agent.id, turn.conversation_id);
     this.store.updateAgent(agent.id, { status: 'working' });
     this.store.event('turn.started', agent.id, { turn_id: turn.id, origin: turn.origin });
     // La consola en vivo se vacia: solo se mira lo que esta pasando ahora.
@@ -623,6 +650,7 @@ class Orchestrator {
         /no conversation found|session id|--resume|resume/i.test(out.error || '')) {
       this.reintentados.add(turn.id);
       this.store.updateAgent(agent.id, { session_id: null });
+      this.store.workflow.saveSession(agent.id, turn.conversation_id, null);
       this.store.event('session.reset', agent.id, { turn_id: turn.id, motivo: out.error, reintentado: true });
       console.warn(`[orq] hilo inexistente para ${agent.name}: se empieza uno nuevo y se reintenta el turno ${turn.id}`);
       this.store.db.prepare("UPDATE turns SET status='pending', started_at=NULL WHERE id = ?").run(turn.id);

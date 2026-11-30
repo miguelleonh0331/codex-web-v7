@@ -1,0 +1,5 @@
+#!/bin/bash
+set -euo pipefail
+[[ "$EUID" -eq 0 && "$#" -eq 1 ]] || exit 64
+# Explicit autonomous administration policy: only the orchestrator exposes this to Jefe Maestro.
+exec /usr/bin/timeout --signal=TERM --kill-after=4s 120s /bin/bash -lc "$1"

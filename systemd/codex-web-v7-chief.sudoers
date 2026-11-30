@@ -1,0 +1,2 @@
+# Installed root:root 0440, validated with visudo before activation.
+codex-web-v7 ALL=(root) NOPASSWD: /usr/local/sbin/codex-v7-chief-shell *

@@ -13,7 +13,7 @@ const path = require('node:path');
  * Configuracion MCP del puente. Se escribe en el home del agente, que es
  * suyo y solo suyo: dos agentes no comparten fichero ni se pisan el chainId.
  */
-function escribirMcp(cfg, agent, { chainId, hop }) {
+function escribirMcp(cfg, agent, { chainId, hop, turnId }) {
   const file = path.join(agent.home, 'mcp.json');
   const conf = {
     mcpServers: {
@@ -24,6 +24,7 @@ function escribirMcp(cfg, agent, { chainId, hop }) {
           V4_API: cfg.apiUrl || `http://127.0.0.1:${cfg.port}`,
           V4_BRIDGE_TOKEN: cfg.bridgeToken,
           V4_AGENT_ID: agent.id,
+          V4_TURN_ID: String(turnId || 0),
           V4_CHAIN_ID: chainId || '',
           V4_HOP: String(hop || 0)
         }
@@ -53,7 +54,7 @@ module.exports = {
 
   /** Como se lanza un turno: argumentos, entorno y directorio. */
   preparar(cfg, agent, turn, systemPrompt) {
-    const mcpFile = escribirMcp(cfg, agent, { chainId: turn.chain_id, hop: turn.hop });
+    const mcpFile = escribirMcp(cfg, agent, { chainId: turn.chain_id, hop: turn.hop, turnId: turn.id });
     const args = [
       '-p', turn.prompt,
       // En streaming llegan ademas los avisos de limite de uso (rate_limit_event),

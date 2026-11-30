@@ -143,6 +143,11 @@ try {
       </div>
     </header>
     <canvas id="matrix" class="matrix" aria-hidden="true"></canvas>
+    <button id="work-banner" class="work-banner" hidden aria-live="polite"></button>
+    <label id="conversation-bar" class="conversation-bar" hidden>Conversación
+      <select id="conversation-select" aria-label="Elegir conversación"></select>
+      <span>Los canales internos son de lectura.</span>
+    </label>
     <div id="messages" class="messages"></div>
     <!-- Lo que esta lanzando ahora mismo, en el hueco que deja el cuadro de
          escribir al esconderse. Solo la orden, nunca su salida. -->
@@ -587,6 +592,16 @@ try {
 
 <script src="/robot.js"></script>
 <script src="/voz.js"></script>
+<button id="work-open" class="work-open">Trabajo y avisos</button>
+<aside id="work-panel" class="work-panel" hidden aria-label="Tareas y avisos de Jefe Maestro">
+  <header><h2>Trabajo y avisos</h2><button id="work-close" aria-label="Cerrar seguimiento">Cerrar</button></header>
+  <p id="work-error" role="alert"></p><div id="work-notices"></div>
+  <div class="work-columns"><nav id="work-tasks" aria-label="Tareas del proyecto"></nav>
+  <section><h3 id="work-task-title">Ejecución por tarea</h3><pre id="work-task-details"></pre>
+  <div id="work-output" class="work-output" role="log" aria-label="Comandos y resultados en vivo">Selecciona una tarea.</div></section></div>
+</aside>
+<script>window.WORK_NAV = Object.fromEntries(new URL(location.href).searchParams);</script>
 <script src="/app.js"></script>
+<script src="/workflow.js"></script>
 </body>
 </html>
