@@ -933,7 +933,8 @@ async function api(req, res, url) {
     // cual es el activo (el que la interfaz pidio, o el primero que haya).
     const proyectos = store.listProjects();
     const pid = url.searchParams.get('projectId') || (proyectos[0] && proyectos[0].id) || null;
-    const proyectoActivo = pid ? store.getProject(pid) : null;
+    // Una seleccion guardada puede apuntar a un proyecto eliminado o archivado.
+    const proyectoActivo = proyectos.find((proyecto) => proyecto.id === pid) || proyectos[0] || null;
 
     const ultimos = new Map(store.ultimosMensajes().map((u) => [u.agent_id, u]));
     // Sin ningun proyecto creado todavia no hay nada que acotar: se ve la

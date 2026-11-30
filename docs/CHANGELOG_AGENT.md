@@ -23,3 +23,8 @@ Antes de actualizar se requiere copia SQLite consistente y árbol Git sin cambio
 - Administración root del helper verificada con `id -u` ejecutado como el usuario de servicio.
 - La autoprueba con el proveedor real falló por una sesión Claude caducada y no renovable. No se validó una ejecución real del modelo ni se declaró éxito; la tarea de autoprueba y su error quedan visibles en la bandeja. Hace falta reconectar la cuenta del proyecto desde Claudio. No se copian credenciales de otros servicios ni se sustituyen cuentas.
 - La recepción push en un dispositivo físico no se probó. Requiere que el navegador/dispositivo esté suscrito; la bandeja persistente funciona sin esa suscripción.
+
+
+## 2026-11-30 — Recuperar seleccion de proyecto eliminada
+- /api/state recupera el primer proyecto activo si la seleccion guardada ya no existe o esta archivada, para que la interfaz actualice projectId antes de conectar proveedores.
+- Validacion: peticion real con projectId eliminado, consulta de proveedores y sintaxis Node.
