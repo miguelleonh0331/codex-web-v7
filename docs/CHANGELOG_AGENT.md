@@ -13,3 +13,13 @@
 ### Operación y reversión
 
 Antes de actualizar se requiere copia SQLite consistente y árbol Git sin cambios versionados. La actualización se integra por avance directo conservando `encargos/`. El código puede revertirse con Git; las migraciones son aditivas. Para retirar la autoridad root se retira la regla sudoers y el helper. Para restaurar nombres/instrucciones anteriores se usa `work_chief_legacy` o la copia de seguridad. La restauración de la base requiere parar exclusivamente v7 y preservar primero el estado nuevo.
+
+### Validación del despliegue
+
+- Doce pruebas automatizadas correctas. La integración HTTP usa un CLI determinista, incluye tres especialistas, A y C independientes, B dependiente de A, entrega del resultado y cierre del trabajo padre.
+- Navegador: selector de conversaciones, avisos naranja/verde, respuesta humana con reanudación y salida por tarea verificados sin errores JavaScript. Las pruebas visuales usaron una instancia y datos aislados.
+- Despliegue de `0b1e801` en `/opt/codex-web-v7`; servicio activo en 3213 / HTTPS 8446. El servicio v6 permanece activo.
+- Copia consistente anterior: `/var/backups/codex-web-v7/autonomy-20261130-131544` (19 proyectos, 29 agentes, 333 mensajes, 167 turnos). El directorio no se publica.
+- Administración root del helper verificada con `id -u` ejecutado como el usuario de servicio.
+- La autoprueba con el proveedor real falló por una sesión Claude caducada y no renovable. No se validó una ejecución real del modelo ni se declaró éxito; la tarea de autoprueba y su error quedan visibles en la bandeja. Hace falta reconectar la cuenta del proyecto desde Claudio. No se copian credenciales de otros servicios ni se sustituyen cuentas.
+- La recepción push en un dispositivo físico no se probó. Requiere que el navegador/dispositivo esté suscrito; la bandeja persistente funciona sin esa suscripción.

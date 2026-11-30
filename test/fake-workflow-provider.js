@@ -7,6 +7,31 @@ const config = JSON.parse(fs.readFileSync(args[args.indexOf('--mcp-config') + 1]
 const prompt = args[args.indexOf('-p') + 1] || '';
 const text = /NEEDS_HUMAN/.test(prompt) && !/Resultado aportado/.test(prompt) ? 'attention' : 'complete';
 async function main() {
+  async function internal(path, body) {
+    const r = await fetch(config.V4_API + path, { method:'POST',headers:{'content-type':'application/json','x-v4-bridge-token':config.V4_BRIDGE_TOKEN},body:JSON.stringify(body) });
+    if (!r.ok) throw new Error(await r.text()); return r.json();
+  }
+  const tools = body => internal('/api/internal/workflow',{agentId:config.V4_AGENT_ID,turnId:Number(config.V4_TURN_ID),...body});
+  const tasks = (await tools({operation:'task_list'})).result;
+  const current = tasks.find(t => t.turn_id === Number(config.V4_TURN_ID));
+  if (current?.instructions === 'MULTI_AGENT_DEPENDENCY_TEST') {
+    let children = tasks.filter(t => t.parent_id === current.id);
+    if (!children.length) {
+      const owners=[];
+      for (const name of ['Worker A','Worker B','Worker C']) {
+        const out=await internal('/api/internal/agents',{createdBy:config.V4_AGENT_ID,name,instructions:'Fixture: ejecuta tu tarea y registra evidencia.'});
+        if(out.status!=='created')throw new Error(out.reason);owners.push(out.id);
+      }
+      const a=(await tools({operation:'task_create',title:'Worker A',owner:owners[0],instructions:'WORKER_A',acceptance:'Resultado A'})).result;
+      await tools({operation:'task_create',title:'Worker B',owner:owners[1],instructions:'WORKER_B_NEEDS_A',acceptance:'Recibir resultado A',dependencies:[a.id]});
+      await tools({operation:'task_create',title:'Worker C',owner:owners[2],instructions:'WORKER_C',acceptance:'Resultado independiente'});
+      children=[{status:'pending'}];
+    }
+    if (children.some(t => t.status !== 'done')) {
+      console.log(JSON.stringify({type:'result',result:'Delegado: esperando resultados',session_id:'fixture-session'}));return;
+    }
+  }
+  if (/WORKER_B_NEEDS_A/.test(prompt) && !/Resultado de Worker A:/.test(prompt)) throw new Error('No se entregó el resultado de la dependencia.');
   console.log(JSON.stringify({type:'assistant',message:{content:[{type:'tool_use',name:'Bash',input:{command:'printf workflow-test'}}]}}));
   console.log(JSON.stringify({type:'user',message:{content:[{type:'tool_result',content:'workflow-test'}]}}));
   const r = await fetch(config.V4_API + '/api/internal/workflow', { method:'POST',

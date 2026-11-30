@@ -12,10 +12,11 @@ async function waitFor(fn) { for(let i=0;i<120;i++){const r=await fn();if(r)retu
 async function freePort() { const s=net.createServer();await new Promise(r=>s.listen(0,'127.0.0.1',r));const p=s.address().port;await new Promise(r=>s.close(r));return p; }
 
 test('HTTP → tarea → CLI → evidencia → aviso; prueba humana y reanudación', async t => {
-  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'workflow-http-'));
+  // Specialists mount a private /tmp. Their fixture and CLI must remain outside it.
+  const dir=fs.mkdtempSync(path.join(process.platform === 'linux' ? '/var/tmp' : os.tmpdir(),'workflow-http-'));
   const port=await freePort();
   const app=path.resolve(__dirname,'..');
-  const cli=path.join(__dirname,'fake-workflow-provider.js'); fs.chmodSync(cli,0o755);
+  const cli=path.join(dir,'fake-workflow-provider.js'); fs.copyFileSync(path.join(__dirname,'fake-workflow-provider.js'),cli); fs.chmodSync(cli,0o755);
   const config=path.join(dir,'config.json');
   fs.writeFileSync(config,JSON.stringify({appDir:app,dataDir:dir,port,bindHosts:['127.0.0.1'],
     claudeBin:cli,authToken:'integration-auth',bridgeToken:'integration-bridge',requireAuth:true,
@@ -52,5 +53,14 @@ test('HTTP → tarea → CLI → evidencia → aviso; prueba humana y reanudaci�
   assert.equal((await api('/api/workflow/notice?projectId='+pid,{id:attention.id,response:'Audio correcto'})).status,200);
   await waitFor(async()=>{const s=(await state()).data;return s.tasks?.find(x=>x.id===human.data.task_id)?.status==='done';});
   assert.equal((await api('/api/agents/'+chief.id+'/messages',{text:'no',conversation:'legacy'})).status,400);
+  const graph = await api('/api/agents/'+chief.id+'/messages',{text:'MULTI_AGENT_DEPENDENCY_TEST'});
+  const graphState = await waitFor(async()=>{const s=(await state()).data;return s.tasks?.find(x=>x.id===graph.data.task_id)?.status==='done'?s:false;});
+  const children = graphState.tasks.filter(x=>x.parent_id===graph.data.task_id);
+  assert.equal(children.length,3);
+  assert.ok(children.every(x=>x.status==='done'));
+  const { DatabaseSync }=require('node:sqlite');const db=new DatabaseSync(path.join(dir,'v4.db'),{readOnly:true});
+  const a=db.prepare('SELECT * FROM turns WHERE id=?').get(children.find(x=>x.title==='Worker A').turn_id);
+  const b=db.prepare('SELECT * FROM turns WHERE id=?').get(children.find(x=>x.title==='Worker B').turn_id);
+  assert.ok(b.started_at >= a.ended_at,'B debe esperar el final de A'); db.close();
   console.log('Server, task tools, output, notices and resume verified against isolated service.');
 });
