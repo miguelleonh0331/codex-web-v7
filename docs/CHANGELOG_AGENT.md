@@ -28,3 +28,9 @@ Antes de actualizar se requiere copia SQLite consistente y árbol Git sin cambio
 ## 2026-11-30 — Recuperar seleccion de proyecto eliminada
 - /api/state recupera el primer proyecto activo si la seleccion guardada ya no existe o esta archivada, para que la interfaz actualice projectId antes de conectar proveedores.
 - Validacion: peticion real con projectId eliminado, consulta de proveedores y sintaxis Node.
+
+
+## 2026-11-30 — Prueba real de coordinacion con Codex
+- Demo Hola Taller creada por Frontend y revisada por Verificador; tareas, conversaciones separadas y cierre automatico confirmados.
+- Regresion: Jefe Maestro cierra el padre desde un turno workflow posterior; se exigen turno activo, subtareas completas y evidencia.
+- HTML y boton comprobados con DOM simulado; renderizado visual no comprobado.

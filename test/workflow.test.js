@@ -166,3 +166,22 @@ test('un fallo al encolar revierte el intento completo', t => {
   assert.equal(store.listTurns().length,0);
   assert.equal(wf.get(task.id,'p').status,'pending');
 });
+
+test('Jefe Maestro cierra el padre desde coordinacion tras finalizar su intento inicial', t => {
+  const { store, wf, chief, a, create, start, complete } = fixture(t);
+  const root = create(chief), child = create(a, { parentId: root.id });
+  const initial = start(root);
+  const review = store.enqueueTurn({ agentId:chief.id, prompt:'validar', origin:'workflow', taskId:root.id });
+  const done = { action:'complete', result:'Pagina validada', evidence:'HTML y boton comprobados' };
+  assert.throws(() => wf.update(chief, root.id, done, review), /Turno no activo/);
+  store.finishTurn(initial, { status:'done', result:'Delegado' });
+  store.markTurnRunning(review);
+  assert.throws(() => wf.update(chief, root.id, done, review), /subtareas/);
+  complete(a, child, start(child));
+  assert.throws(() => wf.update(chief, root.id, { ...done, evidence:'' }, review), /evidencia/);
+  wf.update(chief, root.id, done, review);
+  assert.equal(wf.get(root.id,'p').turn_id, review);
+  store.finishTurn(review, { status:'done', result:'Validado' });
+  assert.equal(wf.get(root.id,'p').status, 'done');
+  assert.equal(wf.notices('p').filter(n => n.kind === 'completed').length, 1);
+});
