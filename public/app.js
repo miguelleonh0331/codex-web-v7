@@ -7,6 +7,7 @@ let activeConversation = 'user';
 let ultimoMsgId = 0;        // hasta donde se ha pintado la conversacion
 let hayAnteriores = false;  // si queda historial por encima
 let agents = [];
+let PROYECTO = null;        // proyecto activo; el mapa de flujo lee su proveedor
 let lastEventId = 0;
 let editing = null;
 let OPCIONES = null;
@@ -138,6 +139,7 @@ async function refreshAllInterno() {
     renderAgents();
     $('#status-line').textContent = `${agents.length} especialistas · ${state.running} en ejecucion · ${state.pending} en cola`;
     pintarSelectorPisos(state.projects || [], state.project || null);
+    PROYECTO = state.project || null;
     if (state.project && state.project.name) {
       $('#project-label').textContent = state.project.name;
     }

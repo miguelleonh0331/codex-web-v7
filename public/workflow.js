@@ -112,7 +112,7 @@ async function refreshWorkflow() {
     }
     if (signature !== workSignature) {
       workSignature = signature;
-      $('#work-tasks').replaceChildren(...data.tasks.map(taskCard));
+      renderWorkMap(data.tasks, data.project || null);
     }
     if (workTask && !$('#work-panel').hidden) await refreshWorkOutput();
   } catch (e) { $('#work-error').textContent = e.message; }
@@ -143,16 +143,241 @@ function noticeCard(n, draft) {
   card.append(button); return card;
 }
 
-function taskCard(t) {
-  const button = document.createElement('button'); button.className = 'work-task' + (t.id === workTask ? ' selected' : '');
-  const owner = agents.find(a => a.id === t.owner_id)?.name || 'Especialista';
-  button.textContent = `${t.parent_id ? '↳ ' : ''}${t.title}\n${owner} · ${workLabels[t.status] || t.status}`
-    + (t.dependencies.length ? ` · espera ${t.dependencies.length} dependencia(s)` : '');
-  button.onclick = () => selectWorkTask(t.id); return button;
+// --------------------------------------------------------- mapa de flujo
+// El panel de Jefe Maestro muestra el trabajo como un mapa en vez de una
+// lista: cada tarea es un nodo con la cara de su especialista, las lineas
+// bajan del encargo a sus subtareas y las discontinuas marcan dependencias.
+// Los nodos se reutilizan entre refrescos para que las animaciones de los
+// que estan trabajando no se reinicien cada vez que llega el sondeo.
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+// Cada estado del backend se traduce a una expresion del robot ya existente.
+const workFaces = { running: 'piensa', review: 'escucha', validating: 'curioso', done: 'feliz',
+  attention: 'alerta', error: 'error', interrupted: 'alerta', pending: 'normal', queued: 'normal', blocked: 'normal' };
+const workActive = new Set(['running', 'review', 'validating']);
+const NODE_W = 200, NODE_HALF = 46, GAP_X = 26, ROW_H = 152;
+let workMapShape = '';
+const workMapNodes = new Map();
+const workDone = new Map();
+
+/** Profundidad de cada tarea siguiendo parent_id, a prueba de ciclos. */
+function workLevels(tasks) {
+  const byId = new Map(tasks.map(t => [t.id, t]));
+  const level = new Map();
+  const walk = (task, seen) => {
+    if (level.has(task.id)) return level.get(task.id);
+    if (seen.has(task.id)) return 0;            // ciclo: lo tratamos como raiz
+    seen.add(task.id);
+    const parent = task.parent_id ? byId.get(task.parent_id) : null;
+    const depth = parent ? walk(parent, seen) + 1 : 0;
+    level.set(task.id, depth);
+    return depth;
+  };
+  for (const t of tasks) walk(t, new Set());
+  return level;
+}
+
+/**
+ * Arbol ordenado: primero se reparten las hojas y luego cada encargo se
+ * centra sobre sus subtareas, subiendo nivel a nivel. Asi las lineas caen
+ * rectas desde Jefe Maestro en vez de cruzarse.
+ */
+function workLayout(tasks) {
+  const level = workLevels(tasks);
+  const rows = new Map();
+  for (const t of tasks) {
+    const d = level.get(t.id) || 0;
+    if (!rows.has(d)) rows.set(d, []);
+    rows.get(d).push(t);
+  }
+  const depths = [...rows.keys()].sort((a, b) => a - b);
+  const children = new Map();
+  for (const t of tasks) {
+    if (!t.parent_id) continue;
+    if (!children.has(t.parent_id)) children.set(t.parent_id, []);
+    children.get(t.parent_id).push(t.id);
+  }
+  const STEP = NODE_W + GAP_X;
+  const x = new Map();
+  for (const depth of [...depths].reverse()) {
+    const row = rows.get(depth);
+    let next = 0;
+    for (const t of row) {
+      const kids = (children.get(t.id) || []).filter(id => x.has(id));
+      // Un encargo se coloca sobre el centro de sus subtareas; una hoja toma
+      // el siguiente hueco libre de su fila.
+      x.set(t.id, kids.length
+        ? kids.reduce((sum, id) => sum + x.get(id), 0) / kids.length
+        : next);
+      next = Math.max(next, x.get(t.id)) + STEP;
+    }
+    // Separa lo que haya quedado encimado tras centrar.
+    row.slice().sort((a, b) => x.get(a.id) - x.get(b.id)).forEach((t, i, sorted) => {
+      if (!i) return;
+      const previous = x.get(sorted[i - 1].id);
+      if (x.get(t.id) < previous + STEP) x.set(t.id, previous + STEP);
+    });
+  }
+  const min = Math.min(...x.values()), max = Math.max(...x.values());
+  const width = (max - min) + NODE_W + GAP_X * 2;
+  const pos = new Map();
+  for (const t of tasks) {
+    pos.set(t.id, [x.get(t.id) - min + NODE_W / 2 + GAP_X, (level.get(t.id) || 0) * ROW_H + 70]);
+  }
+  // El hueco de abajo deja sitio a las dependencias laterales, que bajan.
+  return { pos, width, height: (depths.length - 1) * ROW_H + 70 + NODE_HALF + 70 };
+}
+
+function workEdgePath(from, to, sibling) {
+  const [x1, y1] = from, [x2, y2] = to;
+  if (sibling) {                                 // dependencia lateral: baja y vuelve
+    const dip = Math.max(y1, y2) + NODE_HALF + 42;
+    return `M${x1},${y1 + NODE_HALF} C${x1},${dip} ${x2},${dip} ${x2},${y2 + NODE_HALF}`;
+  }
+  const start = y1 + NODE_HALF, end = y2 - NODE_HALF, mid = (start + end) / 2;
+  return `M${x1},${start} C${x1},${mid} ${x2},${mid} ${x2},${end}`;
+}
+
+function workNode(task) {
+  const node = document.createElement('button');
+  node.type = 'button';
+  node.className = 'work-node';
+  node.dataset.task = task.id;
+  node.innerHTML = '<span class="work-node-face"></span><span class="work-node-text">'
+    + '<strong class="work-node-title"></strong><small class="work-node-owner"></small></span>'
+    + '<span class="work-node-state"><i></i><span class="work-node-label"></span></span>';
+  node.onclick = () => selectWorkTask(task.id);
+  return node;
+}
+
+/** Refresca un nodo ya existente sin recrearlo, para no cortar animaciones. */
+function paintWorkNode(node, task) {
+  const owner = agents.find(a => a.id === task.owner_id);
+  const face = workFaces[task.status] || 'normal';
+  if (node.dataset.face !== face || node.dataset.owner !== (task.owner_id || '')) {
+    node.dataset.face = face;
+    node.dataset.owner = task.owner_id || '';
+    node.querySelector('.work-node-face').innerHTML = owner
+      ? avatar(owner, 34, face)
+      : (typeof robotSvg === 'function' ? robotSvg(task.owner_id || task.id, face, 34) : '');
+  }
+  node.querySelector('.work-node-title').textContent = task.title;
+  node.querySelector('.work-node-owner').textContent = owner ? owner.name : 'Especialista';
+  node.querySelector('.work-node-label').textContent = workLabels[task.status] || task.status;
+  node.title = `${task.title}\n${owner ? owner.name : 'Especialista'} · ${workLabels[task.status] || task.status}`
+    + (task.dependencies.length ? `\nEspera ${task.dependencies.length} dependencia(s)` : '');
+
+  if (node.dataset.status !== task.status) {
+    // Al entrar en Completada se muestra una confirmacion breve, una sola vez.
+    if (task.status === 'done' && node.dataset.status) {
+      node.classList.add('just-done');
+      clearTimeout(workDone.get(task.id));
+      workDone.set(task.id, setTimeout(() => node.classList.remove('just-done'), 1800));
+    }
+    node.dataset.status = task.status;
+  }
+  node.className = 'work-node is-' + task.status
+    + (workActive.has(task.status) ? ' is-active' : '')
+    + (owner && owner.es_arquitecto ? ' is-chief' : '')
+    + (task.id === workTask ? ' selected' : '')
+    + (node.classList.contains('just-done') ? ' just-done' : '');
+}
+
+function renderWorkMap(tasks, project) {
+  const box = $('#work-tasks');
+  box.classList.add('work-map');
+  if (!tasks.length) {
+    workMapShape = ''; workMapNodes.clear();
+    box.replaceChildren(Object.assign(document.createElement('p'),
+      { className: 'work-map-empty', textContent: 'Sin tareas todavia. Pide un encargo a Jefe Maestro y el mapa se dibuja solo.' }));
+    return;
+  }
+
+  const { pos, width, height } = workLayout(tasks);
+  // Solo se reconstruye cuando cambia la forma del grafo, no en cada sondeo.
+  const shape = JSON.stringify(tasks.map(t => [t.id, t.parent_id, t.owner_id, t.dependencies]));
+  if (shape !== workMapShape) {
+    workMapShape = shape;
+    workMapNodes.clear();
+    const canvas = document.createElement('div');
+    canvas.className = 'work-map-canvas';
+    canvas.style.width = width + 'px';
+    canvas.style.height = height + 'px';
+
+    const svg = document.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('class', 'work-map-edges');
+    svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
+    const byId = new Map(tasks.map(t => [t.id, t]));
+    const level = workLevels(tasks);
+    const edges = [];
+    for (const t of tasks) {
+      if (t.parent_id && pos.has(t.parent_id)) edges.push([t.parent_id, t.id, 'parent']);
+      for (const dep of t.dependencies) if (pos.has(dep)) edges.push([dep, t.id, 'dep']);
+    }
+    for (const [from, to, kind] of edges) {
+      const sibling = kind === 'dep' && level.get(from) === level.get(to);
+      const path = document.createElementNS(SVG_NS, 'path');
+      path.setAttribute('class', 'work-edge ' + kind);
+      path.setAttribute('d', workEdgePath(pos.get(from), pos.get(to), sibling));
+      // La linea se enciende cuando el origen ya entrego y el destino trabaja.
+      const source = byId.get(from), target = byId.get(to);
+      if (source && target && source.status === 'done' && workActive.has(target.status)) path.classList.add('live');
+      svg.append(path);
+    }
+    canvas.append(svg);
+
+    for (const t of tasks) {
+      const node = workNode(t);
+      const [x, y] = pos.get(t.id);
+      node.style.left = x + 'px';
+      node.style.top = y + 'px';
+      canvas.append(node);
+      workMapNodes.set(t.id, node);
+    }
+
+    const head = document.createElement('div');
+    head.className = 'work-map-head';
+    const label = document.createElement('span');
+    label.textContent = `${tasks.length} tarea(s) · ${tasks.filter(t => workActive.has(t.status)).length} en marcha`;
+    head.append(providerBadge(project), label);
+
+    const scroll = document.createElement('div');
+    scroll.className = 'work-map-scroll';
+    scroll.append(canvas);
+    box.replaceChildren(head, scroll);
+  } else {
+    const live = tasks.filter(t => workActive.has(t.status)).length;
+    const label = box.querySelector('.work-map-head span:last-child');
+    if (label) label.textContent = `${tasks.length} tarea(s) · ${live} en marcha`;
+  }
+
+  for (const t of tasks) {
+    const node = workMapNodes.get(t.id);
+    if (node) paintWorkNode(node, t);
+  }
+}
+
+/** Insignia del proveedor del proyecto (es del proyecto, no de cada agente). */
+function providerBadge(project) {
+  const span = document.createElement('span');
+  span.className = 'work-provider';
+  const who = (project && project.proveedor)
+    || (typeof PROYECTO !== 'undefined' && PROYECTO && PROYECTO.proveedor) || '';
+  const claude = /claude|anthropic/i.test(who);
+  const codex = /codex|openai|gpt/i.test(who);
+  if (!claude && !codex) { span.hidden = true; return span; }
+  span.classList.add(claude ? 'claude' : 'openai');
+  span.innerHTML = claude
+    ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2.4 13.9 8l5.7-2-3.6 4.8 5.6 2.1-5.9.8 2.3 5.5-4.6-3.7-3.4 4.8.4-6-5.9 1.3 4.3-4.2L3.1 8.3l6 .7z"/></svg>'
+    : '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a5.1 5.1 0 0 1 4.4 2.5 5.1 5.1 0 0 1 4 7.5 5.1 5.1 0 0 1-4.4 7.5A5.1 5.1 0 0 1 12 22a5.1 5.1 0 0 1-4.4-2.5 5.1 5.1 0 0 1-4-7.5 5.1 5.1 0 0 1 4.4-7.5A5.1 5.1 0 0 1 12 2Zm0 2.6a2.6 2.6 0 0 0-2.6 2.5v4l2.6 1.5 2.6-1.5v-4A2.6 2.6 0 0 0 12 4.6Z"/></svg>';
+  span.title = claude ? 'Proyecto sobre Claude' : 'Proyecto sobre ChatGPT · Codex';
+  return span;
 }
 
 async function selectWorkTask(id) {
   workTask = id; workCursor = 0; $('#work-output').textContent = ''; workSignature = '';
+  // El resaltado no espera al siguiente sondeo.
+  for (const [taskId, node] of workMapNodes) node.classList.toggle('selected', taskId === id);
   await refreshWorkOutput();
   $('#work-task-title').scrollIntoView({ block: 'start', behavior: 'smooth' });
 }
