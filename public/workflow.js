@@ -10,26 +10,68 @@ const workLabels = { pending: 'Esperando dependencias', queued: 'En cola de ejec
   validating: 'Validando entrega', attention: 'Necesita tu prueba', done: 'Completada', error: 'Intento fallido', interrupted: 'Recuperando tras reinicio' };
 const workQuery = () => '?projectId=' + encodeURIComponent(pisoActual || '');
 
-function updateConversations(data) {
-  const select = $('#conversation-select');
-  const rows = data.conversations || [];
-  const signature = JSON.stringify(rows);
-  if (select.dataset.signature !== signature) {
-    select.replaceChildren(...rows.map(c => {
-      const option = document.createElement('option'); option.value = c.id; option.textContent = c.name; return option;
-    }));
-    select.dataset.signature = signature;
-  }
-  select.value = activeConversation;
-  $('#conversation-bar').hidden = false;
+let conversationRows = [];
+let conversationSignature = '';
+
+function closeConversationInbox() {
+  $('#conversation-inbox').hidden = true;
+  $('#agent-list').hidden = false;
+  $('#conversation-open').setAttribute('aria-expanded', 'false');
 }
 
-$('#conversation-select').onchange = async e => {
-  activeConversation = e.target.value;
-  ultimoMsgId = 0;
-  $('#messages').replaceChildren();
-  ajustarCompositor();
-  await renderMessages(true);
+function resetConversations() {
+  closeConversationInbox();
+  conversationRows = [];
+  conversationSignature = '';
+  $('#conversation-list').replaceChildren();
+  $('#conversation-bar').hidden = true;
+}
+
+function updateConversations(data) {
+  conversationRows = data.conversations || [];
+  const agent = agents.find(a => a.id === selected);
+  $('#conversation-owner').textContent = agent?.name || '';
+  const current = conversationRows.find(c => c.id === activeConversation);
+  $('#conversation-current').textContent = current?.name || '';
+  $('#conversation-readonly').hidden = activeConversation === 'user';
+  $('#conversation-bar').hidden = false;
+  const signature = JSON.stringify([selected, activeConversation, conversationRows]);
+  if (signature === conversationSignature) return;
+  conversationSignature = signature;
+  $('#conversation-list').replaceChildren(...conversationRows.map(c => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'conversation-item';
+    button.setAttribute('aria-current', c.id === activeConversation ? 'true' : 'false');
+    const name = document.createElement('strong'); name.textContent = c.name;
+    const detail = document.createElement('small');
+    detail.textContent = c.id === 'user' ? 'Tu conversación' : c.id === 'legacy' ? 'Historial · solo lectura' : 'Canal interno · solo lectura';
+    button.append(name, detail);
+    button.onclick = async () => {
+      activeConversation = c.id;
+      ultimoMsgId = 0;
+      $('#messages').replaceChildren();
+      ajustarCompositor();
+      updateConversations({ conversations: conversationRows });
+      setView('chat');
+      await renderMessages(true);
+    };
+    return button;
+  }));
+}
+
+$('#conversation-open').onclick = () => {
+  if (!selected) return;
+  $('#agent-list').hidden = true;
+  $('#conversation-inbox').hidden = false;
+  $('#conversation-open').setAttribute('aria-expanded', 'true');
+  setView('agents');
+  const current = $('#conversation-list [aria-current="true"]');
+  (current || $('#conversation-back')).focus();
+};
+$('#conversation-back').onclick = () => {
+  closeConversationInbox();
+  $('#agent-list .sel')?.scrollIntoView({ block: 'nearest' });
 };
 
 function openWork() { $('#work-panel').hidden = false; refreshWorkflow(); }

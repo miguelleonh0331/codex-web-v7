@@ -34,3 +34,10 @@ Antes de actualizar se requiere copia SQLite consistente y árbol Git sin cambio
 - Demo Hola Taller creada por Frontend y revisada por Verificador; tareas, conversaciones separadas y cierre automatico confirmados.
 - Regresion: Jefe Maestro cierra el padre desde un turno workflow posterior; se exigen turno activo, subtareas completas y evidencia.
 - HTML y boton comprobados con DOM simulado; renderizado visual no comprobado.
+
+
+## 2026-11-30 — Bandeja lateral de conversaciones
+- El botón Conversaciones reemplaza el desplegable y abre los chats del especialista en la barra lateral, con regreso a Especialistas y canales internos de solo lectura.
+- Jefe Maestro permanece primero, antes de especialistas activos o con respuestas sin leer.
+- La selección se reinicia al cambiar de especialista o proyecto.
+- Validado en navegador real a 1440x1000 y 390x844: abrir bandeja, cambiar de chat, lectura interna, recuperar compositor, volver y cambiar especialista; sin errores JavaScript. Orden de Jefe Maestro comprobado frente a especialista trabajando.

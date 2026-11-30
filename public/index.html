@@ -81,7 +81,15 @@ try {
     </div>
     <button id="btn-proveedor">🔌 <span id="proveedor-etiqueta">Claudio</span>
       <small id="proveedor-uso" class="uso-mini"></small></button>
-    <nav id="agent-list" class="agents"></nav>
+    <nav id="agent-list" class="agents" aria-label="Especialistas"></nav>
+    <section id="conversation-inbox" class="conversation-inbox" aria-label="Bandeja de conversaciones" hidden>
+      <button id="conversation-back" type="button">← Especialistas</button>
+      <header class="conversation-inbox-head">
+        <strong>Conversaciones</strong>
+        <span id="conversation-owner" class="muted"></span>
+      </header>
+      <nav id="conversation-list" class="conversation-list" aria-label="Conversaciones del especialista"></nav>
+    </section>
     <footer class="status muted">
       <span id="status-line">·</span>
       <div class="interruptores">
@@ -144,10 +152,11 @@ try {
     </header>
     <canvas id="matrix" class="matrix" aria-hidden="true"></canvas>
     <button id="work-banner" class="work-banner" hidden aria-live="polite"></button>
-    <label id="conversation-bar" class="conversation-bar" hidden>Conversación
-      <select id="conversation-select" aria-label="Elegir conversación"></select>
-      <span>Los canales internos son de lectura.</span>
-    </label>
+    <div id="conversation-bar" class="conversation-bar" hidden>
+      <button id="conversation-open" type="button" aria-controls="conversation-inbox" aria-expanded="false">Conversaciones</button>
+      <span id="conversation-current" aria-live="polite"></span>
+      <small id="conversation-readonly" class="muted" hidden>Solo lectura</small>
+    </div>
     <div id="messages" class="messages"></div>
     <!-- Lo que esta lanzando ahora mismo, en el hueco que deja el cuadro de
          escribir al esconderse. Solo la orden, nunca su salida. -->

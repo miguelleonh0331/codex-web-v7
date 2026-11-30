@@ -331,12 +331,13 @@ function detectarFinales(lista) {
 /**
  * Orden de la lista: delante lo que esta pasando.
  *
- * Primero quien trabaja, luego quien tiene algo en marcha o esperando
+ * Jefe Maestro siempre primero. Después quien trabaja o está esperando
  * cuota, luego quien tiene respuesta sin leer, y al final los parados.
  * Dentro de cada grupo se respeta el orden de siempre: reordenar de mas
  * formas haria que la lista bailara y se pulsara al que no es.
  */
 function prioridad(a) {
+  if (a.es_arquitecto) return -1;
   if (a.status === 'working') return 0;
   if (a.status === 'queued' || a.status === 'esperando_cuota') return 1;
   if (tienePendiente(a) && selected !== a.id) return 2;
@@ -384,7 +385,7 @@ function renderAgents() {
 async function selectAgent(id) {
   selected = id;
   activeConversation = 'user';
-  $('#conversation-bar').hidden = true;
+  if (typeof resetConversations === 'function') resetConversations();
   const a = agents.find((x) => x.id === id);
   $('#chat-name').textContent = a ? a.name : '';
   $('#chat-area').textContent = a ? resumenAgente(a) : '';
@@ -763,6 +764,7 @@ async function refrescarActividad(reiniciar) {
 }
 
 function pintarVacioChat() {
+  if (typeof resetConversations === 'function') resetConversations();
   $('#messages').innerHTML = `
     <div class="vacio-chat">
       <p>No hay ningun especialista abierto.</p>
