@@ -406,6 +406,7 @@ async function selectAgent(id) {
   await refrescarActividad(true);
   marcarVisto(id);
   renderAgents();
+  if (typeof updateChiefMap === 'function') updateChiefMap();
   setView('chat');
   setTimeout(() => MATRIZ.remedir(), 50);   // el lienzo cambia de tamano al abrir el chat
   await renderMessages(true);

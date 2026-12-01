@@ -157,6 +157,10 @@ try {
       <span id="conversation-current" aria-live="polite"></span>
       <small id="conversation-readonly" class="muted" hidden>Solo lectura</small>
     </div>
+    <!-- El mapa de flujo de Jefe Maestro. Solo se ve cuando es el especialista
+         abierto y tiene trabajo: entonces esta sobre el hilo, sin botones que
+         buscar. Lo pinta renderWorkMap en workflow.js. -->
+    <div id="chief-map" class="chief-map" hidden aria-label="Mapa de trabajo de Jefe Maestro"></div>
     <div id="messages" class="messages"></div>
     <!-- Lo que esta lanzando ahora mismo, en el hueco que deja el cuadro de
          escribir al esconderse. Solo la orden, nunca su salida. -->

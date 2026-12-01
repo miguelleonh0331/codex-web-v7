@@ -159,6 +159,24 @@ const NODE_W = 200, NODE_HALF = 46, GAP_X = 26, ROW_H = 152;
 let workMapShape = '';
 const workMapNodes = new Map();
 const workDone = new Map();
+let workMapHostId = '';
+
+/** ¿Es Jefe Maestro el especialista que se esta mirando? */
+function chiefSelected() {
+  const agent = agents.find(a => a.id === selected);
+  return !!(agent && agent.es_arquitecto);
+}
+
+/**
+ * El mapa es uno, con dos sitios posibles: el chat de Jefe Maestro cuando es a
+ * quien se esta mirando, y el panel de seguimiento el resto del tiempo. Dentro
+ * de su chat se ve sin pulsar nada, que era el problema: el boton del panel se
+ * renombra solo y no hay forma de encontrarlo.
+ */
+function workMapHost() { return chiefSelected() ? $('#chief-map') : $('#work-tasks'); }
+
+/** Al cambiar de especialista el mapa se recoloca ya, sin esperar al sondeo. */
+function updateChiefMap() { renderWorkMap(workState.tasks || [], workState.project || null); }
 
 /** Profundidad de cada tarea siguiendo parent_id, a prueba de ciclos. */
 function workLevels(tasks) {
@@ -284,7 +302,20 @@ function paintWorkNode(node, task) {
 }
 
 function renderWorkMap(tasks, project) {
-  const box = $('#work-tasks');
+  const box = workMapHost();
+  const inChat = box.id === 'chief-map';
+  // Al mudarse de contenedor hay que rehacer el grafo: los nodos guardados
+  // cuelgan del sitio anterior. Y en el que se deja queda dicho donde esta.
+  if (box.id !== workMapHostId) {
+    workMapHostId = box.id;
+    workMapShape = '';
+    workMapNodes.clear();
+    const other = inChat ? $('#work-tasks') : $('#chief-map');
+    other.replaceChildren(...(inChat ? [Object.assign(document.createElement('p'),
+      { className: 'work-map-empty', textContent: 'El mapa está en el chat de Jefe Maestro.' })] : []));
+  }
+  // En el chat solo asoma si hay trabajo que dibujar; vacio seria estorbo.
+  $('#chief-map').hidden = !inChat || !tasks.length;
   box.classList.add('work-map');
   if (!tasks.length) {
     workMapShape = ''; workMapNodes.clear();
@@ -375,6 +406,9 @@ function providerBadge(project) {
 }
 
 async function selectWorkTask(id) {
+  // El detalle y la consola en vivo viven en el panel: pulsar un nodo desde el
+  // chat lo abre, o el clic no llevaria a ninguna parte.
+  $('#work-panel').hidden = false;
   workTask = id; workCursor = 0; $('#work-output').textContent = ''; workSignature = '';
   // El resaltado no espera al siguiente sondeo.
   for (const [taskId, node] of workMapNodes) node.classList.toggle('selected', taskId === id);

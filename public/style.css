@@ -1355,3 +1355,10 @@ html[data-tema="claro"] dialog{box-shadow:0 10px 40px rgba(16,24,40,.18)}
 @keyframes work-check{0%{opacity:0;transform:scale(.4)}22%{opacity:1;transform:scale(1)}78%{opacity:1;transform:scale(1)}100%{opacity:0;transform:scale(.8)}}
 @media(prefers-reduced-motion:reduce){.work-node *,.work-edge{animation:none!important}}
 @media(max-width:700px){.work-map-scroll{max-height:38vh}}
+
+/* El mapa dentro del chat de Jefe Maestro. No le puede robar el alto al hilo:
+   se queda con un tercio como mucho y lo demas lo resuelve su propio scroll. */
+.chief-map{flex-shrink:0;padding:10px 12px;border-bottom:1px solid #243041;background:#0a0f16}
+.chief-map[hidden]{display:none}
+.chief-map .work-map-scroll{max-height:32vh}
+@media(max-width:700px){.chief-map{padding:8px}.chief-map .work-map-scroll{max-height:28vh}}
