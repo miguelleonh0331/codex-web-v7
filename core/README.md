@@ -41,7 +41,7 @@ El usuario trabaja desde una web (sin framework, `public/app.js`) que sondea una
 | Base de datos | `/var/lib/codex-web-v6/v4.db` — sí, sigue llamándose `v4.db` |
 | Config | `/etc/codex-web-v6/config.json` (`600 codex-web-v6:users`, dir `750`) |
 | Servicio | `codex-web-v6.service` — `User=codex-web-v6` (uid 469), `Group=users` |
-| Puerto / binds | **3211** en `127.0.0.1` y `100.92.146.21` (Tailscale) |
+| Puerto / binds | **3211** en `127.0.0.1` y `<IP-TAILSCALE>` (Tailscale) |
 | Helpers de root | `/usr/local/sbin/codex-v6-conceder-acceso`, `/usr/local/sbin/codex-v6-reiniciar-servicio` (`750 root:root`) |
 | Sudoers | `/etc/sudoers.d/codex-web-v6` (`440 root:root`) — exactamente **dos** comandos |
 | Variable clave | `V4_CONFIG=/etc/codex-web-v6/config.json`, la fija systemd. **Sin ella el código cae al default de v4.** |

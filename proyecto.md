@@ -25,8 +25,8 @@ Para entender el sistema en sí (arquitectura, módulos, contratos, invariantes)
 | Base de datos | `/var/lib/codex-web-v7/v4.db` (nueva y limpia; el nombre `v4.db` viene heredado) |
 | Config | `/etc/codex-web-v7/config.json` (`600 codex-web-v7:users`) |
 | Servicio | `codex-web-v7.service` — `User=codex-web-v7` (uid 468), `Group=users` |
-| Puerto | **3213** en `127.0.0.1` y `100.92.146.21` |
-| HTTPS | `https://vicibox05.tail4f0d24.ts.net:8446` (tailnet only) |
+| Puerto | **3213** en `127.0.0.1` y `<IP-TAILSCALE>` |
+| HTTPS | `https://<TU-HOST>.ts.net:8446` (tailnet only) |
 | Helpers de root | `/usr/local/sbin/codex-v7-conceder-acceso`, `/usr/local/sbin/codex-v7-reiniciar-servicio` (`750 root:root`) |
 | Sudoers | `/etc/sudoers.d/codex-web-v7` (`440 root:root`) — dos comandos |
 

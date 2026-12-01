@@ -30,7 +30,7 @@ if (!store.getProject(projectId)) {
 store.db.close();
 const cli=path.resolve(__dirname,'fake-workflow-provider.js');fs.chmodSync(cli,0o755);
 const config=path.join(dir,'config.json');
-fs.writeFileSync(config,JSON.stringify({appDir:path.resolve(__dirname,'..'),dataDir:dir,port:13213,bindHosts:['127.0.0.1','100.92.146.21'],claudeBin:cli,
+fs.writeFileSync(config,JSON.stringify({appDir:path.resolve(__dirname,'..'),dataDir:dir,port:13213,bindHosts:['127.0.0.1'],claudeBin:cli,
   authToken:'preview-only',bridgeToken:'preview-bridge-only',requireAuth:false,maxConcurrentTurns:2}));
 process.env.V4_CONFIG=config;
 require('../src/server');

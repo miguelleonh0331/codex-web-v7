@@ -5,8 +5,8 @@ Fecha: 2026-10-27 · Construido en una sesion, sobre el servidor vicibox05.
 ## Acceso
 
 ```
-http://100.92.146.21:3212/                              (red local / tailnet)
-https://vicibox05.tail4f0d24.ts.net:8445/               (HTTPS, para instalar en el movil)
+http://<IP-TAILSCALE>:3212/                              (red local / tailnet)
+https://<TU-HOST>.ts.net:8445/               (HTTPS, para instalar en el movil)
 ```
 
 Acceso directo, sin token (`requireAuth: false`). Desde la terminal: `v4ctl`.

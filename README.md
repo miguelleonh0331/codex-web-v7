@@ -65,7 +65,7 @@ cd /opt/codex-web-v4
 sudo ./install.sh \
   --user codex-web \
   --port 3212 \
-  --bind "127.0.0.1,100.92.146.21" \
+  --bind "127.0.0.1,<IP-TAILSCALE>" \
   --project-name zynervoxv2 \
   --project-path /opt/zynervoxv2-fuente \
   --session-from /ruta/a/un/perfil/con/credenciales

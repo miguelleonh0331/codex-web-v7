@@ -66,7 +66,7 @@ de diagnosticar.
 **Dueño:** Servidor
 
 `authOk()` devuelve `true` sin más, así que **toda la API de usuario está abierta** a quien
-alcance `127.0.0.1:3211` o `100.92.146.21:3211`. Eso incluye:
+alcance `127.0.0.1:3211` o `<IP-TAILSCALE>:3211`. Eso incluye:
 
 - `POST /api/actualizacion/aplicar` — **despliega código**
 - `POST /api/projects/:id/paths/:n/conceder` — **ejecuta `sudo`**
