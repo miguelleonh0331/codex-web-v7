@@ -62,6 +62,19 @@ module.exports = {
   modelos: ['gpt-6.1-sol', 'gpt-6.1-terra', 'gpt-6-sol'],
   esfuerzos: ['low', 'medium', 'high'],
 
+  /*
+   * Sin mapa de "niveles" a proposito, no por olvido.
+   *
+   * Para traducir un nivel a un modelo hay que saber cual de estos es mas
+   * barato o mas capaz que otro, y aqui no esta comprobado: inventarlo
+   * rutearia el trabajo a ciegas. Y el esfuerzo tampoco serviria todavia,
+   * porque preparar() no pasa ninguna bandera de esfuerzo a este CLI (la
+   * lista de arriba describe lo que el modelo admite, no lo que enviamos).
+   *
+   * Mientras no haya una medida real, una tarea con nivel corriendo sobre
+   * Codex sale con los valores del especialista, como siempre.
+   */
+
   reanuda: true,
   // Lo que usa el CLI si no se le dice nada, comprobado en ejecucion.
   modeloPorDefecto: 'gpt-6.1-sol',

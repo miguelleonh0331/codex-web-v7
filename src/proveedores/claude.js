@@ -41,6 +41,21 @@ module.exports = {
   modelos: ['haiku', 'sonnet', 'opus', 'opusplan', 'fable'],
   esfuerzos: ['low', 'medium', 'high', 'xhigh', 'max'],
 
+  /**
+   * Niveles de trabajo. Jefe Maestro elige uno al delegar y aqui se traduce a
+   * modelo y esfuerzo concretos.
+   *
+   * El esfuerzo es el regulador de verdad del coste y de la latencia: en
+   * trabajo agentico, subirlo a veces sale mas barato porque el modelo
+   * resuelve en menos turnos. Por eso "profundo" no es solo un modelo mas
+   * grande, es tambien mas esfuerzo.
+   */
+  niveles: {
+    rapido: { model: 'haiku', effort: 'low' },
+    normal: { model: 'sonnet', effort: 'medium' },
+    profundo: { model: 'opus', effort: 'high' }
+  },
+
   /** Admite reanudar la conversacion anterior por identificador de sesion. */
   reanuda: true,
   /** El de la configuracion de la instalacion. */

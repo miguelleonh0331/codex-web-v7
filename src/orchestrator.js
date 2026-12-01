@@ -520,10 +520,40 @@ class Orchestrator {
     return { en_curso: parado, en_cola: enCola.length };
   }
 
+  /**
+   * El nivel que Jefe Maestro le puso a la tarea decide el modelo y el
+   * esfuerzo de este turno.
+   *
+   * Solo se aplica al ABRIR hilo, y esa condicion es lo importante: los
+   * caches de prompt van atados al modelo, asi que cambiar de modelo a mitad
+   * de conversacion tira la cache entera y el turno siguiente vuelve a leer
+   * todo el contexto a precio completo. Un hilo vivo se queda con el modelo
+   * con el que nacio; el nivel manda en el que viene detras.
+   *
+   * Encaja con liberarSesion(): al cerrar cada subtarea el hilo se suelta,
+   * asi que la tarea siguiente siempre encuentra el hueco limpio para elegir.
+   */
+  aplicarNivel(agent, turn) {
+    if (!turn.task_id || agent.session_id) return;
+    const tarea = this.store.workflow.get(turn.task_id, agent.project_id);
+    if (!tarea || !tarea.nivel) return;
+    // Un proveedor sin mapa de niveles deja la tarea con los valores del
+    // especialista en vez de adivinar un modelo suyo.
+    const elegido = proveedores.paraAgente(agent, this.cfg).niveles?.[tarea.nivel];
+    if (!elegido) return;
+    if (elegido.model) agent.model = elegido.model;
+    if (elegido.effort) agent.effort = elegido.effort;
+    this.store.event('turno.nivel', agent.id, {
+      turn_id: turn.id, task_id: tarea.id, nivel: tarea.nivel,
+      modelo: agent.model, esfuerzo: agent.effort
+    });
+  }
+
   async execute(turn, agent) {
     this.active.set(turn.id, turn.agent_id);
     this.store.markTurnRunning(turn.id);
     agent.session_id = this.store.workflow.session(agent.id, turn.conversation_id);
+    this.aplicarNivel(agent, turn);
     this.store.updateAgent(agent.id, { status: 'working' });
     this.store.event('turn.started', agent.id, { turn_id: turn.id, origin: turn.origin });
     // La consola en vivo se vacia: solo se mira lo que esta pasando ahora.

@@ -194,11 +194,14 @@ const TOOLS = [
 
 TOOLS.push(
   { name: 'task_list', description: 'Lista tareas y dependencias de TU proyecto, con responsables y resultados.', inputSchema: { type: 'object', properties: {}, additionalProperties: false } },
-  { name: 'task_create', description: 'SOLO Jefe Maestro. Delega trabajo persistente; espera automáticamente las dependencias. Devuelve el id de tarea para encadenar otras.',
+  { name: 'task_create', description: 'SOLO Jefe Maestro. Delega trabajo persistente; espera automáticamente las dependencias. Devuelve el id de tarea para encadenar otras. Elige "nivel" segun lo que pida el trabajo: el nivel decide con que capacidad se ejecuta y es lo que mas mueve el coste y el tiempo de respuesta.',
     inputSchema: { type: 'object', properties: {
-      title: { type: 'string' }, owner: { type: 'string', description: 'Nombre o id del especialista' },
+      title: { type: 'string', description: 'Nombre corto de la tarea, para leerla de un vistazo en el mapa. No copies aqui el encargo entero.' },
+      owner: { type: 'string', description: 'Nombre o id del especialista' },
       instructions: { type: 'string' }, acceptance: { type: 'string' },
-      dependencies: { type: 'array', items: { type: 'string' } }, parentId: { type: 'string' }
+      dependencies: { type: 'array', items: { type: 'string' } }, parentId: { type: 'string' },
+      nivel: { type: 'string', enum: ['rapido', 'normal', 'profundo'],
+        description: 'Capacidad que merece la tarea. "rapido": mecanica y acotada, sin decisiones (mover un archivo, comprobar que un servicio esta activo, leer un log). "normal": el caso corriente, y lo que debes usar si dudas. "profundo": diseño, depuracion dificil, o cambios que cruzan varios archivos a la vez. Pedir "profundo" cuando no hace falta gasta de mas y tarda mas, sin mejorar el resultado.' }
     }, required: ['title','owner','instructions','acceptance'], additionalProperties: false } },
   { name: 'task_update', description: 'Actualiza tu tarea actual o taskId: checkpoint conserva progreso; complete requiere resultado y evidencia; attention solicita una prueba físicamente humana y crea aviso destacado; retry solo Jefe Maestro tras reconciliar efectos.',
     inputSchema: { type: 'object', properties: {

@@ -3,6 +3,11 @@ const crypto = require('node:crypto');
 const stamp = () => new Date().toISOString();
 const pair = (a, b) => [a, b].sort().join(':');
 const terminal = new Set(['done', 'cancelled']);
+// Cuanta capacidad merece una tarea. Jefe Maestro elige el nivel; cada
+// proveedor lo traduce a su modelo y su esfuerzo. Se guarda el nivel y no el
+// nombre del modelo a proposito: un piso puede cambiar de proveedor y las
+// tareas abiertas siguen teniendo sentido.
+const NIVELES = ['rapido', 'normal', 'profundo'];
 
 // Persistent coordination. Provider sessions belong to a conversation, not an agent.
 class Workflow {
@@ -44,6 +49,9 @@ class Workflow {
     if (!this.db.prepare('PRAGMA table_info(turns)').all().some(x => x.name === 'task_id')) {
       this.db.exec('ALTER TABLE turns ADD COLUMN task_id TEXT');
     }
+    if (!this.db.prepare('PRAGMA table_info(work_tasks)').all().some(x => x.name === 'nivel')) {
+      this.db.exec('ALTER TABLE work_tasks ADD COLUMN nivel TEXT');
+    }
     // Classify existing history without deleting anything. Ambiguous peer history stays in legacy.
     this.db.exec(`UPDATE turns SET conversation_id = CASE WHEN mailbox_id IS NOT NULL
       THEN (SELECT CASE WHEN from_agent < to_agent THEN from_agent || ':' || to_agent
@@ -75,6 +83,51 @@ class Workflow {
 
   saveSession(agentId, channel, sessionId) {
     this.db.prepare('INSERT OR REPLACE INTO conversation_sessions VALUES (?,?,?)').run(agentId, channel || 'user', sessionId || null);
+  }
+
+  /**
+   * El especialista suelta su hilo al cerrar una subtarea.
+   *
+   * Un turno cuesta sobre todo por el contexto que arrastra, no por lo dificil
+   * que sea (correlacion 0,71 medida en este servidor). Si el hilo sobrevive
+   * de una tarea a la siguiente, cada trabajo nuevo empieza releyendo
+   * conversaciones que ya no le sirven: paga tokens por ruido y encima decide
+   * peor, porque el contexto viejo despista.
+   *
+   * Lo que debe sobrevivir entre trabajos no es la transcripcion sino lo
+   * aprendido, y para eso ya estan el vault y las notas.
+   *
+   * Jefe Maestro es la excepcion: necesita continuidad entre las subtareas de
+   * un mismo encargo, asi que su hilo no se toca nunca aqui.
+   */
+  liberarSesion(task) {
+    const owner = this.store.getAgent(task.owner_id);
+    if (!owner || owner.es_arquitecto) return;
+    // Si le queda trabajo vivo, cortar el hilo seria quitarle el contexto a un
+    // turno que ya esta en marcha o esperando cuota.
+    const vivo = this.db.prepare(
+      "SELECT id FROM turns WHERE agent_id=? AND status IN ('pending','running','esperando_cuota') LIMIT 1").get(owner.id);
+    if (vivo) return;
+    const channel = owner.id === task.created_by ? 'user' : pair(owner.id, task.created_by);
+    if (!this.session(owner.id, channel)) return;
+    this.saveSession(owner.id, channel, null);
+    this.store.updateAgent(owner.id, { session_id: null });
+    // La medida de contexto pertenecia al hilo que acabamos de soltar. Si se
+    // queda, el compactador automatico ve un 80% que ya no existe y gasta un
+    // turno en compactar una conversacion vacia.
+    this.store.guardarContexto(owner.id, { usado: null, ventana: null, modelo: null });
+    this.store.event('session.liberada', owner.id, { task_id: task.id, canal: channel });
+  }
+
+  /** Lo que lleva gastado una tarea, sumando todos sus intentos. */
+  gasto(task) {
+    const r = this.db.prepare(`SELECT COUNT(*) turnos, COALESCE(SUM(cost_usd),0) coste,
+        COALESCE(SUM(tok_entrada),0) entrada, COALESCE(SUM(tok_salida),0) salida,
+        COALESCE(SUM(tok_cache),0) cache
+      FROM turns WHERE task_id=? AND ended_at IS NOT NULL`).get(task.id);
+    // La lectura de cache tambien es contexto procesado: dejarla fuera da la
+    // impresion de que un turno largo consumio cuatro tokens.
+    return { ...r, tokens: r.entrada + r.salida + r.cache };
   }
 
   conversation(agent, channel = 'user', { after = 0, before = 0, limit = 120 } = {}) {
@@ -120,11 +173,14 @@ class Workflow {
       if (!dep || (parent && id === parent.id)) throw new Error('Dependencia inválida o circular.');
       if (parent && dep.parent_id !== parent.id) throw new Error('Las dependencias deben pertenecer al mismo trabajo.');
     }
+    // Un nivel que no conocemos se ignora en vez de romper la delegacion: el
+    // trabajo sale con los valores del especialista, que es lo de siempre.
+    const nivel = NIVELES.includes(input.nivel) ? input.nivel : null;
     const id = 'task-' + crypto.randomUUID();
     this.db.prepare(`INSERT INTO work_tasks
-      (id,project_id,parent_id,owner_id,created_by,title,instructions,acceptance,dependencies,status,created_at,updated_at)
-      VALUES (?,?,?,?,?,?,?,?,?,'pending',?,?)`).run(id, actor.project_id, parent?.id || null, owner.id, actor.id,
-        title.slice(0, 180), String(input.instructions || title), acceptance, JSON.stringify(deps), stamp(), stamp());
+      (id,project_id,parent_id,owner_id,created_by,title,instructions,acceptance,dependencies,nivel,status,created_at,updated_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?,'pending',?,?)`).run(id, actor.project_id, parent?.id || null, owner.id, actor.id,
+        title.slice(0, 180), String(input.instructions || title), acceptance, JSON.stringify(deps), nivel, stamp(), stamp());
     if (owner.id !== actor.id) this.store.addMessage(actor.id, 'assistant',
       `Tarea asignada a ${owner.name}: ${title}\n${input.instructions || title}\nAceptación: ${acceptance}`,
       { conversation_id: pair(actor.id, owner.id), task_id: id });
@@ -253,6 +309,7 @@ class Workflow {
         this.db.prepare("UPDATE work_tasks SET status='done',updated_at=? WHERE id=?").run(stamp(), task.id);
         this.db.prepare("UPDATE work_notices SET resolved_at=? WHERE task_id=? AND kind='error' AND resolved_at IS NULL").run(stamp(), task.id);
         this.db.prepare("UPDATE turns SET status='cancelado',error='Trabajo ya validado',ended_at=? WHERE task_id=? AND status='pending'").run(stamp(), task.id);
+        this.liberarSesion(task);
         if (task.parent_id) this.wakeChief(task, `Subtarea completada: ${task.title}\n${task.result}\nValidación: ${task.evidence}`);
         else this.notice(task, 'completed', 'Trabajo completado al 100 %', task.title + '\n' + task.result + '\nValidación: ' + task.evidence);
       } else if (task.status !== 'attention') {

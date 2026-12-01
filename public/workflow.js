@@ -8,6 +8,7 @@ let workCursor = 0;
 const workSeen = new Set();
 const workLabels = { pending: 'Esperando dependencias', queued: 'En cola de ejecución', blocked: 'Bloqueada por dependencia', running: 'Ejecutando', review: 'Jefe Maestro está coordinando',
   validating: 'Validando entrega', attention: 'Necesita tu prueba', done: 'Completada', error: 'Intento fallido', interrupted: 'Recuperando tras reinicio' };
+const workNiveles = { rapido: 'rápido · trabajo mecánico', normal: 'normal', profundo: 'profundo · más capacidad' };
 const workQuery = () => '?projectId=' + encodeURIComponent(pisoActual || '');
 
 let conversationRows = [];
@@ -423,7 +424,16 @@ async function refreshWorkOutput() {
   const task = d.task;
   const dependencyText = task.dependencies.map(id => { const dep = workState.tasks.find(t => t.id === id); return dep ? dep.title + ': ' + (workLabels[dep.status] || dep.status) : id; }).join('; ');
   $('#work-task-title').textContent = task.title + ' · ' + (workLabels[task.status] || task.status);
-  $('#work-task-details').textContent = `Aceptación: ${task.acceptance}\n`
+  // Lo que ha costado de verdad. Sin esto no hay forma de saber si el nivel
+  // que eligió Jefe Maestro era el que tocaba.
+  const g = d.gasto;
+  const gasto = g && g.turnos
+    ? `Gasto: ${g.turnos} turno(s) · ${g.tokens.toLocaleString('es')} tokens`
+      + (g.coste > 0 ? ` · ${g.coste.toFixed(2)} $` : '') + '\n'
+    : '';
+  $('#work-task-details').textContent = (task.nivel ? `Nivel: ${workNiveles[task.nivel] || task.nivel}\n` : '')
+    + gasto
+    + `Aceptación: ${task.acceptance}\n`
     + (task.checkpoint ? 'Progreso: ' + task.checkpoint + '\n' : '')
     + (task.evidence ? 'Validación: ' + task.evidence + '\n' : '')
     + (task.result ? 'Resultado: ' + task.result : '');

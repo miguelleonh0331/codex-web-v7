@@ -62,7 +62,7 @@ async function user({ req, res, url, store, readBody, json }) {
     } else if (p === '/api/workflow/output' && req.method === 'GET') {
       const task = wf.get(url.searchParams.get('taskId'), projectId);
       if (!task) throw new Error('Tarea no disponible.');
-      json(res, 200, { task, output: wf.readOutput(task, Math.max(0, Number(url.searchParams.get('after')) || 0)) });
+      json(res, 200, { task, gasto: wf.gasto(task), output: wf.readOutput(task, Math.max(0, Number(url.searchParams.get('after')) || 0)) });
     } else json(res, 404, { error: 'Ruta desconocida.' });
   } catch (e) { json(res, 400, { error: e.message }); }
   return true;
