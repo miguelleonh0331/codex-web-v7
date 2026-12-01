@@ -1,3 +1,6 @@
 node_modules/
 .tmp-datos/
 *.log
+
+# Copias que deja push.py de la skill zynertools al subir un archivo.
+*.bak.*

@@ -1356,6 +1356,16 @@ html[data-tema="claro"] dialog{box-shadow:0 10px 40px rgba(16,24,40,.18)}
 @media(prefers-reduced-motion:reduce){.work-node *,.work-edge{animation:none!important}}
 @media(max-width:700px){.work-map-scroll{max-height:38vh}}
 
+/* Respuestas cerradas de un aviso. Se separan del boton de enviar del cuadro
+   de texto para que no se confundan: estas resuelven el aviso de un clic. */
+.work-opciones{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 4px}
+.work-opcion{background:#17375e;color:#eaf2ff;border:1px solid #3f7fd0;border-radius:18px;
+  padding:9px 16px;font-size:13px;font-weight:600;cursor:pointer;max-width:100%;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.work-opcion:hover:not(:disabled){background:#1e4a7d;border-color:#67a4ea}
+.work-opcion:disabled{opacity:.5;cursor:default}
+@media(max-width:700px){.work-opciones{gap:6px}.work-opcion{padding:10px 14px;flex:1 1 auto;text-align:center}}
+
 /* El mapa dentro del chat de Jefe Maestro. No le puede robar el alto al hilo:
    se queda con un tercio como mucho y lo demas lo resuelve su propio scroll. */
 .chief-map{flex-shrink:0;padding:10px 12px;border-bottom:1px solid #243041;background:#0a0f16}

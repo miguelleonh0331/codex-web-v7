@@ -203,10 +203,14 @@ TOOLS.push(
       nivel: { type: 'string', enum: ['rapido', 'normal', 'profundo'],
         description: 'Capacidad que merece la tarea. "rapido": mecanica y acotada, sin decisiones (mover un archivo, comprobar que un servicio esta activo, leer un log). "normal": el caso corriente, y lo que debes usar si dudas. "profundo": diseño, depuracion dificil, o cambios que cruzan varios archivos a la vez. Pedir "profundo" cuando no hace falta gasta de mas y tarda mas, sin mejorar el resultado.' }
     }, required: ['title','owner','instructions','acceptance'], additionalProperties: false } },
-  { name: 'task_update', description: 'Actualiza tu tarea actual o taskId: checkpoint conserva progreso; complete requiere resultado y evidencia; attention solicita una prueba físicamente humana y crea aviso destacado; retry solo Jefe Maestro tras reconciliar efectos.',
+  { name: 'task_update', description: 'Actualiza tu tarea actual o taskId: checkpoint conserva progreso; complete requiere resultado y evidencia; attention solicita una prueba físicamente humana y crea aviso destacado; retry solo Jefe Maestro tras reconciliar efectos. '
+      + 'SIEMPRE que necesites una decisión del usuario usa attention, nunca una pregunta suelta en tu respuesta: solo attention le llega como aviso accionable. '
+      + 'Si las respuestas posibles son contables, enumeralas en "opciones" y el usuario respondera de un clic.',
     inputSchema: { type: 'object', properties: {
       taskId: { type: 'string' }, action: { type: 'string', enum: ['checkpoint','complete','attention','retry'] },
-      result: { type: 'string' }, evidence: { type: 'string' }
+      result: { type: 'string' }, evidence: { type: 'string' },
+      opciones: { type: 'array', items: { type: 'string' }, maxItems: 4,
+        description: 'Solo con attention. Respuestas cerradas entre las que el usuario elige con un boton, en sus palabras y no en las tuyas: ["Si, continua", "No, deten el trabajo"] o ["Funciona", "Da error 500"]. Maximo 4, cortas (caben 60 caracteres). Omitelo si la respuesta es abierta (un log, una medida, una explicacion): entonces se le pide texto libre.' }
     }, required: ['action'], additionalProperties: false } },
   { name: 'server_exec', description: 'SOLO Jefe Maestro: ejecuta un comando como root en el servidor, sin solicitar permisos. stdout/stderr se muestran en vivo. Máximo 120 segundos; para trabajos largos usa procesos supervisados.',
     inputSchema: { type: 'object', properties: { command: { type: 'string' } }, required: ['command'], additionalProperties: false } }

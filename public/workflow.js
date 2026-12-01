@@ -119,28 +119,49 @@ async function refreshWorkflow() {
   } catch (e) { $('#work-error').textContent = e.message; }
 }
 
+/** Envía la respuesta de un aviso y refresca. Compartido por botones y texto. */
+async function responderAviso(n, respuesta, boton) {
+  boton.disabled = true;
+  try {
+    await api('/api/workflow/notice' + workQuery(), { method: 'POST', body: JSON.stringify({ id: n.id, response: respuesta }) });
+    $('#work-error').textContent = ''; await refreshWorkflow();
+  } catch (e) { $('#work-error').textContent = e.message; } finally { boton.disabled = false; }
+}
+
 function noticeCard(n, draft) {
   const card = document.createElement('article');
   card.className = 'work-notice ' + n.kind;
   const title = document.createElement('strong'); title.textContent = n.title;
   const text = document.createElement('p'); text.textContent = n.body;
   card.append(title, text);
+
+  // Respuestas cerradas: un clic en vez de teclear lo que el especialista ya
+  // sabe nombrar. El cuadro de texto sigue debajo porque la respuesta correcta
+  // a veces no es ninguna de las que ofrecio.
   let input;
+  if (n.kind === 'attention' && n.opciones?.length) {
+    const fila = document.createElement('div');
+    fila.className = 'work-opciones';
+    for (const opcion of n.opciones) {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'work-opcion'; b.textContent = opcion;
+      b.onclick = () => responderAviso(n, opcion, b);
+      fila.append(b);
+    }
+    card.append(fila);
+  }
   if (n.kind === 'attention') {
     input = document.createElement('textarea'); input.dataset.id = n.id;
-    input.placeholder = 'Resultado de tu prueba, detalles o error observado…'; input.value = draft;
+    input.placeholder = n.opciones?.length
+      ? 'o escribe otra respuesta…'
+      : 'Resultado de tu prueba, detalles o error observado…';
+    input.value = draft;
     input.setAttribute('aria-label', 'Resultado de la prueba solicitada'); card.append(input);
   }
   const taskButton = document.createElement('button'); taskButton.textContent = 'Ver tarea y ejecución';
   taskButton.onclick = () => selectWorkTask(n.task_id); card.append(taskButton);
   const button = document.createElement('button'); button.textContent = input ? 'Enviar resultado y continuar' : 'Marcar leído';
-  button.onclick = async () => {
-    button.disabled = true;
-    try {
-      await api('/api/workflow/notice' + workQuery(), { method: 'POST', body: JSON.stringify({ id: n.id, response: input?.value || '' }) });
-      $('#work-error').textContent = ''; await refreshWorkflow();
-    } catch (e) { $('#work-error').textContent = e.message; } finally { button.disabled = false; }
-  };
+  button.onclick = () => responderAviso(n, input?.value || '', button);
   card.append(button); return card;
 }
 

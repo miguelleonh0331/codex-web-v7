@@ -193,6 +193,24 @@ test('el nivel decide modelo y esfuerzo al abrir hilo, y no toca un hilo vivo', 
   assert.equal(sinHeredar.model, null, 'a un piso de Codex no se le cuela un modelo de Claude');
 });
 
+test('un aviso con respuestas cerradas las guarda acotadas, y sin ellas sigue siendo texto libre', t => {
+  const { wf, a, create, start } = fixture(t);
+  const task = create(a), turn = start(task);
+  wf.update(a, task.id, { action: 'attention', result: '¿Sigo?',
+    opciones: ['  Sí, continúa  ', '', 'No, detente', 'x'.repeat(90), 'cuarta', 'quinta'] }, turn);
+  const n = wf.notices('p').find(x => x.kind === 'attention');
+  // Se recortan los espacios, se tiran los vacíos, máximo 4 y 60 caracteres:
+  // van a una fila de botones, no a un párrafo.
+  assert.equal(n.opciones.length, 4);
+  assert.equal(n.opciones[0], 'Sí, continúa');
+  assert.equal(n.opciones[2].length, 60);
+
+  const otra = create(a), turnoOtra = start(otra);
+  wf.update(a, otra.id, { action: 'attention', result: 'Pega aquí el log' }, turnoOtra);
+  const sinOpciones = wf.notices('p').find(x => x.task_id === otra.id);
+  assert.deepEqual(sinOpciones.opciones, [], 'una respuesta abierta no pinta botones');
+});
+
 test('el gasto de una tarea suma los tokens de todos sus intentos', t => {
   const { store, wf, a, create, start } = fixture(t);
   const task = create(a);

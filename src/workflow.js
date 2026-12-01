@@ -52,6 +52,11 @@ class Workflow {
     if (!this.db.prepare('PRAGMA table_info(work_tasks)').all().some(x => x.name === 'nivel')) {
       this.db.exec('ALTER TABLE work_tasks ADD COLUMN nivel TEXT');
     }
+    // Respuestas cerradas de un aviso: se pintan como botones en vez de
+    // obligar al usuario a teclear lo que el especialista ya sabe nombrar.
+    if (!this.db.prepare('PRAGMA table_info(work_notices)').all().some(x => x.name === 'opciones')) {
+      this.db.exec('ALTER TABLE work_notices ADD COLUMN opciones TEXT');
+    }
     // Classify existing history without deleting anything. Ambiguous peer history stays in legacy.
     this.db.exec(`UPDATE turns SET conversation_id = CASE WHEN mailbox_id IS NOT NULL
       THEN (SELECT CASE WHEN from_agent < to_agent THEN from_agent || ':' || to_agent
@@ -207,18 +212,26 @@ class Workflow {
     } catch (e) { this.db.exec('ROLLBACK'); throw e; }
   }
 
-  notice(task, kind, title, body) {
+  notice(task, kind, title, body, opciones = []) {
     const old = this.db.prepare('SELECT * FROM work_notices WHERE task_id=? AND kind=? AND resolved_at IS NULL').get(task.id, kind);
     if (old) return old;
-    const n = { id: 'notice-' + crypto.randomUUID(), project_id: task.project_id, task_id: task.id, kind, title, body, created_at: stamp() };
-    this.db.prepare('INSERT INTO work_notices (id,project_id,task_id,kind,title,body,created_at) VALUES (?,?,?,?,?,?,?)')
-      .run(n.id, n.project_id, n.task_id, kind, title, body, n.created_at);
+    const n = { id: 'notice-' + crypto.randomUUID(), project_id: task.project_id, task_id: task.id, kind, title, body, opciones, created_at: stamp() };
+    this.db.prepare('INSERT INTO work_notices (id,project_id,task_id,kind,title,body,opciones,created_at) VALUES (?,?,?,?,?,?,?,?)')
+      .run(n.id, n.project_id, n.task_id, kind, title, body, opciones.length ? JSON.stringify(opciones) : null, n.created_at);
     Promise.resolve().then(() => this.onNotice?.(n)).catch(e => this.store.event('notice.error', null, { error: e.message }));
     return n;
   }
 
   notices(projectId) {
-    return this.db.prepare('SELECT * FROM work_notices WHERE project_id=? AND resolved_at IS NULL ORDER BY created_at DESC').all(projectId);
+    return this.db.prepare('SELECT * FROM work_notices WHERE project_id=? AND resolved_at IS NULL ORDER BY created_at DESC')
+      .all(projectId)
+      .map(n => {
+        // Un JSON corrupto no puede tumbar la bandeja entera: sin opciones,
+        // el aviso cae al cuadro de texto de siempre.
+        let opciones = [];
+        try { opciones = JSON.parse(n.opciones || '[]'); } catch { opciones = []; }
+        return { ...n, opciones: Array.isArray(opciones) ? opciones : [] };
+      });
   }
 
   wakeChief(task, text) {
@@ -250,8 +263,14 @@ class Workflow {
     } else if (action === 'attention') {
       const text = String(input.result || '').trim();
       if (!text) throw new Error('Describe la prueba, el motivo y el resultado esperado.');
+      // Respuestas cerradas: si el especialista sabe nombrar las salidas
+      // posibles, el usuario pulsa en vez de teclear. Se acotan aqui porque
+      // van a una fila de botones: cuatro caben, diez no, y un texto largo
+      // deja de leerse como boton.
+      const opciones = (Array.isArray(input.opciones) ? input.opciones : [])
+        .map(o => String(o || '').trim().slice(0, 60)).filter(Boolean).slice(0, 4);
       this.db.prepare("UPDATE work_tasks SET status='attention',checkpoint=?,updated_at=? WHERE id=?").run(text, stamp(), id);
-      this.notice(task, 'attention', 'Jefe Maestro necesita una prueba tuya', text);
+      this.notice(task, 'attention', 'Jefe Maestro necesita una prueba tuya', text, opciones);
     } else if (action === 'retry') {
       if (!actor.es_arquitecto || !['error','interrupted','review'].includes(task.status)) throw new Error('Solo Jefe Maestro puede reanudar una tarea detenida.');
       this.db.prepare("UPDATE work_tasks SET status='pending',turn_id=NULL,updated_at=? WHERE id=?").run(stamp(), id);
