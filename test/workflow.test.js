@@ -97,6 +97,115 @@ test('la petición humana persiste, exige respuesta y reanuda con su resultado',
   assert.match(store.getTurn(wf.get(task.id,'p').turn_id).prompt, /Audio correcto/);
 });
 
+test('el especialista suelta su hilo al cerrar la subtarea; Jefe Maestro conserva el suyo', t => {
+  const { store, wf, chief, a, create, complete } = fixture(t);
+  const root = create(chief), child = create(a, { parentId: root.id });
+  // tick() reparte por el canal real del especialista con quien le delegó.
+  wf.tick();
+  const childTurn = wf.get(child.id, 'p').turn_id;
+  store.markTurnRunning(childTurn);
+  const canal = store.getTurn(childTurn).conversation_id;
+  store.guardarContexto(a.id, { usado: 180000, ventana: 200000, modelo: 'sonnet' });
+  complete(a, child, childTurn);
+
+  assert.equal(wf.get(child.id, 'p').status, 'done');
+  assert.equal(wf.session(a.id, canal), null, 'el hilo del especialista se libera al cerrar');
+  assert.equal(store.getAgent(a.id).session_id, null);
+  // Sin esto el compactador automático gastaría un turno compactando un hilo
+  // que ya no existe, creyendo que sigue al 90 %.
+  assert.equal(store.getAgent(a.id).ctx_usado, null, 'la medida del hilo viejo no sobrevive');
+
+  const rootTurn = store.enqueueTurn({ agentId: chief.id, prompt: 'cierre', origin: 'task', taskId: root.id, conversationId: 'user' });
+  wf.attach(root, rootTurn); store.markTurnRunning(rootTurn);
+  complete(chief, root, rootTurn);
+  assert.equal(wf.get(root.id, 'p').status, 'done');
+  assert.equal(wf.session(chief.id, 'user'), 'session-chief', 'Jefe Maestro necesita continuidad entre subtareas');
+});
+
+test('no suelta el hilo si al especialista le queda trabajo vivo', t => {
+  const { store, wf, chief, a, create, complete } = fixture(t);
+  const root = create(chief), child = create(a, { parentId: root.id });
+  wf.tick();
+  const childTurn = wf.get(child.id, 'p').turn_id;
+  store.markTurnRunning(childTurn);
+  const canal = store.getTurn(childTurn).conversation_id;
+  // Otro encargo ya en cola para el mismo especialista.
+  store.enqueueTurn({ agentId: a.id, prompt: 'lo siguiente', origin: 'user', conversationId: canal });
+  complete(a, child, childTurn);
+  assert.equal(wf.session(a.id, canal), 'session-a', 'cortar aquí dejaría sin contexto a un turno ya encolado');
+});
+
+test('guarda el nivel de la tarea y descarta los que no conoce', t => {
+  const { a, create } = fixture(t);
+  assert.equal(create(a, { nivel: 'profundo' }).nivel, 'profundo');
+  assert.equal(create(a, { nivel: 'rapido' }).nivel, 'rapido');
+  assert.equal(create(a, { nivel: 'turbo' }).nivel, null, 'un nivel inventado no rompe la delegación');
+  assert.equal(create(a).nivel, null);
+});
+
+test('cada nivel se traduce a un modelo y un esfuerzo que su proveedor admite', () => {
+  for (const prov of [require('../src/proveedores/claude'), require('../src/proveedores/codex')]) {
+    for (const [nombre, v] of Object.entries(prov.niveles || {})) {
+      assert.ok(prov.modelos.includes(v.model), `${prov.nombre}/${nombre}: el modelo ${v.model} no está en su lista`);
+      assert.ok(!v.effort || prov.esfuerzos.includes(v.effort), `${prov.nombre}/${nombre}: esfuerzo ${v.effort} no admitido`);
+    }
+  }
+});
+
+test('el nivel decide modelo y esfuerzo al abrir hilo, y no toca un hilo vivo', t => {
+  const { store, a, create } = fixture(t);
+  const { Orchestrator } = require('../src/orchestrator');
+  // aplicarNivel solo necesita store y cfg: se invoca aislado para no montar
+  // el orquestador entero con sus temporizadores.
+  const orq = { store, cfg: {}, aplicarNivel: Orchestrator.prototype.aplicarNivel };
+  const tarea = create(a, { nivel: 'profundo' });
+  const turno = store.enqueueTurn({ agentId: a.id, prompt: 'x', origin: 'task', taskId: tarea.id });
+
+  const abriendo = { ...store.getAgent(a.id), session_id: null };
+  orq.aplicarNivel(abriendo, store.getTurn(turno));
+  assert.equal(abriendo.model, 'opus');
+  assert.equal(abriendo.effort, 'high');
+
+  // Cambiar de modelo a mitad de conversación tira la caché de prompt entera:
+  // un hilo vivo se queda con el modelo con el que nació.
+  const enMarcha = { ...store.getAgent(a.id), session_id: 'hilo-abierto', model: 'sonnet' };
+  orq.aplicarNivel(enMarcha, store.getTurn(turno));
+  assert.equal(enMarcha.model, 'sonnet', 'un hilo abierto no cambia de modelo');
+
+  // Una tarea sin nivel deja al especialista con lo suyo.
+  const sinNivel = create(a);
+  const turnoSin = store.enqueueTurn({ agentId: a.id, prompt: 'x', origin: 'task', taskId: sinNivel.id });
+  const libre = { ...store.getAgent(a.id), session_id: null, model: 'haiku' };
+  orq.aplicarNivel(libre, store.getTurn(turnoSin));
+  assert.equal(libre.model, 'haiku');
+
+  // Lo que costó un encargo real. Un especialista SIN proveedor propio en un
+  // piso de Codex no puede recibir un modelo de Claude: el turno moría con
+  // 400 model_not_found. El agente todavía no ha heredado nada del piso, que
+  // es justo el estado en el que fallaba.
+  store.createProject({ id: 'pc', name: 'pc', proveedor: 'codex', sessionDir: '/tmp/pc', rutaPrincipal: '/tmp' });
+  const jefeCodex = store.createAgent({ id: 'jc', projectId: 'pc', name: 'jc', instructions: 't', home: '/tmp', workspace: '/tmp', esArquitecto: true });
+  const peonCodex = store.createAgent({ id: 'pc-a', projectId: 'pc', name: 'pc-a', instructions: 't', home: '/tmp', workspace: '/tmp' });
+  const tareaCodex = store.workflow.create(jefeCodex, { title: 'T', acceptance: 'A', owner: peonCodex.id, nivel: 'profundo' });
+  const turnoCodex = store.enqueueTurn({ agentId: peonCodex.id, prompt: 'x', origin: 'task', taskId: tareaCodex.id });
+  const sinHeredar = { ...store.getAgent(peonCodex.id), session_id: null, proveedor: null, model: null };
+  orq.aplicarNivel(sinHeredar, store.getTurn(turnoCodex));
+  assert.equal(sinHeredar.model, null, 'a un piso de Codex no se le cuela un modelo de Claude');
+});
+
+test('el gasto de una tarea suma los tokens de todos sus intentos', t => {
+  const { store, wf, a, create, start } = fixture(t);
+  const task = create(a);
+  const uso = { input_tokens: 1000, output_tokens: 50, cache_read_input_tokens: 400, cache_creation_input_tokens: 100 };
+  store.finishTurn(start(task), { status: 'error', error: 'se cayó', uso });
+  store.finishTurn(start(task), { status: 'error', error: 'otra vez', uso });
+  const g = wf.gasto(task);
+  assert.equal(g.turnos, 2);
+  // La lectura de caché también es contexto procesado: fuera del total, un
+  // turno que releyó medio proyecto parecería costar cuatro tokens.
+  assert.equal(g.tokens, 2 * (1000 + 50 + 500), 'entrada, salida y caché de los dos intentos');
+});
+
 test('un intento fallido no completa la tarea y solo Jefe Maestro puede reintentarlo', t => {
   const { wf, store, chief, a, create, start } = fixture(t);
   const task = create(a), turn = start(task);

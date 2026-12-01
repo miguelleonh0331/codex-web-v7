@@ -108,8 +108,12 @@ class Workflow {
     const vivo = this.db.prepare(
       "SELECT id FROM turns WHERE agent_id=? AND status IN ('pending','running','esperando_cuota') LIMIT 1").get(owner.id);
     if (vivo) return;
-    const channel = owner.id === task.created_by ? 'user' : pair(owner.id, task.created_by);
-    if (!this.session(owner.id, channel)) return;
+    // El canal lo dice el turno que ejecuto la tarea, no una regla aparte:
+    // es el unico que sabe con certeza en que hilo se trabajo. Recalcularlo
+    // por nuestra cuenta acierta mientras tick() sea quien reparte, y suelta
+    // el hilo equivocado -o ninguno- en cuanto una tarea llegue por otra via.
+    const channel = this.store.getTurn(task.turn_id)?.conversation_id;
+    if (!channel || !this.session(owner.id, channel)) return;
     this.saveSession(owner.id, channel, null);
     this.store.updateAgent(owner.id, { session_id: null });
     // La medida de contexto pertenecia al hilo que acabamos de soltar. Si se

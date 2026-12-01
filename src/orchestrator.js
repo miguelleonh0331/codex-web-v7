@@ -532,15 +532,31 @@ class Orchestrator {
    *
    * Encaja con liberarSesion(): al cerrar cada subtarea el hilo se suelta,
    * asi que la tarea siguiente siempre encuentra el hueco limpio para elegir.
+   *
+   * El proveedor se resuelve aqui dentro, con el piso incluido, y no con
+   * paraAgente(): ese solo mira el campo del agente, que todavia puede estar
+   * vacio segun en que punto del arranque se llame. Costo un encargo real
+   * aprenderlo: un especialista sin proveedor propio caia al de la
+   * instalacion, recibia el modelo de otro motor y el turno moria con 400
+   * model_not_found. Resolviendolo entero aqui, da igual cuando se llame.
    */
   aplicarNivel(agent, turn) {
     if (!turn.task_id || agent.session_id) return;
     const tarea = this.store.workflow.get(turn.task_id, agent.project_id);
     if (!tarea || !tarea.nivel) return;
+    // Mismo orden de herencia que usa execute(): el del agente gana sobre el
+    // del piso, y el del piso sobre el de la instalacion.
+    const proveedor = proveedores.obtener(agent.proveedor
+      || this.store.getProject(agent.project_id)?.proveedor
+      || this.cfg?.proveedor);
     // Un proveedor sin mapa de niveles deja la tarea con los valores del
     // especialista en vez de adivinar un modelo suyo.
-    const elegido = proveedores.paraAgente(agent, this.cfg).niveles?.[tarea.nivel];
+    const elegido = proveedor.niveles?.[tarea.nivel];
     if (!elegido) return;
+    // Cinturon y tirantes: jamas se escribe un modelo que este motor no
+    // admita. Aunque el proveedor se resolviera mal, el turno sale con los
+    // valores del especialista en vez de morir con model_not_found.
+    if (elegido.model && !proveedor.modelos.includes(elegido.model)) return;
     if (elegido.model) agent.model = elegido.model;
     if (elegido.effort) agent.effort = elegido.effort;
     this.store.event('turno.nivel', agent.id, {
@@ -553,7 +569,6 @@ class Orchestrator {
     this.active.set(turn.id, turn.agent_id);
     this.store.markTurnRunning(turn.id);
     agent.session_id = this.store.workflow.session(agent.id, turn.conversation_id);
-    this.aplicarNivel(agent, turn);
     this.store.updateAgent(agent.id, { status: 'working' });
     this.store.event('turn.started', agent.id, { turn_id: turn.id, origin: turn.origin });
     // La consola en vivo se vacia: solo se mira lo que esta pasando ahora.
@@ -571,6 +586,9 @@ class Orchestrator {
     // campo era decorativo. Un especialista concreto SI puede tener el
     // suyo propio y seguir ganando sobre el del piso.
     if (agent.project && !agent.proveedor) agent.proveedor = agent.project.proveedor;
+    // Despues de heredar el proveedor del piso, nunca antes: el nivel se
+    // traduce con el mapa del proveedor que va a ejecutar de verdad.
+    this.aplicarNivel(agent, turn);
     agent.projectPaths = agent.project ? this.store.listProjectPaths(agent.project.id) : [];
     agent.esArquitecto = !!agent.es_arquitecto;
     // El contrato guarda rutas absolutas directamente (no ids): asi puede
