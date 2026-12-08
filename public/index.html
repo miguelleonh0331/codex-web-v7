@@ -81,6 +81,7 @@ try {
     </div>
     <button id="btn-proveedor">🔌 <span id="proveedor-etiqueta">Claudio</span>
       <small id="proveedor-uso" class="uso-mini"></small></button>
+    <button id="abrir-orquestador" type="button" title="Panel visual: salas, bots y por que no termina el encargo">🗺 Orquestador</button>
     <nav id="agent-list" class="agents" aria-label="Especialistas"></nav>
     <section id="conversation-inbox" class="conversation-inbox" aria-label="Bandeja de conversaciones" hidden>
       <button id="conversation-back" type="button">← Especialistas</button>
@@ -480,6 +481,27 @@ try {
       <menu style="justify-content:flex-start">
         <button type="button" id="lilit-clave-guardar" class="primary">Comprobar y guardar</button>
         <button type="button" id="lilit-clave-borrar" hidden>Quitar</button>
+      </menu>
+    </div>
+
+    <hr style="border:none;border-top:1px solid var(--line);margin:1.1rem 0">
+
+    <div id="deepseek-clave-caja">
+      <div class="fila"><span class="k">DeepSeek · clave de API</span>
+        <span id="deepseek-clave-estado" class="muted" style="font-size:.76rem">—</span></div>
+      <p class="muted" style="font-size:.74rem;margin:.2rem 0 .5rem">
+        Para tareas mecánicas y acotadas. Se comprueba contra DeepSeek antes de
+        guardarla: una clave que no sirve se rechaza aquí y no más tarde, a
+        mitad de un trabajo. Se guarda en un fichero propio, nunca en el
+        config ni en el repositorio.
+      </p>
+      <label>Clave
+        <input id="deepseek-clave" type="password" placeholder="sk-…" autocomplete="off">
+      </label>
+      <p class="error" id="deepseek-clave-error"></p>
+      <menu style="justify-content:flex-start">
+        <button type="button" id="deepseek-clave-guardar" class="primary">Comprobar y guardar</button>
+        <button type="button" id="deepseek-clave-borrar" hidden>Quitar</button>
       </menu>
     </div>
 

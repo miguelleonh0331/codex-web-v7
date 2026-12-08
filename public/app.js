@@ -20,6 +20,13 @@ const PISO_KEY = 'v4-piso';
 let pisoActual = localStorage.getItem(PISO_KEY) || null;
 let PISOS = [];    // la lista completa, para el selector
 
+// Panel visual del orquestador: pagina aparte (board-datos.js es el mismo
+// derivador que la prueba con node:test), se abre ya en el piso activo.
+document.getElementById('abrir-orquestador')?.addEventListener('click', () => {
+  const q = pisoActual ? `?projectId=${encodeURIComponent(pisoActual)}` : '';
+  window.open('/orquestador.html' + q, '_blank', 'noopener');
+});
+
 async function api(path, options = {}) {
   const res = await fetch(path, {
     ...options,
@@ -1601,6 +1608,54 @@ if ($('#lilit-clave-guardar')) {
   };
 }
 
+/** Clave de DeepSeek. Mismo trato que la de LILIT: nunca se muestra entera. */
+async function pintarClaveDeepseek() {
+  const el = $('#deepseek-clave-estado');
+  if (!el) return;
+  try {
+    const d = await api('/api/deepseek/clave');
+    el.textContent = d.configurada
+      ? `configurada (termina en ${d.cola})`
+      : 'sin clave: DeepSeek no se puede usar';
+    el.className = d.configurada ? 'bien' : 'muted';
+    $('#deepseek-clave-borrar').hidden = !d.configurada;
+    $('#deepseek-clave').placeholder = d.configurada ? 'pega otra para reemplazarla' : 'sk-…';
+  } catch (e) {
+    el.textContent = e.message;
+    el.className = 'mal';
+  }
+}
+
+if ($('#deepseek-clave-guardar')) {
+  $('#deepseek-clave-guardar').onclick = async () => {
+    const campo = $('#deepseek-clave');
+    const err = $('#deepseek-clave-error');
+    err.textContent = '';
+    if (!campo.value.trim()) { err.textContent = 'pega la clave'; return; }
+    $('#deepseek-clave-guardar').disabled = true;
+    $('#deepseek-clave-guardar').textContent = 'comprobando…';
+    try {
+      // Se comprueba contra DeepSeek ANTES de guardar: si no sirve, se entera
+      // aqui y no a mitad de un trabajo con un 401 sin contexto.
+      const r = await api('/api/deepseek/clave', { method: 'POST', body: JSON.stringify({ clave: campo.value.trim() }) });
+      campo.value = '';
+      $('#deepseek-clave-estado').textContent = `guardada · ${(r.modelos || []).length} modelos disponibles`;
+      $('#deepseek-clave-estado').className = 'bien';
+      await pintarClaveDeepseek();
+    } catch (e) {
+      err.textContent = e.message;
+    }
+    $('#deepseek-clave-guardar').disabled = false;
+    $('#deepseek-clave-guardar').textContent = 'Comprobar y guardar';
+  };
+
+  $('#deepseek-clave-borrar').onclick = async () => {
+    if (!confirm('Quitar la clave de DeepSeek?')) return;
+    await api('/api/deepseek/clave', { method: 'DELETE' }).catch(() => {});
+    await pintarClaveDeepseek();
+  };
+}
+
 async function pintarExternos() {
   const caja = $('#externos-lista');
   if (!caja) return;
@@ -2080,6 +2135,7 @@ $('#btn-proveedor').onclick = async () => {
   await refrescarActualizacion();
   await pintarGasto();
   await pintarClaveLilit();
+  await pintarClaveDeepseek();
   await pintarExternos();
   await pintarCodex();
 };

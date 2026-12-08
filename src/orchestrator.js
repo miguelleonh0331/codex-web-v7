@@ -521,6 +521,22 @@ class Orchestrator {
   }
 
   /**
+   * Boton de emergencia: para a todos los especialistas del proyecto EXCEPTO
+   * a quien se excluya (normalmente Jefe Maestro, para que pueda seguir
+   * respondiendo al usuario mientras el resto se detiene). Reutiliza
+   * detener() agente por agente -mismo kill real de proceso, misma limpieza
+   * de cola pendiente-, asi que no duplica esa logica.
+   */
+  detenerProyecto(projectId, exceptoAgentId = null) {
+    const agentes = this.store.listAgents(projectId).filter((a) => a.id !== exceptoAgentId);
+    const detalle = agentes.map((a) => ({ agent_id: a.id, nombre: a.name, ...this.detener(a.id) }));
+    const totalCurso = detalle.reduce((s, d) => s + d.en_curso, 0);
+    const totalCola = detalle.reduce((s, d) => s + d.en_cola, 0);
+    this.store.event('proyecto.pausado', exceptoAgentId, { total_en_curso: totalCurso, total_en_cola: totalCola, especialistas: detalle.length });
+    return { especialistas: detalle.length, total_en_curso: totalCurso, total_en_cola: totalCola, detalle };
+  }
+
+  /**
    * El nivel que Jefe Maestro le puso a la tarea decide el modelo y el
    * esfuerzo de este turno.
    *

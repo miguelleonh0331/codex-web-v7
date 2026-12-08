@@ -41,3 +41,25 @@ Antes de actualizar se requiere copia SQLite consistente y árbol Git sin cambio
 - Jefe Maestro permanece primero, antes de especialistas activos o con respuestas sin leer.
 - La selección se reinicia al cambiar de especialista o proyecto.
 - Validado en navegador real a 1440x1000 y 390x844: abrir bandeja, cambiar de chat, lectura interna, recuperar compositor, volver y cambiar especialista; sin errores JavaScript. Orden de Jefe Maestro comprobado frente a especialista trabajando.
+
+
+## 2026-12-03 — Retomar sesión y completar Vista web
+
+- Alcance: panel público de /opt/codex-web-v7 en zynervox. No se modifican módulos de Codex MultiProfile Manager ni contratos.
+- Se conserva el borrador HTML de la sesión 4698c7e5 y se completa public/orquestador.js: pestañas Archivos/Vista web, rutas con Ir/Enter, recarga y reinicio al cambiar de proyecto. El editor conserva su borrador entre pestañas.
+- Cuando hay token, los recursos de vista usan cookie de sesión limitada a la ruta del proyecto. El token no se incluye en la URL de la página.
+- Backend y MCP ver_pagina ya existentes: revalidados, sin modificarlos. HTML/CSS con HTTP 200 y Cache-Control no-store; MCP devuelve PNG válido en memoria sin guardar captura.
+- Validación: sintaxis Node; 18/18 pruebas (board-datos y orquestador-vista); navegador HTTPS con Mi café local y styles.css, pestañas, recarga, Enter y borrador conservado. Sin errores JavaScript de página.
+- Despliegue de HTML/JS y prueba por push.py; backups de assets .bak.20261203-163705 y .bak.20261203-163707, sin reiniciar servicio.
+- Git: main, HEAD 69f4004 antes/después, cambios previos conservados. No se incorporan a un commit los archivos del panel que ya estaban sin seguimiento. git diff --check correcto tras guardar estos anexos con UTF-8 y LF.
+
+
+## 2026-12-03 — Navegador Chromium compartido y chat lateral
+
+- Solicitud: abrir aplicaciones funcionales, probar login/backend y dar órdenes pulsando Jefe Maestro. Alcance externo a Codex MultiProfile Manager: src/navegador.js, integración en server/MCP, panel público y pruebas; no se modifican contratos ni módulos del manager.
+- Navegador Chromium real con contexto separado por proyecto, URL HTTP/HTTPS, clics, teclado, pegado, scroll, historial, recarga y diálogos. Mantiene cookies y almacenamiento de sesión mientras el contexto está abierto. La vista transmite JPEG en memoria; no guarda capturas ni exporta credenciales.
+- API /api/projects/:id/navegador protegida por autenticación de usuario y bloqueo de control desde otros sitios. MCP navegador utiliza /api/internal/navegador, exige token interno y rol Jefe Maestro, y comparte exactamente la página del usuario.
+- Pulsar el avatar del jefe o Hablar con Jefe Maestro abre chat lateral sin abandonar la página. Lee el historial real, usa el canal user y permite nuevas órdenes durante el trabajo; Emergencia conserva su acción independiente. Borradores separados por jefe; contenido de mensajes representado como texto.
+- Verificación: 19 pruebas de panel/tablero, 1 prueba Chromium (login, cookies, backend, WebSocket, historial, diálogos y aislamiento), 20 pruebas workflow existentes; integración HTTP repetida contra el servidor actualizado. Prueba visual HTTPS con ratón/teclado desde el panel: login correcto, backend listo y WebSocket conectado. MCP y usuario devuelven JPEG idéntico. Pruebas API de token, rol, proyecto y entradas correctas. Chat abierto con clic e historial real; envío probado con API simulada y flujo HTTP aislado, sin mandar encargos a modelos reales.
+- Sesiones web temporales: cerrar sesión web o reiniciar servicio elimina cookies; se cierran tras 30 minutos sin actividad. Micrófono y audio del PC no se transmiten al Chromium remoto. Abrir en mi navegador permite probar llamadas desde el dispositivo con una sesión propia y URL accesible desde ese PC. No se ha probado un motor de marcación real; falta su URL.
+- Servicio reiniciado sin turnos en marcha (running=0). Backups previos: server.js.bak.20261203-165844, mcp-server.js.bak.20261203-165847, orquestador.html.bak.20261203-165848, orquestador.js.bak.20261203-165849. Main/HEAD 69f4004 se conservan; no se agrupan cambios previos en un commit.

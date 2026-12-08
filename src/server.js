@@ -3,6 +3,7 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const { URL } = require('node:url');
+const { execFile } = require('node:child_process');
 
 const { load, guardar } = require('./config');
 const { Store, uid } = require('./db');
@@ -16,12 +17,14 @@ const guardia = require('./guardia');
 const vault = require('./vault');
 const lilit = require('./lilit');
 const lilitGroq = require('./lilit-groq');
+const deepseek = require('./deepseek');
 const actualizar = require('./actualizar');
 const iconos = require('./iconos');
 const cliVivo = require('./cli-vivo');
 const permisos = require('./permisos');
 const crypto = require('node:crypto');
 const workflowHttp = require('./workflow-http');
+const { NavegadorProyectos } = require('./navegador');
 
 const cfg = load();
 const store = new Store(cfg.dbPath);
@@ -63,6 +66,95 @@ function readBody(req) {
     });
     req.on('error', reject);
   });
+}
+
+// Estado de git del proyecto: solo lectura (status/log/remote), nunca
+// escribe ni hace fetch/push. Pensado para avisar "te falta subir esto" o
+// "tienes cambios sin commitear", no para operar el repositorio.
+function gitEjecutar(cwd, args) {
+  return new Promise((resolve, reject) => {
+    execFile('git', args, { cwd, timeout: 4000, maxBuffer: 1024 * 1024 }, (err, stdout, stderr) => {
+      if (err) return reject(new Error(String(stderr || err.message).trim()));
+      resolve(stdout.trim());
+    });
+  });
+}
+
+async function obtenerEstadoGit(ruta) {
+  try { await gitEjecutar(ruta, ['rev-parse', '--is-inside-work-tree']); }
+  catch { return { esGit: false }; }
+
+  const [statusB, logUno, remotos] = await Promise.all([
+    gitEjecutar(ruta, ['status', '--porcelain=v1', '-b']).catch(() => ''),
+    gitEjecutar(ruta, ['log', '-1', '--format=%h%x09%s%x09%cr']).catch(() => ''),
+    gitEjecutar(ruta, ['remote', '-v']).catch(() => '')
+  ]);
+
+  const lineas = statusB.split('\n');
+  const cabecera = lineas[0] || '';
+  // Cabecera tipica de "status -b": "## main...origin/main [ahead 2, behind 1]",
+  // o solo "## main" si no hay remoto configurado para la rama.
+  const rama = (cabecera.match(/^## ([^.\s]+)/) || [])[1] || null;
+  const ahead = Number((cabecera.match(/ahead (\d+)/) || [])[1] || 0);
+  const behind = Number((cabecera.match(/behind (\d+)/) || [])[1] || 0);
+  const archivos = lineas.slice(1).filter(Boolean);
+  const sinSeguimiento = archivos.filter((l) => l.startsWith('??')).length;
+
+  const [hash, mensaje, relativo] = logUno.split('\t');
+
+  return {
+    esGit: true,
+    rama,
+    tieneRemoto: remotos.trim().length > 0,
+    ahead, behind,
+    archivosSucios: archivos.length,
+    sinSeguimiento,
+    modificados: archivos.length - sinSeguimiento,
+    ultimoCommit: hash ? { hash, mensaje, relativo } : null
+  };
+}
+
+// Navegador headless compartido para las capturas internas: se lanza una
+// sola vez (abrir Chromium tarda 1-2s) y se reutiliza mientras siga vivo.
+let navegadorCompartido = null;
+let navegadorLanzando = null;
+const navegadorProyectos = new NavegadorProyectos(obtenerNavegador);
+async function obtenerNavegador() {
+  if (navegadorCompartido && navegadorCompartido.isConnected()) return navegadorCompartido;
+  if (!navegadorLanzando) navegadorLanzando = (async () => {
+    const { chromium } = require('playwright-core');
+    navegadorCompartido = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
+    navegadorCompartido.on('disconnected', () => { navegadorCompartido = null; });
+    return navegadorCompartido;
+  })();
+  try { return await navegadorLanzando; } finally { navegadorLanzando = null; }
+}
+
+async function capturarPagina(urlDestino) {
+  const browser = await obtenerNavegador();
+  const page = await browser.newPage({ viewport: { width: 1000, height: 700 } });
+  try {
+    await page.goto(urlDestino, { waitUntil: 'networkidle', timeout: 10000 });
+    return await page.screenshot({ type: 'png' });
+  } finally {
+    await page.close();
+  }
+}
+
+// Resuelve una ruta (absoluta, o relativa a ruta_principal) y comprueba que
+// caiga DENTRO de alguna ruta ya registrada del proyecto (realpath, para que
+// un symlink o un "../.." no sirvan para escapar). Lanza si no existe o se
+// sale de los limites; nunca escribe, solo valida y devuelve el realpath.
+// La usan /vista y la captura de pantalla interna; /archivos tiene su propia
+// version historica y no se toco para no arriesgar lo que ya funciona.
+function rutaDentroDelProyecto(pr, candidata) {
+  const raices = store.listProjectPaths(pr.id).map((r) => fs.realpathSync(r.ruta));
+  const pedida = path.isAbsolute(candidata) ? candidata : path.join(pr.ruta_principal, candidata);
+  const real = fs.realpathSync(pedida);
+  if (!raices.some((r) => real === r || real.startsWith(r + path.sep))) {
+    throw new Error('fuera de las rutas registradas de este proyecto');
+  }
+  return real;
 }
 
 function agentPublic(a) {
@@ -778,6 +870,37 @@ async function api(req, res, url) {
       return json(res, 200, { status: 'ok', agent_name: especialista.name, rutas_escritura: out.rutas_escritura });
     }
 
+    // Captura real de una pagina del proyecto para que el propio agente la
+    // "vea": navega el archivo por file:// (sin pasar por la red ni por el
+    // login del usuario) con un Chromium headless, y devuelve la imagen en
+    // base64. El MCP la reenvia como contenido de imagen, no como archivo:
+    // no queda ningun temporal en disco en ningun punto de este camino.
+    if (p === '/api/internal/captura' && m === 'GET') {
+      const agentId = url.searchParams.get('agentId');
+      const agente = agentId ? store.getAgent(agentId) : null;
+      if (!agente) return json(res, 400, { error: 'falta agentId o no existe ese agente' });
+      const pr = store.getProject(agente.project_id);
+      if (!pr) return json(res, 404, { error: 'proyecto no encontrado' });
+      try {
+        const real = rutaDentroDelProyecto(pr, url.searchParams.get('ruta') || 'index.html');
+        const st = fs.statSync(real);
+        if (st.isDirectory()) return json(res, 400, { error: 'es un directorio, indica un archivo (ej. index.html)' });
+        const buf = await capturarPagina('file://' + real);
+        return json(res, 200, { ok: true, ruta: real, imagenBase64: buf.toString('base64'), mimeType: 'image/png' });
+      } catch (e) {
+        return json(res, 400, { error: e.message });
+      }
+    }
+
+    if (p === '/api/internal/navegador' && (m === 'GET' || m === 'POST')) {
+      const agente = store.getAgent(url.searchParams.get('agentId') || '');
+      if (!agente?.es_arquitecto) return json(res, 403, { error: 'solo Jefe Maestro puede usar el navegador compartido' });
+      try {
+        if (m === 'POST') await navegadorProyectos.actuar(agente.project_id, await readBody(req));
+        return json(res, 200, await navegadorProyectos.ver(agente.project_id));
+      } catch (e) { return json(res, 400, { error: e.message }); }
+    }
+
     return json(res, 404, { error: 'endpoint interno desconocido' });
   }
 
@@ -1077,6 +1200,143 @@ async function api(req, res, url) {
     catch (e) { return json(res, 400, { error: e.message }); }
   }
 
+  // Navegador de archivos del proyecto. Lectura siempre; escritura (PUT, mas
+  // abajo) solo sobre un archivo de texto ya existente, para pegar una clave
+  // o un valor sin SSH. No crea archivos nuevos ni toca binarios ni carpetas:
+  // para eso siguen estando los especialistas y su contrato.
+  //
+  // El limite de seguridad es el mismo que ya protege al resto del sistema:
+  // las rutas de project_paths, resueltas con realpath (asi un symlink no
+  // sirve para escapar de ellas) y comparadas por prefijo exacto de
+  // directorio, nunca por texto suelto (que "/srv/proyectos/x" no abra
+  // tambien "/srv/proyectos/x-otro").
+  mmProj = p.match(/^\/api\/projects\/([^/]+)\/archivos$/);
+  if (mmProj && m === 'GET') {
+    const pr = store.getProject(decodeURIComponent(mmProj[1]));
+    if (!pr) return json(res, 404, { error: 'proyecto no encontrado' });
+    try {
+      const raices = store.listProjectPaths(pr.id).map((r) => fs.realpathSync(r.ruta));
+      const pedida = String(url.searchParams.get('ruta') || raices[0] || '').trim();
+      if (!pedida.startsWith('/')) return json(res, 400, { error: 'ruta invalida' });
+      let real;
+      try { real = fs.realpathSync(pedida); }
+      catch { return json(res, 404, { error: 'no existe' }); }
+      const dentro = raices.some((r) => real === r || real.startsWith(r + path.sep));
+      if (!dentro) return json(res, 403, { error: 'fuera de las rutas registradas de este proyecto' });
+
+      const st = fs.statSync(real);
+      if (st.isDirectory()) {
+        const entradas = fs.readdirSync(real, { withFileTypes: true })
+          .map((e) => {
+            let tamano = null;
+            try { tamano = e.isFile() ? fs.statSync(path.join(real, e.name)).size : null; } catch { /* permiso o enlace roto */ }
+            return { nombre: e.name, tipo: e.isDirectory() ? 'directorio' : e.isSymbolicLink() ? 'enlace' : 'archivo', tamano };
+          })
+          .sort((x, y) => (x.tipo === y.tipo ? x.nombre.localeCompare(y.nombre) : x.tipo === 'directorio' ? -1 : 1));
+        return json(res, 200, { tipo: 'directorio', ruta: real, raiz: raices.find((r) => real === r || real.startsWith(r + path.sep)), entradas });
+      }
+
+      // Archivo: hasta 200 KB y solo si parece texto. Pasado eso, se dice la
+      // razon en vez de mandar contenido truncado sin avisar.
+      const TOPE = 200 * 1024;
+      if (st.size > TOPE) {
+        return json(res, 200, { tipo: 'archivo', ruta: real, tamano: st.size, contenido: null, motivo: `Archivo de ${Math.round(st.size / 1024)} KB: por encima del límite de 200 KB para vista previa.` });
+      }
+      const buf = fs.readFileSync(real);
+      const binario = buf.subarray(0, 8000).includes(0);
+      if (binario) return json(res, 200, { tipo: 'archivo', ruta: real, tamano: st.size, contenido: null, motivo: 'Archivo binario: sin vista previa de texto.' });
+      return json(res, 200, { tipo: 'archivo', ruta: real, tamano: st.size, contenido: buf.toString('utf8') });
+    } catch (e) {
+      return json(res, 400, { error: e.message });
+    }
+  }
+
+  // Escritura del navegador de archivos: solo un archivo de texto que YA
+  // existe, dentro de una ruta registrada (misma validacion por realpath que
+  // la lectura, arriba). No crea archivos, no toca directorios, y tiene un
+  // tope de tamano para que esto siga siendo "pegar una clave", no una
+  // subida de archivos disfrazada.
+  if (mmProj && m === 'PUT') {
+    const pr = store.getProject(decodeURIComponent(mmProj[1]));
+    if (!pr) return json(res, 404, { error: 'proyecto no encontrado' });
+    try {
+      const raices = store.listProjectPaths(pr.id).map((r) => fs.realpathSync(r.ruta));
+      const body = await readBody(req);
+      const pedida = String(body.ruta || '').trim();
+      if (!pedida.startsWith('/')) return json(res, 400, { error: 'ruta invalida' });
+      let real;
+      try { real = fs.realpathSync(pedida); }
+      catch { return json(res, 404, { error: 'no existe (edita un archivo ya existente; crear uno nuevo no esta soportado desde aqui)' }); }
+      const dentro = raices.some((r) => real === r || real.startsWith(r + path.sep));
+      if (!dentro) return json(res, 403, { error: 'fuera de las rutas registradas de este proyecto' });
+
+      const st = fs.statSync(real);
+      if (!st.isFile()) return json(res, 400, { error: 'no es un archivo' });
+      if (typeof body.contenido !== 'string') return json(res, 400, { error: 'contenido invalido' });
+      const TOPE = 256 * 1024;
+      const bytes = Buffer.byteLength(body.contenido, 'utf8');
+      if (bytes > TOPE) return json(res, 400, { error: `Maximo ${Math.round(TOPE / 1024)} KB por edicion.` });
+
+      fs.writeFileSync(real, body.contenido, 'utf8');
+      return json(res, 200, { ok: true, ruta: real, tamano: bytes });
+    } catch (e) {
+      return json(res, 400, { error: e.message });
+    }
+  }
+
+  // Estado de git de la ruta principal del proyecto: rama, si hay commits sin
+  // subir o cambios sin confirmar, y el ultimo commit. Solo lectura.
+  mmProj = p.match(/^\/api\/projects\/([^/]+)\/git$/);
+  if (mmProj && m === 'GET') {
+    const pr = store.getProject(decodeURIComponent(mmProj[1]));
+    if (!pr) return json(res, 404, { error: 'proyecto no encontrado' });
+    try {
+      const raices = store.listProjectPaths(pr.id).map((r) => fs.realpathSync(r.ruta));
+      const principal = fs.realpathSync(pr.ruta_principal);
+      if (!raices.some((r) => principal === r || principal.startsWith(r + path.sep))) {
+        return json(res, 403, { error: 'ruta principal fuera de las rutas registradas' });
+      }
+      return json(res, 200, await obtenerEstadoGit(principal));
+    } catch (e) {
+      return json(res, 400, { error: e.message });
+    }
+  }
+
+  mmProj = p.match(/^\/api\/projects\/([^/]+)\/navegador$/);
+  if (mmProj && (m === 'GET' || m === 'POST')) {
+    const pr = store.getProject(decodeURIComponent(mmProj[1]));
+    if (!pr) return json(res, 404, { error: 'proyecto no encontrado' });
+    if (m === 'POST' && req.headers['sec-fetch-site'] && req.headers['sec-fetch-site'] !== 'same-origin') {
+      return json(res, 403, { error: 'el navegador se controla desde el panel del proyecto' });
+    }
+    try {
+      return json(res, 200, m === 'POST'
+        ? await navegadorProyectos.actuar(pr.id, await readBody(req))
+        : await navegadorProyectos.ver(pr.id));
+    } catch (e) { return json(res, 400, { error: e.message }); }
+  }
+
+  // Vista web en vivo: sirve un archivo del proyecto como lo haria un
+  // servidor estatico normal (Content-Type correcto, rutas relativas
+  // funcionan solas) para poder verlo en un <iframe>. Solo lectura, mismo
+  // candado de siempre (realpath + ruta registrada). No genera ni guarda
+  // nada: lee el archivo del disco en cada peticion.
+  mmProj = p.match(/^\/api\/projects\/([^/]+)\/vista\/(.*)$/);
+  if (mmProj && m === 'GET') {
+    const pr = store.getProject(decodeURIComponent(mmProj[1]));
+    if (!pr) return json(res, 404, { error: 'proyecto no encontrado' });
+    try {
+      const real = rutaDentroDelProyecto(pr, decodeURIComponent(mmProj[2] || '') || 'index.html');
+      const st = fs.statSync(real);
+      if (st.isDirectory()) return json(res, 400, { error: 'es un directorio, indica un archivo (ej. index.html)' });
+      const tipo = MIME[path.extname(real).toLowerCase()] || 'application/octet-stream';
+      res.writeHead(200, { 'content-type': tipo, 'cache-control': 'no-store' });
+      return fs.createReadStream(real).pipe(res);
+    } catch (e) {
+      return json(res, 404, { error: 'no existe o esta fuera de las rutas del proyecto: ' + e.message });
+    }
+  }
+
   // El boton "+" de servicios: la lista blanca de lo que este piso puede
   // reiniciar. Vive en la base, no en manos del agente: reiniciar es una
   // HERRAMIENTA que ejecuta el servidor, nunca un "sudo systemctl" del agente.
@@ -1363,6 +1623,18 @@ async function api(req, res, url) {
     const a = store.getAgent(id);
     if (!a) return json(res, 404, { error: 'agente no encontrado' });
     return json(res, 200, { ok: true, ...orq.detener(id) });
+  }
+
+  // Boton de emergencia: para a todos los especialistas del proyecto excepto
+  // a Jefe Maestro, para que el usuario pueda hablarle directo mientras el
+  // resto se detiene de verdad (mismo kill real que /agents/:id/stop, uno
+  // por uno). No toca al arquitecto: el debe seguir vivo para responder.
+  mm = p.match(/^\/api\/projects\/([^/]+)\/pausar$/);
+  if (mm && m === 'POST') {
+    const pr = store.getProject(decodeURIComponent(mm[1]));
+    if (!pr) return json(res, 404, { error: 'proyecto no encontrado' });
+    const jefe = store.getArquitecto(pr.id);
+    return json(res, 200, { ok: true, ...orq.detenerProyecto(pr.id, jefe ? jefe.id : null) });
   }
 
   mm = p.match(/^\/api\/agents\/([^/]+)\/activity$/);
@@ -1721,6 +1993,29 @@ async function api(req, res, url) {
   if (p === '/api/lilit/clave' && m === 'DELETE') {
     const out = lilitGroq.borrarClave(cfg);
     store.event('lilit.clave', null, { configurada: false });
+    return json(res, 200, { ok: true, ...out });
+  }
+
+  // Clave de DeepSeek, desde la web. Mismo trato que la de LILIT: se guarda
+  // en su fichero con permisos 600 y nunca se devuelve entera.
+  if (p === '/api/deepseek/clave' && m === 'GET') {
+    return json(res, 200, { ...deepseek.estadoClave(cfg), base: deepseek.base(cfg) });
+  }
+
+  if (p === '/api/deepseek/clave' && m === 'POST') {
+    const b = await readBody(req);
+    try {
+      const out = await deepseek.guardarClave(cfg, b.clave);
+      store.event('deepseek.clave', null, { configurada: true });
+      return json(res, 200, { ok: true, ...out });
+    } catch (e) {
+      return json(res, 400, { error: e.message });
+    }
+  }
+
+  if (p === '/api/deepseek/clave' && m === 'DELETE') {
+    const out = deepseek.borrarClave(cfg);
+    store.event('deepseek.clave', null, { configurada: false });
     return json(res, 200, { ok: true, ...out });
   }
 
@@ -2085,6 +2380,8 @@ orq.start();
 function shutdown(sig) {
   console.log(`[v4] ${sig}: cerrando`);
   orq.stop();
+  navegadorProyectos.cerrarTodo().catch(() => {});
+  if (navegadorCompartido) navegadorCompartido.close().catch(() => {});
   server.close(() => process.exit(0));
   setTimeout(() => process.exit(0), 5000).unref();
 }

@@ -1,0 +1,294 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Orquestador · consola</title>
+<style>
+:root{color-scheme:dark;font-family:Consolas,'Cascadia Code','Courier New',monospace;background:#080d12;color:#c4d2dd;font-size:16px}
+*{box-sizing:border-box}
+body{margin:0;padding:18px}
+button,select,input{font:inherit;color:inherit;background:#101d28;border:1px solid #354858;border-radius:0;padding:6px 10px;cursor:pointer}
+button:hover{background:#1d3443}
+button:disabled{opacity:.4;cursor:default}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid #8af3c3;outline-offset:2px}
+a{color:#8af3c3}
+.terminal{max-width:1320px;margin:0 auto;border:1px solid #415565;background:#0b141e;box-shadow:0 20px 70px #0005}
+.titlebar{display:flex;align-items:center;gap:12px;padding:10px 14px;background:#1a2936;border-bottom:1px solid #415565;font-size:14px}
+.titlebar a{text-decoration:none;color:#9cd8ef}
+.terminal-icon{background:#9cd8ef;color:#08131c;padding:1px 5px;font-weight:bold}
+.toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 14px;font-size:13px;border-bottom:1px solid #2e4050}
+.toolbar label{display:flex;align-items:center;gap:5px;color:#90a5b6}
+.toolbar .sep{flex:1}
+.badge-demo{color:#f4c778;border:1px solid #6b5938;padding:1px 6px}
+.modo-toggle{display:flex;border:1px solid #354858;border-radius:999px;overflow:hidden;background:#0d1a24}
+.modo-toggle .modo-opcion{display:flex;align-items:center;gap:5px;padding:5px 12px;cursor:pointer;border:0;border-radius:0;background:transparent;margin:0;font-size:13px;color:#7798b1}
+.modo-toggle .modo-opcion:hover{background:#15232e}
+.modo-toggle input{position:absolute;opacity:0;width:1px;height:1px}
+.modo-toggle .modo-opcion:has(#modo-real:checked){background:#1d3443;color:#8af3c3}
+.modo-toggle .modo-opcion:has(#modo-demo:checked){background:#2a2415;color:#f4c778}
+.workspace{display:grid;grid-template-columns:minmax(0,1fr) 340px;border-top:1px solid #2e4050}
+.map{min-width:0}
+.section-title{font-size:13px;padding:8px 13px;display:flex;justify-content:space-between;gap:10px;background:#101f2a;border-bottom:1px solid #263a48;color:#99b0c2}
+.task-board{padding:9px 13px;background:#0b1821;border-bottom:1px solid #2e4050;max-height:150px;overflow:auto}
+.task-row{font-size:12px;color:#a6bac9;line-height:1.7}
+.task-row[data-status=done]{color:#87cdb1}
+.task-row[data-status=error],.task-row[data-status=attention]{color:#f09999}
+.task-empty{color:#6e8fa7;font-size:13px;margin:6px 0}
+.cierre{font-size:13px;padding:8px 13px;border-bottom:1px solid #2e4050}
+.cierre.ok{color:#8af3c3}
+.cierre ul{margin:4px 0 0;padding-left:18px;color:#d7a8a8}
+.canvas{padding:12px;min-height:420px}
+.dock{border:1px dashed #294759;background:#10212c33;padding:8px 10px;margin-bottom:10px}
+.dock-label{font-size:12px;color:#6e8fa7;letter-spacing:1px;margin-bottom:6px}
+.dock-bots{display:flex;flex-wrap:wrap;gap:10px;position:relative}
+.room-list{display:flex;flex-direction:column;gap:10px}
+.office-room{border:1px solid #2b465a;background:#10212c55;padding:8px 10px;animation:room-created .4s steps(6) both}
+.office-room.room-blocked{border-color:#554937}
+.office-room-title{font-size:12px;color:#83a1b9;letter-spacing:.3px;display:flex;justify-content:space-between}
+.office-room .dock-bots{margin-top:7px}
+.bot{width:118px;text-align:center;color:var(--bot,#adc7df);cursor:pointer;background:none;border:1px solid transparent;padding:4px 0;position:relative;z-index:1}
+.bot:hover{background:#213a4b66}
+.bot.selected{border:1px dashed var(--bot,#adc7df);background:#19334344}
+.bot .avatar{display:block;width:40px;height:46px;margin:2px auto;position:relative;filter:drop-shadow(0 0 5px var(--bot,#7fd4ff))}
+.bot .avatar canvas{display:block;margin:0 auto}
+.bot .avatar-gif:not([hidden]){display:block;width:40px;height:40px;margin:2px auto 0;object-fit:cover;border-radius:50%}
+.enlaces{position:absolute;inset:0;pointer-events:none;overflow:visible}
+.enlaces line{stroke-width:1.2;opacity:.55}
+.enlaces circle.particula{filter:drop-shadow(0 0 3px currentColor)}
+.bot strong{display:block;font-size:12px;font-weight:normal;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bot small{display:block;font-size:11px;color:#8da5b7}
+.bot[data-estado=running] small,.bot[data-estado=review] small{color:#82edbf}
+.bot[data-estado=human] small,.bot[data-estado=quota] small,.bot[data-estado=error] small{color:#f4c778}
+.bot[data-estado=waiting] small,.bot[data-estado=meeting] small{color:#b4a1f2}
+.bot[data-estado=error] small{color:#ff9294}
+.bot .ctx{display:block;height:3px;background:#23384a;margin:3px 10px 0}
+.bot .ctx span{display:block;height:100%;background:#789fc5}
+.bot .ctx.alto span{background:#f09999}
+.empty-site{color:#6e8fa7;font-size:13px;padding:16px;text-align:center}
+.empty-site strong{display:block;color:#91acbf;font-weight:normal;margin-bottom:4px}
+.inspector{border-left:1px solid #2e4050;min-width:0;background:#0d1924}
+.inspector-content{padding:12px 14px}
+.eyebrow{font-size:12px;color:#7798b1;letter-spacing:1px}
+.inspector h2{font-size:16px;color:#a6e3fc;font-weight:normal;margin:8px 0}
+.inspector p{font-size:13px;line-height:1.5;margin:6px 0;color:#9eb2c2}
+.fields{font-size:13px;line-height:1.5;border-top:1px dashed #294050;margin:10px 0 0;padding-top:8px}
+.fields dt{color:#6e8fa7;font-size:11px;margin-top:7px}
+.fields dd{margin:0;overflow-wrap:anywhere;white-space:pre-wrap}
+.fields dd.nodisp{color:#5c7488;font-style:italic}
+.command{background:#071019;border-left:2px solid #71cca9;padding:7px;margin:5px 0;color:#9ce8c3;white-space:pre-wrap;font:13px/1.5 Consolas,monospace;max-height:160px;overflow:auto}
+.question{border:1px solid #6b5938;background:#27231555;padding:9px;margin-top:10px;font-size:13px}
+.question strong{color:#f4c778}
+.question button{font-size:12px;margin:4px 0 0;width:100%;text-align:left}
+.log{border-top:1px solid #2e4050;padding:9px 14px;font-size:12px;max-height:110px;overflow:auto;background:#080f17}
+.event{line-height:1.6;color:#9cb4c7}
+.event small{font-size:11px;color:#62819a;margin-right:10px}
+.archivos{border-top:1px solid #2e4050}
+.archivos-barra{display:flex;align-items:center;gap:6px;padding:8px 13px;font-size:12px;flex-wrap:wrap;color:#8aa0b1}
+.archivos-barra button{font-size:12px;padding:3px 8px}
+.archivos-paneles{display:flex;border-top:1px solid #1c2c38}
+.archivos-panel-lista{flex:0 0 190px;border-right:1px solid #1c2c38;height:320px;overflow:auto}
+.archivos-panel-editor{flex:1 1 auto;min-width:0;height:320px;display:flex;flex-direction:column}
+.archivos-lista{font-size:13px}
+.archivos-lista div{padding:4px 13px;cursor:pointer;display:flex;justify-content:space-between;gap:8px}
+.archivos-lista div:hover{background:#15232e}
+.archivos-lista div.activo{background:#1d3443;color:#8af3c3}
+.archivos-lista .tam{color:#62819a;font-size:11px}
+.archivos-editor-cabecera{padding:6px 13px;font-size:12px;color:#8aa0b1;border-bottom:1px solid #1c2c38;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:0 0 auto}
+.archivos-contenido:not([hidden]){display:block;width:100%;flex:1 1 auto;overflow:auto;background:#080f17;padding:9px 13px;font-size:12px;white-space:pre;color:#c4d2dd;border:0;resize:none}
+.archivos-contenido:focus-visible{outline:2px solid #8af3c3;outline-offset:-2px}
+.archivos-guardar-barra:not([hidden]){display:flex;align-items:center;gap:8px;padding:7px 13px;border-top:1px solid #1c2c38;font-size:12px;flex:0 0 auto}
+.archivos-guardar-barra button{font-size:12px;padding:3px 10px}
+.archivos-guardar-barra button:not(:disabled){background:#1d3443;border-color:#4d7a63;color:#8af3c3}
+#archivos-guardar-estado{color:#6e8fa7}
+#archivos-guardar-estado.ok{color:#8af3c3}
+#archivos-guardar-estado.err{color:#f09999}
+.archivos-aviso{color:#6e8fa7;font-size:12px;padding:6px 13px}
+#emergencia-abrir{border-color:#6b3b3b;color:#ff9294}
+#emergencia-abrir:hover{background:#3a1d1d}
+.emergencia-panel:not([hidden]){border-bottom:1px solid #6b3b3b;background:#1f1313;padding:10px 14px}
+.emergencia-cabecera{color:#ff9294;font-size:13px;font-weight:bold}
+.emergencia-nota{color:#c99;font-size:12px;margin:4px 0 8px}
+.emergencia-panel textarea{display:block;width:100%;background:#120b0b;color:#e8d4d4;border:1px solid #6b3b3b;padding:7px 9px;font:inherit;font-size:13px;resize:vertical}
+.emergencia-botones{display:flex;align-items:center;gap:8px;margin-top:7px;font-size:12px}
+#emergencia-enviar{background:#5c1f1f;border-color:#a33;color:#ffd5d5}
+#emergencia-enviar:hover:not(:disabled){background:#7a2929}
+#emergencia-estado{color:#e0a0a0}
+.archivos-tabs{display:flex;gap:2px;padding:0 13px;border-bottom:1px solid #1c2c38;background:#0b1821}
+.tab-btn{background:none;border:0;border-bottom:2px solid transparent;color:#7798b1;padding:7px 10px;font-size:12px;border-radius:0}
+.tab-btn:hover{color:#c4d2dd}
+.tab-btn.activo{color:#8af3c3;border-bottom-color:#8af3c3}
+.vista-web-barra{display:flex;gap:6px;padding:8px 13px;align-items:center}
+.vista-web-barra input{flex:1;min-width:0;font-size:12px;padding:4px 8px}
+.vista-web-barra button{font-size:12px;padding:3px 8px}
+.vista-web-barra{flex-wrap:wrap}
+.vista-web-barra input{flex-basis:240px;cursor:text}
+.vista-web-pantalla{background:#071019;outline:none;overflow:hidden;min-height:320px;position:relative}
+.vista-web-pantalla:focus-visible{outline:2px solid #8af3c3;outline-offset:-2px}
+.vista-web-pantalla img:not([hidden]){display:block;width:100%;height:auto;cursor:default;user-select:none}
+.vista-web-nota{font-size:12px;color:#90a5b6;padding:6px 13px;margin:0}
+#vista-web-estado{font-size:12px;color:#8af3c3;padding:6px 13px;overflow-wrap:anywhere}
+.chat-jefe:not([hidden]){display:flex;flex-direction:column;padding:12px;gap:8px;position:sticky;top:8px}
+.chat-jefe-cabecera{display:flex;gap:8px;align-items:center;font-size:13px;color:#8af3c3}
+.chat-jefe-cabecera button{margin-left:auto;font-size:11px}
+.chat-jefe-mensajes{height:390px;overflow:auto;border:1px solid #294050;padding:8px;font-size:13px;line-height:1.5}
+.chat-jefe-mensaje{white-space:pre-wrap;overflow-wrap:anywhere;border-bottom:1px solid #23384a;padding:8px 0}
+.chat-jefe-mensaje strong{display:block;color:#8af3c3;font-size:11px}
+.chat-jefe-mensaje.usuario strong{color:#9cd8ef}
+.chat-jefe textarea{width:100%;resize:vertical;min-height:100px;background:#080f17;color:#c4d2dd;border:1px solid #354858;padding:8px;font:inherit;font-size:13px}
+.chat-jefe form button{width:100%;font-size:13px}
+#chat-jefe-estado{font-size:12px;color:#90a5b6}
+.vista-web-iframe{display:block;width:100%;height:420px;border:0;border-top:1px solid #1c2c38;background:#fff}
+.git-cuerpo{padding:9px 13px;font-size:13px;color:#9cb4c7;display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center}
+.git-cuerpo .commit{color:#6e8fa7;font-size:12px;width:100%}
+.git-tag{border:1px solid #354858;padding:1px 7px;font-size:11px;border-radius:2px}
+.git-tag.ok{color:#8af3c3;border-color:#3f6a56}
+.git-tag.aviso{color:#f4c778;border-color:#6b5938}
+#git-badge{font-size:11px}
+#git-badge.ok{color:#8af3c3}
+#git-badge.aviso{color:#f4c778}
+.footer{display:flex;gap:16px;flex-wrap:wrap;border-top:1px solid #2e4050;padding:8px 14px;font-size:11px;color:#6e8fa7}
+@keyframes room-created{from{opacity:0;transform:scaleY(.2)}to{opacity:1;transform:scaleY(1)}}
+body.reducido *,body.reducido *::before,body.reducido *::after{animation:none!important;transition:none!important}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+@media(max-width:900px){.workspace{grid-template-columns:minmax(0,1fr)}.inspector{border-left:0;border-top:1px solid #2e4050}}
+.workspace.sin-inspector{grid-template-columns:minmax(0,1fr)}
+.workspace.sin-inspector .inspector{display:none}
+</style></head>
+<body>
+<div class="terminal">
+  <div class="titlebar"><span class="terminal-icon">&gt;_</span><span>orquestador.ps1</span>
+    <span class="sep"></span><a href="/">&larr; volver a la app</a></div>
+
+  <div class="toolbar">
+    <div class="modo-toggle" role="radiogroup" aria-label="Modo de datos">
+      <label class="modo-opcion"><input type="radio" name="modo" id="modo-real" checked><span>Real</span></label>
+      <label class="modo-opcion"><input type="radio" name="modo" id="modo-demo"><span>Demostración</span></label>
+    </div>
+    <select id="selector-proyecto" aria-label="Proyecto"></select>
+    <button type="button" id="emergencia-abrir">🛑 Emergencia</button>
+    <button type="button" id="chat-jefe-abrir">Hablar con Jefe Maestro</button>
+    <span class="sep"></span>
+    <label><input type="checkbox" id="reducir-movimiento"> Reducir movimiento</label>
+    <label id="demo-controles" hidden><button type="button" id="demo-play">Pausar</button></label>
+    <button type="button" id="inspector-toggle">Ocultar inspector</button>
+  </div>
+
+  <div class="emergencia-panel" id="emergencia-panel" hidden>
+    <div class="emergencia-cabecera">🛑 Interrupción directa a Jefe Maestro</div>
+    <p class="emergencia-nota">Detiene de verdad a todos los especialistas activos (Jefe Maestro sigue vivo) y le manda tu mensaje de inmediato, con prioridad.</p>
+    <textarea id="emergencia-texto" rows="3" placeholder="Qué necesitas que Jefe Maestro sepa ahora mismo…"></textarea>
+    <div class="emergencia-botones">
+      <button type="button" id="emergencia-enviar">Pausar a los demás y enviar</button>
+      <button type="button" id="emergencia-cancelar">Cancelar</button>
+      <span id="emergencia-estado"></span>
+    </div>
+  </div>
+
+  <div class="workspace">
+    <main class="map">
+      <div class="section-title"><span>tasks://plan</span><span id="task-count"></span></div>
+      <section class="task-board" aria-label="Tareas del encargo">
+        <div id="task-list" aria-live="polite"></div>
+        <p class="task-empty" id="task-empty">Sin tareas todavía.</p>
+      </section>
+      <div class="cierre" id="cierre" role="status"></div>
+      <div class="section-title"><span>pool://specialists</span><span id="room-count"></span></div>
+      <div class="canvas">
+        <div class="dock" id="dock-base">
+          <div class="dock-label">[ BASE ]</div>
+          <div class="dock-bots" id="bots-base"></div>
+        </div>
+        <div class="room-list" id="room-host"></div>
+        <div class="empty-site" id="empty-site" hidden>
+          <strong>Sin encargos todavía</strong>
+          Pide un objetivo a Jefe Maestro y el tablero se dibuja solo.
+        </div>
+      </div>
+
+      <div class="archivos">
+        <div class="section-title"><span>fs://proyecto</span><span class="badge-demo" style="color:#6e8fa7;border-color:#354858">carpetas: solo lectura</span></div>
+        <div class="archivos-tabs">
+          <button type="button" class="tab-btn activo" id="tab-btn-archivos" aria-pressed="true" aria-controls="tab-archivos">Archivos</button>
+          <button type="button" class="tab-btn" id="tab-btn-web" aria-pressed="false" aria-controls="tab-web">Navegador web</button>
+        </div>
+
+        <div id="tab-archivos">
+          <div class="archivos-barra">
+            <button type="button" id="archivos-arriba">↑ subir</button>
+            <span id="archivos-ruta">—</span>
+          </div>
+          <div class="archivos-paneles">
+            <div class="archivos-panel-lista">
+              <div class="archivos-lista" id="archivos-lista"></div>
+            </div>
+            <div class="archivos-panel-editor">
+              <div class="archivos-editor-cabecera" id="archivos-editor-cabecera">Selecciona un archivo.</div>
+              <p class="archivos-aviso" id="archivos-aviso" hidden></p>
+              <textarea class="archivos-contenido" id="archivos-contenido" spellcheck="false" hidden></textarea>
+              <div class="archivos-guardar-barra" id="archivos-guardar-barra" hidden>
+                <button type="button" id="archivos-guardar" disabled>Guardar</button>
+                <span id="archivos-guardar-estado"></span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div id="tab-web" hidden>
+          <div class="vista-web-barra">
+            <button type="button" id="vista-web-atras" aria-label="Página anterior">←</button>
+            <button type="button" id="vista-web-adelante" aria-label="Página siguiente">→</button>
+            <input type="text" id="vista-web-ruta" spellcheck="false" aria-label="Dirección de la aplicación" placeholder="https://tu-aplicacion/ o index.html">
+            <button type="button" id="vista-web-ir">Ir</button>
+            <button type="button" id="vista-web-recargar" title="Recargar" aria-label="Recargar vista web">↻</button>
+            <button type="button" id="vista-web-externo">Abrir en mi navegador</button>
+            <button type="button" id="vista-web-cerrar">Cerrar sesión web</button>
+          </div>
+          <p class="vista-web-nota">Navegador en el servidor, compartido con Jefe Maestro. Haz clic en la página y escribe. Para llamadas con tu micrófono, usa «Abrir en mi navegador» con una URL accesible desde tu PC; tendrá su propia sesión.</p>
+          <div id="vista-web-estado" role="status">Introduce la URL de una aplicación para comenzar.</div>
+          <div id="vista-web-pantalla" class="vista-web-pantalla" tabindex="0" role="group" aria-label="Página web interactiva: clic para usar teclado y ratón">
+            <img id="vista-web-imagen" alt="Página del navegador compartido" draggable="false" hidden>
+          </div>
+        </div>
+      </div>
+
+      <div class="git">
+        <div class="section-title"><span>git://repositorio</span><span id="git-badge"></span></div>
+        <div class="git-cuerpo" id="git-cuerpo">—</div>
+      </div>
+
+      <div class="log" id="log" aria-live="polite"></div>
+      <div class="footer">
+        <span style="color:#82edbf">■ RUN</span><span style="color:#b4a1f2">■ SYNC/WAIT</span>
+        <span style="color:#f4c778">■ INPUT/QUOTA</span><span style="color:#ff9294">■ ERR</span>
+        <span id="footer-estado" style="margin-left:auto"></span>
+      </div>
+    </main>
+
+    <aside class="inspector">
+      <div class="section-title">inspect://<span id="bot-id">—</span></div>
+      <section id="chat-jefe" class="chat-jefe" aria-label="Chat con Jefe Maestro" hidden>
+        <div class="chat-jefe-cabecera"><strong>Jefe Maestro</strong><button type="button" id="chat-jefe-cerrar">Ver inspector</button></div>
+        <div id="chat-jefe-mensajes" class="chat-jefe-mensajes" role="log" aria-label="Conversación con Jefe Maestro" aria-live="polite"></div>
+        <form id="chat-jefe-form">
+          <textarea id="chat-jefe-texto" aria-label="Orden para Jefe Maestro" placeholder="Escribe tu orden. Jefe Maestro puede ver y usar el navegador compartido." rows="4" required></textarea>
+          <button type="submit" id="chat-jefe-enviar">Enviar a Jefe Maestro</button>
+        </form>
+        <div id="chat-jefe-estado" role="status"></div>
+      </section>
+      <div class="inspector-content">
+        <span class="eyebrow">ESPECIALISTA SELECCIONADO</span>
+        <h2 id="agent-name">Ninguno</h2>
+        <p id="detail">Pulsa un bot para inspeccionarlo.</p>
+        <dl class="fields" id="campos"></dl>
+        <div class="question" id="question" hidden>
+          <strong>[INPUT REQUIRED]</strong>
+          <p id="question-body"></p>
+          <div id="question-opciones"></div>
+        </div>
+      </div>
+    </aside>
+  </div>
+</div>
+<script src="/node3d.js"></script>
+<script src="/board-datos.js"></script>
+<script src="/orquestador-demo.js"></script>
+<script src="/orquestador.js"></script>
+</body></html>
