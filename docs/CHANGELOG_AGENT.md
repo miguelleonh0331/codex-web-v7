@@ -60,3 +60,6 @@ Antes de actualizar se requiere copia SQLite consistente y árbol Git sin cambio
 - Cache Codex normalizada; costes Claude por modelo; estimacion API Standard separada de datos informados y desconocidos.
 - Los perfiles personalizados de Jefe Maestro sobreviven al reinicio.
 - Validacion: 34 pruebas correctas en Linux aislado y revision visual desktop/mobile.
+
+
+Despliegue verificado 2026-12-08: commit de codigo 7b2bfbe; 18 archivos contrastados por SHA-256, servicio activo, HTTPS y autenticacion comprobados. Reinicio tras drenar ejecuciones, sin cortar trabajos. Backup /var/lib/codex-web-v7/backups/orquestador-20261208-085706. Configuracion y 3 perfiles de jefe preservados. Lectura de metricas productivas validada para los 3 proyectos. Historico de USD incompleto marcado como parcial; no se inventan precios ni modelos.

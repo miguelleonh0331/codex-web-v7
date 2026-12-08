@@ -26,3 +26,6 @@ Los limites del proveedor se guardan por proyecto y proveedor en una tabla nueva
 Se reutilizan los derivadores y nodos visuales del upstream cfe32e3, con un panel de seguimiento acotado al proyecto. Una API autenticada exige projectId valido y filtra en servidor. No se integra Chromium ni el editor: no son necesarios para orquestacion y metricas.
 
 turn_runs es aditiva: conserva lanzamientos y esperas sin reescribir el historico. Se separan tiempo transcurrido de trabajo, union de ejecucion y suma de horas de agentes. Padres incluyen descendientes; el total se calcula directamente sobre intentos. El consumo puede llegar solo al final; la ausencia de dato no significa cero. Las membresias muestran USD equivalentes de API, no cargos, con tarifas fechadas por modelo exacto. Los perfiles personalizados no se reemplazan por instrucciones genericas al arrancar.
+
+
+Despliegue verificado 2026-12-08: commit de codigo 7b2bfbe; 18 archivos contrastados por SHA-256, servicio activo, HTTPS y autenticacion comprobados. Reinicio tras drenar ejecuciones, sin cortar trabajos. Backup /var/lib/codex-web-v7/backups/orquestador-20261208-085706. Configuracion y 3 perfiles de jefe preservados. Lectura de metricas productivas validada para los 3 proyectos. Historico de USD incompleto marcado como parcial; no se inventan precios ni modelos.
