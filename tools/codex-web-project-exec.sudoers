@@ -1,0 +1,1 @@
+codex-web ALL=(root) NOPASSWD: /usr/local/sbin/codex-v7-project-exec

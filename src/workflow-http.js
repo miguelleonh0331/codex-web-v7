@@ -1,6 +1,7 @@
 'use strict';
 const { spawn } = require('node:child_process');
 const live = require('./cli-vivo');
+const projectExec = require('./project-exec');
 
 async function internal({ req, res, url, store, readBody, json }) {
   if (url.pathname !== '/api/internal/workflow') return false;
@@ -16,18 +17,24 @@ async function internal({ req, res, url, store, readBody, json }) {
       out = wf.create(actor, { ...body, parentId: body.parentId || turn.task_id });
     } else if (body.operation === 'task_update') {
       out = wf.update(actor, body.taskId || turn.task_id, body, turn.id);
-    } else if (body.operation === 'server_exec') {
-      if (!actor.es_arquitecto) throw new Error('La ejecución administrativa pertenece a Jefe Maestro.');
-      const command = String(body.command || '').trim();
-      if (!command || command.length > 64000) throw new Error('Comando vacío o demasiado largo.');
-      wf.output(actor.id, turn.id, 'command', '$ ' + command);
-      live.apuntar(actor.id, turn.id, 'herramienta', command, command, { orden: command });
+    } else if (body.operation === 'server_exec' || body.operation === 'project_exec') {
+      let execution;
+      if (body.operation === 'project_exec') {
+        execution = projectExec.autorizar(actor, turn, wf, body.action);
+      } else {
+        if (!actor.es_arquitecto) throw new Error('La ejecucion administrativa pertenece a Jefe Maestro.');
+        const command = String(body.command || '').trim();
+        if (!command || command.length > 64000) throw new Error('Comando vacio o demasiado largo.');
+        execution = { args: ['-n', '/usr/local/sbin/codex-v7-chief-shell', command], timeoutMs: 120000, label: command };
+      }
+      wf.output(actor.id, turn.id, 'command', '$ ' + execution.label);
+      live.apuntar(actor.id, turn.id, 'herramienta', execution.label, execution.label, { orden: execution.label });
       out = await new Promise(resolve => {
-        const child = spawn('sudo', ['-n', '/usr/local/sbin/codex-v7-chief-shell', command], { stdio: ['ignore','pipe','pipe'], detached: true });
+        const child = spawn('sudo', execution.args, { stdio: ['ignore','pipe','pipe'], detached: true });
         wf.commands.set(turn.id, child);
         let text = '';
         const kill = () => { try { process.kill(-child.pid, 'SIGTERM'); } catch {} };
-        const timer = setTimeout(() => { kill(); setTimeout(() => { try { process.kill(-child.pid, 'SIGKILL'); } catch {} }, 4000).unref(); }, 120000);
+        const timer = setTimeout(() => { kill(); setTimeout(() => { try { process.kill(-child.pid, 'SIGKILL'); } catch {} }, 4000).unref(); }, execution.timeoutMs);
         for (const [stream, kind] of [[child.stdout,'output'],[child.stderr,'error']]) {
           stream.on('data', chunk => {
             const value = String(chunk);

@@ -1,0 +1,14 @@
+[
+  {
+    "projectId": "proj-066f5148-e6d5-488d-a5b2-b6d553404d18",
+    "agentId": "agent-c0ee6b4e-8ff9-4513-aa35-9c5cb8a43758",
+    "taskId": "task-75845e50-18f9-4d51-8633-f042a640bc3c",
+    "operations": [
+      "preflight",
+      "install",
+      "publish",
+      "start",
+      "status"
+    ]
+  }
+]

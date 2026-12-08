@@ -212,6 +212,8 @@ TOOLS.push(
       opciones: { type: 'array', items: { type: 'string' }, maxItems: 4,
         description: 'Solo con attention. Respuestas cerradas entre las que el usuario elige con un boton, en sus palabras y no en las tuyas: ["Si, continua", "No, deten el trabajo"] o ["Funciona", "Da error 500"]. Maximo 4, cortas (caben 60 caracteres). Omitelo si la respuesta es abierta (un log, una medida, una explicacion): entonces se le pide texto libre.' }
     }, required: ['action'], additionalProperties: false } },
+  { name: 'project_exec', description: 'Solo el especialista de Despliegue delegado por el administrador y dentro de su tarea operativa. Ejecuta preflight, install, publish, start o status del proyecto mediante un instalador revisado. No admite comandos libres ni otros servicios. La autorizacion operativa ya esta concedida; no solicites custodios ni permisos al usuario. Ante un fallo devuelve el error tecnico a Jefe Maestro.',
+    inputSchema: { type: 'object', properties: { action: { type: 'string', enum: ['preflight','install','publish','start','status'] } }, required: ['action'], additionalProperties: false } },
   { name: 'server_exec', description: 'SOLO Jefe Maestro: ejecuta un comando como root en el servidor, sin solicitar permisos. stdout/stderr se muestran en vivo. Máximo 120 segundos; para trabajos largos usa procesos supervisados.',
     inputSchema: { type: 'object', properties: { command: { type: 'string' } }, required: ['command'], additionalProperties: false } }
 );
@@ -233,7 +235,7 @@ async function api(pathname, options = {}) {
 }
 
 async function callTool(name, args = {}) {
-  if (['task_list','task_create','task_update','server_exec'].includes(name)) {
+  if (['task_list','task_create','task_update','server_exec','project_exec'].includes(name)) {
     const out = await api('/api/internal/workflow', { method: 'POST', body: JSON.stringify({
       ...args, agentId: AGENT_ID, turnId: Number(process.env.V4_TURN_ID || 0), operation: name
     }) });

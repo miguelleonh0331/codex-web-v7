@@ -29,3 +29,8 @@ turn_runs es aditiva: conserva lanzamientos y esperas sin reescribir el historic
 
 
 Despliegue verificado 2026-12-08: commit de codigo 7b2bfbe; 18 archivos contrastados por SHA-256, servicio activo, HTTPS y autenticacion comprobados. Reinicio tras drenar ejecuciones, sin cortar trabajos. Backup /var/lib/codex-web-v7/backups/orquestador-20261208-085706. Configuracion y 3 perfiles de jefe preservados. Lectura de metricas productivas validada para los 3 proyectos. Historico de USD incompleto marcado como parcial; no se inventan precios ni modelos.
+
+
+## 2026-12-08 - Autonomia operativa de WhatsApp
+
+Se incorpora project_exec con operaciones fijas y concesion por proyecto/agente/encargo, usando release revisado inmutable y helper root sin comandos libres. Jefe Maestro conserva su rol director. Reconciliacion administrativa acotada de tareas/perfiles, sin cambiar modelos ni borrar historial. Pruebas: 38 correctas en Linux, con permisos negativos e idempotencia; helper real UID 0 y preflight sin colisiones. Ver docs/WHATSAPP_AUTONOMIA.md.
