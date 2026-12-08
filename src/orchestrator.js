@@ -564,7 +564,6 @@ class Orchestrator {
 
   async execute(turn, agent) {
     this.active.set(turn.id, turn.agent_id);
-    this.store.markTurnRunning(turn.id);
     agent.session_id = this.store.workflow.session(agent.id, turn.conversation_id);
     this.store.updateAgent(agent.id, { status: 'working' });
     this.store.event('turn.started', agent.id, { turn_id: turn.id, origin: turn.origin });
@@ -586,6 +585,11 @@ class Orchestrator {
     // Despues de heredar el proveedor del piso, nunca antes: el nivel se
     // traduce con el mapa del proveedor que va a ejecutar de verdad.
     this.aplicarNivel(agent, turn);
+    const motorTurno = proveedores.paraAgente(agent, this.cfg);
+    const modeloTurno = motorTurno.nombre === 'codex'
+      ? agent.model || this.cfg.modelCodex || null
+      : agent.model || this.cfg.model || motorTurno.modeloPorDefecto || null;
+    this.store.markTurnRunning(turn.id, { proveedor: motorTurno.nombre, modelo: modeloTurno });
     agent.projectPaths = agent.project ? this.store.listProjectPaths(agent.project.id) : [];
     agent.esArquitecto = !!agent.es_arquitecto;
     // El contrato guarda rutas absolutas directamente (no ids): asi puede
@@ -680,6 +684,7 @@ class Orchestrator {
       this.store.event('session.recuperada', agent.id, { turn_id: turn.id, ok: r.ok, motivo: r.motivo || null, expira: r.expira || null });
       if (r.ok) {
         console.warn(`[orq] sesion caducada: recuperada del origen (vence ${r.expira}); reintentando turno ${turn.id}`);
+        this.store.cerrarIntento(turn.id, 'retry', { uso: out.uso, modelUsage: out.modelUsage, cost_usd: out.cost ?? null });
         this.store.db.prepare("UPDATE turns SET status='pending', started_at=NULL WHERE id = ?").run(turn.id);
         this.store.updateAgent(agent.id, { status: 'idle' });
         return;
@@ -698,7 +703,8 @@ class Orchestrator {
       this.store.workflow.saveSession(agent.id, turn.conversation_id, null);
       this.store.event('session.reset', agent.id, { turn_id: turn.id, motivo: out.error, reintentado: true });
       console.warn(`[orq] hilo inexistente para ${agent.name}: se empieza uno nuevo y se reintenta el turno ${turn.id}`);
-      this.store.db.prepare("UPDATE turns SET status='pending', started_at=NULL WHERE id = ?").run(turn.id);
+      this.store.cerrarIntento(turn.id, 'retry', { uso: out.uso, modelUsage: out.modelUsage, cost_usd: out.cost ?? null });
+        this.store.db.prepare("UPDATE turns SET status='pending', started_at=NULL WHERE id = ?").run(turn.id);
       this.store.updateAgent(agent.id, { status: 'idle' });
       return;
     }
@@ -718,7 +724,7 @@ class Orchestrator {
       this.store.finishTurn(turn.id, {
         status: 'done', result: texto, cost: out.cost, numTurns: out.numTurns, sessionId: out.sessionId,
         uso: out.uso, proveedor: proveedores.paraAgente(agent, this.cfg).nombre,
-        modelo: agent.model || this.cfg.model || null
+        modelo: modeloTurno, modelUsage: out.modelUsage
       });
       this.store.event('contexto.compactado', agent.id, { antes, despues: ahora });
       this.store.updateAgent(agent.id, { status: 'idle' });
@@ -737,7 +743,7 @@ class Orchestrator {
         // podria comparar lo que cuesta cada proveedor.
         uso: out.uso,
         proveedor: proveedores.paraAgente(agent, this.cfg).nombre,
-        modelo: agent.model || this.cfg.model || null
+        modelo: modeloTurno, modelUsage: out.modelUsage
       });
       this.store.event('turn.done', agent.id, { turn_id: turn.id, cost: out.cost });
       // Si venia esperando cuota, el aviso lo dice: puede haber retomado de
@@ -760,7 +766,7 @@ class Orchestrator {
         const horas = Math.round(topeMs / 3600000);
         this.store.addMessage(agent.id, 'system',
           `Se abandona tras ${horas} h esperando cuota: ${out.error}`, { turn_id: turn.id });
-        this.store.finishTurn(turn.id, { status: 'error', error: out.error });
+        this.store.finishTurn(turn.id, { status: 'error', error: out.error, uso: out.uso, cost: out.cost, modelUsage: out.modelUsage, proveedor: motorTurno.nombre, modelo: modeloTurno });
         this.store.event('turn.error', agent.id, { turn_id: turn.id, error: out.error });
         this.notificar('turn.error', agent, { error: `Sin cuota tras ${horas} h. Trabajo abandonado.` });
       } else {
@@ -778,7 +784,7 @@ class Orchestrator {
           ? Math.min(Math.max(leido, Date.now() + 60000), Date.now() + topeSuenoMs)
           : Date.now() + esperaMs;
         const proximo = new Date(cuando).toISOString();
-        this.store.esperarCuota(turn.id, proximo, out.error);
+        this.store.esperarCuota(turn.id, proximo, out.error, { uso: out.uso, modelUsage: out.modelUsage, cost_usd: out.cost ?? null });
         this.store.event('turn.espera_cuota', agent.id, {
           turn_id: turn.id, proximo, leido: leido !== null,
           reintentos: (turn.reintentos || 0) + 1
@@ -793,7 +799,7 @@ class Orchestrator {
         this.store.event('session.reset', agent.id, { motivo: out.error });
       }
       this.store.addMessage(agent.id, 'system', `Error en el turno: ${out.error}`, { turn_id: turn.id });
-      this.store.finishTurn(turn.id, { status: out.timeout ? 'timeout' : 'error', error: out.error });
+      this.store.finishTurn(turn.id, { status: out.timeout ? 'timeout' : 'error', error: out.error, uso: out.uso, cost: out.cost, modelUsage: out.modelUsage, proveedor: motorTurno.nombre, modelo: modeloTurno });
       this.store.event('turn.error', agent.id, { turn_id: turn.id, error: out.error });
       this.notificar('turn.error', agent, { error: out.error });
     }

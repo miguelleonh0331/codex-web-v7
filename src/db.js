@@ -135,6 +135,13 @@ CREATE TABLE IF NOT EXISTS turns (
   started_at TEXT,
   ended_at   TEXT
 );
+-- Un intento por lanzamiento: conserva tiempo y uso aunque el turno reintente.
+CREATE TABLE IF NOT EXISTS turn_runs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, turn_id INTEGER NOT NULL,
+  started_at TEXT NOT NULL, ended_at TEXT, status TEXT NOT NULL,
+  proveedor TEXT, modelo TEXT, detalle TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_turn_runs_turn ON turn_runs(turn_id);
 CREATE INDEX IF NOT EXISTS idx_turns_status ON turns(status, id);
 -- El historico de contexto se consulta por agente en cada sondeo de la web.
 -- Sin este indice era un barrido de la tabla entera, catorce veces cada dos
@@ -963,7 +970,8 @@ class Store {
   }
 
   /** Aparca un turno hasta una hora concreta en vez de darlo por perdido. */
-  esperarCuota(id, proximo, motivo) {
+  esperarCuota(id, proximo, motivo, detalle = null) {
+    this.cerrarIntento(id, 'esperando_cuota', detalle);
     const t = this.db.prepare('SELECT reintentos, espera_desde FROM turns WHERE id = ?').get(id);
     this.db.prepare(
       `UPDATE turns SET status = 'esperando_cuota', proximo_intento = ?,
@@ -995,14 +1003,22 @@ class Store {
     return this.db.prepare("SELECT COUNT(*) AS c FROM turns WHERE status = 'running' AND agent_id = ?").get(agentId).c > 0;
   }
 
-  markTurnRunning(id) {
+  cerrarIntento(id, status, detalle = null) {
+    this.db.prepare("UPDATE turn_runs SET ended_at=?,status=?,detalle=COALESCE(?,detalle),proveedor=COALESCE(?,proveedor),modelo=COALESCE(?,modelo) WHERE turn_id=? AND ended_at IS NULL")
+      .run(now(), status, detalle ? JSON.stringify(detalle) : null, detalle?.proveedor || null, detalle?.modelo || null, id);
+  }
+
+  markTurnRunning(id, { proveedor = null, modelo = null } = {}) {
     this.db.prepare("UPDATE turns SET status = 'running', started_at = ? WHERE id = ?").run(now(), id);
+    this.db.prepare("INSERT INTO turn_runs(turn_id,started_at,status,proveedor,modelo) VALUES (?,?,'running',?,?)")
+      .run(id, now(), proveedor, modelo);
     const turn = this.getTurn(id);
     if (turn?.task_id) this.db.prepare("UPDATE work_tasks SET turn_id=?,status=CASE WHEN status='attention' THEN status ELSE 'running' END,updated_at=? WHERE id=? AND owner_id=? AND status NOT IN ('done','cancelled')")
       .run(id, now(), turn.task_id, turn.agent_id);
   }
 
-  finishTurn(id, { status, result, error, cost, numTurns, sessionId, uso, proveedor, modelo }) {
+  finishTurn(id, { status, result, error, cost, numTurns, sessionId, uso, proveedor, modelo, modelUsage }) {
+    this.cerrarIntento(id, status, { uso, modelUsage, cost_usd: cost ?? null, proveedor, modelo });
     const turn = this.getTurn(id);
     if (turn && sessionId) this.workflow.saveSession(turn.agent_id, turn.conversation_id, sessionId);
     // Los tokens se guardan aqui y no en otro sitio porque es el unico
@@ -1090,6 +1106,7 @@ class Store {
   recoverStaleTurns() {
     const stale = this.db.prepare("SELECT id FROM turns WHERE status = 'running'").all();
     if (stale.length) {
+      for (const t of stale) this.cerrarIntento(t.id, 'interrupted');
       this.db.prepare("UPDATE turns SET status = 'error', error = 'interrumpido por reinicio del servicio', ended_at = ? WHERE status = 'running'")
         .run(now());
       this.db.prepare("UPDATE agents SET status = 'idle' WHERE status = 'working'").run();

@@ -37,7 +37,8 @@ test('HTTP: contadores, gastos y cuentas por proyecto; validacion y persistencia
  sa=(await api('/api/state?projectId='+a.id)).data;sb=(await api('/api/state?projectId='+b.id)).data;
  assert.equal(sa.gasto.total,5);assert.equal(sb.gasto.total,0);assert.equal(sb.gasto.tope,2);assert.equal(sb.capacity.project,7);
  const report=(await api('/api/informe?projectId='+b.id)).data;assert.equal(report.total.coste,0);assert.equal(report.porAgente.length,0);
- await stop();await start();sb=(await api('/api/state?projectId='+b.id)).data;
+ db.updateAgent(a.arquitecto.id,{instructions:'Director: delegar, no programar.'});
+ await stop();await start();assert.equal(db.getAgent(a.arquitecto.id).instructions,'Director: delegar, no programar.');sb=(await api('/api/state?projectId='+b.id)).data;
  assert.equal(sb.pending,105);assert.equal(sb.capacity.project,7);
  const account=(await api('/api/projects/'+b.id)).data;assert.equal(account.session_dir,b.session_dir);
 });

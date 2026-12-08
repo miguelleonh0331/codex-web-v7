@@ -22,6 +22,7 @@ const cliVivo = require('./cli-vivo');
 const permisos = require('./permisos');
 const crypto = require('node:crypto');
 const workflowHttp = require('./workflow-http');
+const metricasOrquestador = require('./orquestador-metricas');
 
 const cfg = load();
 const store = new Store(cfg.dbPath);
@@ -363,7 +364,8 @@ for (const project of store.listProjects()) {
   if (chief) {
     store.db.prepare('INSERT OR IGNORE INTO work_chief_legacy VALUES (?,?,?,?)')
       .run(chief.id, chief.name, chief.instructions, new Date().toISOString());
-    store.updateAgent(chief.id, { name: 'Jefe Maestro', instructions: INSTRUCCIONES_ARQUITECTO });
+    // Los perfiles personalizados sobreviven a los reinicios.
+    store.updateAgent(chief.id, { name: 'Jefe Maestro' });
     const contract = store.getContract(chief.id);
     if (!contract?.rutas_escritura.includes('/')) {
       const updated = store.setContract(chief.id, { projectId: project.id, rutasEscritura: ['/'],
@@ -942,6 +944,26 @@ async function api(req, res, url) {
     } catch (e) {
       return json(res, 500, { error: `no se pudo guardar: ${e.message}` });
     }
+  }
+
+  if (p === '/api/orquestador' && m === 'GET') {
+    const pid = url.searchParams.get('projectId');
+    const proyecto = pid && store.getProject(pid);
+    if (!proyecto || proyecto.archived) return json(res, 404, { error: 'Proyecto no disponible: indica projectId.' });
+    const equipo = store.listAgents(pid);
+    const ids = new Set(equipo.map(a => a.id));
+    const mailbox = store.db.prepare(`SELECT m.* FROM mailbox m
+      JOIN agents a ON a.id=m.from_agent JOIN agents b ON b.id=m.to_agent
+      WHERE a.project_id=? AND b.project_id=? AND m.status='queued' ORDER BY m.id`).all(pid,pid);
+    return json(res, 200, {
+      project: { id: proyecto.id, name: proyecto.name },
+      agents: equipo.map(a => ({ ...agentPublic(a), proveedor: a.proveedor || proyecto.proveedor })),
+      tasks: store.workflow.list(pid), notices: store.workflow.notices(pid), mailbox,
+      claims: store.listClaims().filter(c => ids.has(c.agent_id)),
+      esperando: store.turnosEnEspera().filter(t => ids.has(t.agent_id)).map(t => ({ agente: t.agent_id, reintentos: t.reintentos, proximo: t.proximo_intento })),
+      umbralCompactar: cfg.compactarAlPorcentaje,
+      queue: store.queueCounts(pid), metricas: metricasOrquestador.informe(store,pid)
+    });
   }
 
   if (p === '/api/state' && m === 'GET') {

@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Orquestador · Proyecto</title><link rel="stylesheet" href="/orquestador.css?v=1"></head>
+<body><header><div><small>ORQUESTADOR / PROYECTO</small><h1 id="proyecto">Cargando proyecto…</h1></div><div class="controls"><label><input id="reducir-movimiento" type="checkbox"> Reducir movimiento</label><button id="refrescar" type="button">Actualizar</button><a href="/">Volver al equipo</a></div></header>
+<main><p id="estado" role="status">Conectando…</p><p id="error" role="alert" hidden></p>
+<section aria-label="Resumen del proyecto" id="resumen" class="resumen"></section>
+<p class="nota">Tiempo activo = intervalos de ejecución sin duplicar agentes en paralelo. Horas de agentes = suma del tiempo de cada agente. Cada trabajo mide desde su primera ejecución hasta su cierre, incluidas esperas.</p>
+<section><h2>Equipo y orquestación <small id="cola"></small></h2><p class="nota">Las salas representan el estado registrado de tareas y agentes; no implican una reunión ni conexión directa entre ellos.</p><div id="salas" class="salas"></div></section>
+<section><h2>Consumo por proveedor y modelo</h2><div class="table-scroll"><table><thead><tr><th>Proveedor</th><th>Modelo</th><th>Entrada</th><th>Caché</th><th>Salida</th><th>USD informados</th><th>USD estimados</th><th>Cobertura</th></tr></thead><tbody id="modelos"></tbody></table></div><p id="nota-coste" class="nota"></p><p class="nota">Referencia de estimación: API Standard, USD por millón de tokens, <a id="tarifas" target="_blank" rel="noopener noreferrer">tarifas consultadas</a>. Una membresía no se factura por estos importes.</p></section>
+<section><h2>Trabajos y subtareas</h2><p class="nota">Los importes y horas de un trabajo incluyen sus subtareas. No sumar padres e hijos: el resumen del proyecto cuenta cada ejecución una sola vez.</p><div class="table-scroll"><table><thead><tr><th>Trabajo</th><th>Estado</th><th>Inicio</th><th>Fin</th><th>Transcurrido</th><th>Horas agentes</th><th>Tokens registrados</th><th>USD equivalente</th></tr></thead><tbody id="trabajos"></tbody></table></div></section>
+<section id="detalle" hidden><h2 id="detalle-titulo"></h2><p id="detalle-criterios"></p><pre id="detalle-evidencia"></pre><h3>Última salida registrada</h3><pre id="detalle-salida"></pre></section>
+<section><h2>Avisos de este proyecto</h2><div id="avisos"></div><p class="nota">Responde las pruebas pendientes desde «Trabajo y avisos» en el equipo.</p></section>
+</main><script src="/board-datos.js?v=1"></script><script src="/node3d.js?v=1"></script><script src="/orquestador.js?v=1"></script></body></html>

@@ -19,3 +19,10 @@ La salida se conserva por intento en SQLite, con una cola de hasta 400 fragmento
 Cada proyecto usa su cola, limite de turnos (10 por defecto, configurable) y presupuesto diario. El limite global de la instalacion protege el VPS. El planificador prioriza proyectos con menos turnos activos y rota los empates. Selecciona un candidato por agente para evitar que mensajes repetidos oculten trabajo de otros equipos. Cada agente sigue ejecutando sus turnos de forma secuencial.
 
 Los limites del proveedor se guardan por proyecto y proveedor en una tabla nueva. Los registros globales antiguos se conservan sin atribuirlos a cuentas que no pueden identificarse. Las sesiones, mensajes, tareas y credenciales existentes no cambian. Estado, gasto, informes y esperas de cuota siguen el proyecto seleccionado. La instalacion conserva un proceso compartido: no se aislan reinicios ni recursos del VPS.
+
+
+## 2026-12-08 - Medicion por intento y vista de orquestacion
+
+Se reutilizan los derivadores y nodos visuales del upstream cfe32e3, con un panel de seguimiento acotado al proyecto. Una API autenticada exige projectId valido y filtra en servidor. No se integra Chromium ni el editor: no son necesarios para orquestacion y metricas.
+
+turn_runs es aditiva: conserva lanzamientos y esperas sin reescribir el historico. Se separan tiempo transcurrido de trabajo, union de ejecucion y suma de horas de agentes. Padres incluyen descendientes; el total se calcula directamente sobre intentos. El consumo puede llegar solo al final; la ausencia de dato no significa cero. Las membresias muestran USD equivalentes de API, no cargos, con tarifas fechadas por modelo exacto. Los perfiles personalizados no se reemplazan por instrucciones genericas al arrancar.

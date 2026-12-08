@@ -50,3 +50,13 @@ Antes de actualizar se requiere copia SQLite consistente y árbol Git sin cambio
 - Contadores sin truncar a 100 turnos; informes, gastos y cuotas por proyecto/proveedor.
 - Migracion aditiva limites_proyecto; conserva registros anteriores.
 - Validacion: 7 pruebas unitarias nuevas, 1 integracion HTTP nueva y 20 pruebas existentes, todas correctas en instancia aislada. CLI simulado, sin gasto de modelos.
+
+
+## 2026-12-08 - Orquestador y metricas por proyecto
+
+- Boton junto a Trabajo y avisos; panel independiente fijado al proyecto de origen.
+- Seguimiento de agentes, tareas, cola, avisos, evidencias y salida; sin navegador remoto ni editor.
+- Intentos persistentes con tiempos, uso y costes por proveedor/modelo; paralelismo sin duplicar total.
+- Cache Codex normalizada; costes Claude por modelo; estimacion API Standard separada de datos informados y desconocidos.
+- Los perfiles personalizados de Jefe Maestro sobreviven al reinicio.
+- Validacion: 34 pruebas correctas en Linux aislado y revision visual desktop/mobile.
