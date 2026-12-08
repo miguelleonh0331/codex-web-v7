@@ -13,3 +13,9 @@ Las tareas y los intentos son distintos: encolar no es ejecutar y terminar un pr
 Tras un reinicio, los intentos interrumpidos se remiten a Jefe Maestro para reconciliar sus efectos antes de repetirlos. Los permisos humanos no forman parte de este flujo; una solicitud de atención es una acción que requiere un dispositivo o intervención física. Su respuesta se persiste y reanuda la tarea. Los avisos destacados y push de finalización pertenecen a trabajos validados, no a turnos individuales.
 
 La salida se conserva por intento en SQLite, con una cola de hasta 400 fragmentos de 16.000 caracteres por turno. El navegador pagina por cursor y conserva hasta 600 fragmentos en pantalla. Es un seguimiento acotado; los registros originales del CLI permanecen disponibles. No se implementan worktrees ni integración de PR en este cambio.
+
+## 2026-12-08 - Colas independientes por proyecto
+
+Cada proyecto usa su cola, limite de turnos (10 por defecto, configurable) y presupuesto diario. El limite global de la instalacion protege el VPS. El planificador prioriza proyectos con menos turnos activos y rota los empates. Selecciona un candidato por agente para evitar que mensajes repetidos oculten trabajo de otros equipos. Cada agente sigue ejecutando sus turnos de forma secuencial.
+
+Los limites del proveedor se guardan por proyecto y proveedor en una tabla nueva. Los registros globales antiguos se conservan sin atribuirlos a cuentas que no pueden identificarse. Las sesiones, mensajes, tareas y credenciales existentes no cambian. Estado, gasto, informes y esperas de cuota siguen el proyecto seleccionado. La instalacion conserva un proceso compartido: no se aislan reinicios ni recursos del VPS.

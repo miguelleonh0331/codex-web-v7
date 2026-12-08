@@ -41,3 +41,12 @@ Antes de actualizar se requiere copia SQLite consistente y árbol Git sin cambio
 - Jefe Maestro permanece primero, antes de especialistas activos o con respuestas sin leer.
 - La selección se reinicia al cambiar de especialista o proyecto.
 - Validado en navegador real a 1440x1000 y 390x844: abrir bandeja, cambiar de chat, lectura interna, recuperar compositor, volver y cambiar especialista; sin errores JavaScript. Orden de Jefe Maestro comprobado frente a especialista trabajando.
+
+## 2026-12-08 - Separacion de ejecucion por proyecto
+
+- Planificador equilibrado, colas por proyecto y secuencialidad por agente.
+- Limite por proyecto configurable, 10 por defecto; conserva limite global del VPS.
+- Presupuesto diario por proyecto y validacion de limites en alta/edicion.
+- Contadores sin truncar a 100 turnos; informes, gastos y cuotas por proyecto/proveedor.
+- Migracion aditiva limites_proyecto; conserva registros anteriores.
+- Validacion: 7 pruebas unitarias nuevas, 1 integracion HTTP nueva y 20 pruebas existentes, todas correctas en instancia aislada. CLI simulado, sin gasto de modelos.
