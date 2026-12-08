@@ -251,6 +251,22 @@ orq.alAvisar = async (tipo, agent, extra = {}) => {
 
 // ---------------------------------------------------------------- agentes
 
+function projectLimits(body) {
+  const out = {};
+  if (body.maxTurnos !== undefined) {
+    const v = body.maxTurnos === null || body.maxTurnos === '' ? null : Number(body.maxTurnos);
+    if (v !== null && (!Number.isSafeInteger(v) || v < 1 || v > 1000))
+      throw new Error('maxTurnos debe ser un entero entre 1 y 1000, o vacio para el valor por defecto');
+    out.max_turnos = v;
+  }
+  if (body.topeGasto !== undefined) {
+    const v = body.topeGasto === null || body.topeGasto === '' ? null : Number(body.topeGasto);
+    if (v !== null && (!Number.isFinite(v) || v < 0)) throw new Error('topeGasto debe ser un numero de 0 en adelante');
+    out.tope_gasto = v;
+  }
+  return out;
+}
+
 function createAgent(body) {
   const projectId = String(body.projectId || '').trim();
   if (!projectId) throw new Error('Todo especialista nace dentro de un proyecto: falta projectId.');
@@ -954,9 +970,13 @@ async function api(req, res, url) {
             : null
         };
       }),
-      claims: store.listClaims().map((c) => ({ ...c, agent_name: nameOf(c.agent_id) })),
-      running: orq.busy,
-      pending: store.nextPendingTurns(100).length,
+      claims: store.listClaims().filter(c => !proyectoActivo || store.getAgent(c.agent_id)?.project_id === proyectoActivo.id).map((c) => ({ ...c, agent_name: nameOf(c.agent_id) })),
+      ...store.queueCounts(proyectoActivo?.id || null),
+      capacity: {
+        project: proyectoActivo?.max_turnos || cfg.maxConcurrentTurnsPerProject || 10,
+        global: cfg.maxConcurrentTurns,
+        globalRunning: orq.busy
+      },
       proveedores: proveedores.disponibles(cfg),
       app: {
         nombre: cfg.nombre || 'codex-web-v4',
@@ -967,13 +987,13 @@ async function api(req, res, url) {
         ahora: new Date().toISOString()
       },
       gasto: (() => {
-        const g = store.gastoDelDia(cfg.zonaHoraria);
-        const tope = Number(cfg.topeGastoDiario) || 0;
+        const g = store.gastoDelDia(cfg.zonaHoraria, undefined, proyectoActivo?.id || null);
+        const tope = Number(proyectoActivo?.tope_gasto) || 0;
         return { ...g, tope, frenado: tope > 0 && g.total >= tope };
       })(),
       guardia: store.incidentes(10).filter((i) => !i.visto)
         .map((i) => ({ id: i.id, nombre: nameOf(i.agent_id), n: i.cambios.length, cuando: i.created_at })),
-      esperando: store.turnosEnEspera().map((t) => ({
+      esperando: store.turnosEnEspera().filter(t => !proyectoActivo || store.getAgent(t.agent_id)?.project_id === proyectoActivo.id).map((t) => ({
         agente: t.agent_id,
         nombre: nameOf(t.agent_id),
         proximo: t.proximo_intento,
@@ -1031,6 +1051,7 @@ async function api(req, res, url) {
       if (!rutaPrincipal.startsWith('/')) return json(res, 400, { error: 'la ruta principal debe ser una ruta absoluta' });
       const proveedor = body.proveedor === 'codex' ? 'codex' : 'claude';
 
+      const limites = projectLimits(body);
       const id = uid('proj');
       // Cuenta EXCLUSIVA de este piso: un piso con Claude Max y otro con
       // Claude Pro, en el mismo puerto, se consigue con una carpeta de
@@ -1041,8 +1062,8 @@ async function api(req, res, url) {
 
       const proyecto = store.createProject({
         id, name: nombre, proveedor, sessionDir, rutaPrincipal,
-        maxTurnos: body.maxTurnos ? Number(body.maxTurnos) : null,
-        topeGasto: body.topeGasto ? Number(body.topeGasto) : null
+        maxTurnos: limites.max_turnos ?? null,
+        topeGasto: limites.tope_gasto ?? null
       });
 
       // Rutas secundarias y servicios que ya se quieran dar de alta en el
@@ -1132,8 +1153,8 @@ async function api(req, res, url) {
     const body = await readBody(req);
     const cambios = {};
     if (body.proveedor !== undefined) cambios.proveedor = body.proveedor === 'codex' ? 'codex' : 'claude';
-    if (body.maxTurnos !== undefined) cambios.max_turnos = body.maxTurnos === null || body.maxTurnos === '' ? null : Number(body.maxTurnos);
-    if (body.topeGasto !== undefined) cambios.tope_gasto = body.topeGasto === null || body.topeGasto === '' ? null : Number(body.topeGasto);
+    try { Object.assign(cambios, projectLimits(body)); }
+    catch (e) { return json(res, 400, { error: e.message }); }
     try { return json(res, 200, store.updateProject(pr.id, cambios)); }
     catch (e) { return json(res, 400, { error: e.message }); }
   }
@@ -1439,9 +1460,11 @@ async function api(req, res, url) {
   }
 
   if (p === '/api/providers' && m === 'GET') {
+    const proyecto = proyectoDePeticion(url.searchParams.get('projectId'));
+    if (!proyecto) return json(res, 400, { error: 'indica projectId: la cuenta es de un proyecto, no de la instalacion' });
     const VENTANAS = { five_hour: 300, seven_day: 10080, seven_day_opus: 10080, seven_day_sonnet: 10080, seven_day_overage_included: 10080 };
     const ahora = Math.floor(Date.now() / 1000);
-    const limites = store.listarLimites().map((l) => ({
+    const limites = proveedor => store.listarLimites(proyecto.id, proveedor).map((l) => ({
       tipo: l.tipo,
       etiqueta: l.tipo === 'five_hour' ? '5 horas' : l.tipo.startsWith('seven_day') ? '7 dias' : l.tipo,
       ventana_min: VENTANAS[l.tipo] || null,
@@ -1452,13 +1475,11 @@ async function api(req, res, url) {
       sobreuso: !!l.sobreuso,
       visto_en: l.visto_en
     }));
-    const proyecto = proyectoDePeticion(url.searchParams.get('projectId'));
-    if (!proyecto) return json(res, 400, { error: 'indica projectId: la cuenta es de un proyecto, no de la instalacion' });
     const cfgP = cfgDelProyecto(proyecto);
     return json(res, 200, {
       proveedores: [
-        { ...(await auth.estado(cfgP)), limites },
-        await authCodex.estado(cfgP)
+        { ...(await auth.estado(cfgP)), limites: limites('claude') },
+        { ...(await authCodex.estado(cfgP)), limites: limites('codex') }
       ]
     });
   }
@@ -1653,9 +1674,11 @@ async function api(req, res, url) {
   // Informe de uso: quien gasta y cuanto. Sirve para decidir a quien mover
   // de proveedor, que es para lo que se pidio.
   if (p === '/api/informe' && m === 'GET') {
+    const projectId = url.searchParams.get('projectId');
+    if (projectId && !store.getProject(projectId)) return json(res, 404, { error: 'proyecto no encontrado' });
     const dias = Math.min(90, Math.max(1, Number(url.searchParams.get('dias') || 7)));
-    const porAgente = store.informeUso({ dias, zona: cfg.zonaHoraria });
-    const porDia = store.gastoPorDia(Math.min(30, dias * 2));
+    const porAgente = store.informeUso({ dias, zona: cfg.zonaHoraria, projectId });
+    const porDia = store.gastoPorDia(Math.min(30, dias * 2), projectId);
 
     const total = porAgente.reduce((acc, x) => ({
       turnos: acc.turnos + x.turnos,
@@ -1668,8 +1691,9 @@ async function api(req, res, url) {
     // Cuantos turnos antiguos no tienen tokens medidos: se dice en vez de
     // dejar ceros que pareceran gratis.
     const sinMedir = store.db.prepare(
-      "SELECT COUNT(*) c FROM turns WHERE ended_at IS NOT NULL AND tok_entrada IS NULL AND cost_usd > 0"
-    ).get().c;
+      `SELECT COUNT(*) c FROM turns WHERE ended_at IS NOT NULL AND tok_entrada IS NULL AND cost_usd > 0
+        AND (? IS NULL OR agent_id IN (SELECT id FROM agents WHERE project_id=?))`
+    ).get(projectId, projectId).c;
 
     return json(res, 200, { dias, total, porAgente, porDia, sinMedir });
   }

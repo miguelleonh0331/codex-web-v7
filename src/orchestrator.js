@@ -227,38 +227,35 @@ class Orchestrator {
       }
     }
 
-    const candidatos = this.store.nextPendingTurns(libres * 4);
+    const proyectos = this.store.listProjects();
+    const colas = proyectos.map(proyecto => {
+      const limite = Number(proyecto.max_turnos) > 0 ? Number(proyecto.max_turnos)
+        : (Number(this.cfg.maxConcurrentTurnsPerProject) || 10);
+      const running = this.store.runningCountForProject(proyecto.id);
+      const gasto = Number(proyecto.tope_gasto) > 0
+        ? this.store.gastoDelDia(this.cfg.zonaHoraria, undefined, proyecto.id).total : 0;
+      const habilitado = !(Number(proyecto.tope_gasto) > 0 && gasto >= Number(proyecto.tope_gasto));
+      return { proyecto, limite, running, candidatos: habilitado && running < limite
+        ? this.store.nextPendingForProject(proyecto.id, limite - running) : [] };
+    });
+    // Prioriza el proyecto con menos ejecuciones. En empates rota para que
+    // una cola antigua o grande no monopolice los huecos globales disponibles.
     let lanzados = 0;
-
-    for (const turn of candidatos) {
-      if (lanzados >= libres) break;
-      // Un agente solo ejecuta un turno a la vez: su conversacion es secuencial.
+    while (lanzados < libres) {
+      const elegibles = colas.filter(c => c.running < c.limite && c.candidatos.length);
+      if (!elegibles.length) break;
+      const min = Math.min(...elegibles.map(c => c.running));
+      const empatados = elegibles.filter(c => c.running === min);
+      const ultimo = proyectos.findIndex(p => p.id === this.ultimoProyecto);
+      const cola = empatados.find(c => proyectos.indexOf(c.proyecto) > ultimo) || empatados[0];
+      const turn = cola.candidatos.shift();
       if ([...this.active.values()].includes(turn.agent_id)) continue;
-
       const agent = this.store.getAgent(turn.agent_id);
-      if (!agent || agent.archived) {
-        this.store.finishTurn(turn.id, { status: 'error', error: 'agente inexistente o archivado' });
-        continue;
-      }
-
-      // Tope de turnos simultaneos POR PISO. El usuario lo pidio asi a
-      // proposito: "de los turnos me encargo yo", para poder tener un piso
-      // con Claude Max y otro con Claude Pro sin que uno agote la cuota del
-      // otro. Si el proyecto no fija el suyo, manda el de la instalacion.
-      const proyecto = this.store.getProject(agent.project_id);
-      if (proyecto) {
-        const topePiso = Number(proyecto.max_turnos) > 0 ? Number(proyecto.max_turnos) : this.cfg.maxConcurrentTurns;
-        if (this.store.runningCountForProject(proyecto.id) >= topePiso) continue;
-      }
-
-      // Si arrastra demasiado contexto, compactar ANTES de este turno. El
-      // turno pendiente no se pierde: espera al siguiente reparto. Esto es lo
-      // que evita los turnos de 15 dolares que solo releen conversacion vieja.
-      const compactado = this.compactarSiHaceFalta(turn, agent);
-      if (compactado) { lanzados += 1; continue; }
-
-      this.execute(turn, agent);
+      if (!agent || agent.archived) continue;
+      if (!this.compactarSiHaceFalta(turn, agent)) this.execute(turn, agent);
+      cola.running += 1;
       lanzados += 1;
+      this.ultimoProyecto = cola.proyecto.id;
     }
   }
 
@@ -407,7 +404,7 @@ class Orchestrator {
 
     // Cada proveedor avisa de los limites de uso a su manera.
     const limite = proveedores.paraAgente(agent, this.cfg).limiteDe(ev);
-    if (limite) return this.store.guardarLimite(limite);
+    if (limite) return this.store.guardarLimite(limite, agent.project_id, proveedores.paraAgente(agent, this.cfg).nombre);
 
     // Contexto EN VIVO, sin esperar a que termine el turno.
     //

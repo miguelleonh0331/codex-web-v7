@@ -169,6 +169,18 @@ CREATE TABLE IF NOT EXISTS limites (
   visto_en    TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS limites_proyecto (
+  project_id TEXT NOT NULL,
+  proveedor TEXT NOT NULL,
+  tipo TEXT NOT NULL,
+  utilizacion REAL,
+  reinicia_en INTEGER,
+  estado TEXT,
+  sobreuso INTEGER NOT NULL DEFAULT 0,
+  visto_en TEXT NOT NULL,
+  PRIMARY KEY (project_id, proveedor, tipo)
+);
+
 CREATE TABLE IF NOT EXISTS events (
   id         INTEGER PRIMARY KEY AUTOINCREMENT,
   kind       TEXT NOT NULL,
@@ -314,7 +326,7 @@ class Store {
    * tarde de trabajo. Se compara contra el instante en que empieza hoy
    * donde vives.
    */
-  gastoDelDia(zona, dia) {
+  gastoDelDia(zona, dia, projectId = null) {
     const z = zona || 'UTC';
     const ahora = new Date();
     let etiqueta = dia;
@@ -339,8 +351,10 @@ class Store {
     }
     const hasta = new Date(Date.parse(desde) + 86400000).toISOString();
     const r = this.db.prepare(
-      'SELECT COALESCE(SUM(cost_usd),0) total, COUNT(*) turnos FROM turns WHERE created_at >= ? AND created_at < ?'
-    ).get(desde, hasta);
+      `SELECT COALESCE(SUM(cost_usd),0) total, COUNT(*) turnos FROM turns
+        WHERE created_at >= ? AND created_at < ?
+          AND (? IS NULL OR agent_id IN (SELECT id FROM agents WHERE project_id = ?))`
+    ).get(desde, hasta, projectId, projectId);
     return { dia: etiqueta, zona: z, desde, total: r.total, turnos: r.turnos };
   }
 
@@ -542,7 +556,19 @@ class Store {
 
   // ---------- limites de uso del proveedor ----------
   /** Guarda el ultimo aviso de cada ventana tal y como lo manda el CLI. */
-  guardarLimite(info) {
+  guardarLimite(info, projectId = null, proveedor = 'claude') {
+    if (projectId) {
+      if (!info || !info.rateLimitType) return;
+      this.db.prepare(`INSERT INTO limites_proyecto
+        (project_id,proveedor,tipo,utilizacion,reinicia_en,estado,sobreuso,visto_en)
+        VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(project_id,proveedor,tipo) DO UPDATE SET
+        utilizacion=excluded.utilizacion,reinicia_en=excluded.reinicia_en,
+        estado=excluded.estado,sobreuso=excluded.sobreuso,visto_en=excluded.visto_en`)
+        .run(projectId, proveedor, String(info.rateLimitType),
+          typeof info.utilization === 'number' ? info.utilization : null,
+          Number(info.resetsAt) || null, String(info.status || ''), info.isUsingOverage ? 1 : 0, now());
+      return;
+    }
     if (!info || !info.rateLimitType) return;
     this.db.prepare(`INSERT INTO limites (tipo, utilizacion, reinicia_en, estado, sobreuso, visto_en)
                      VALUES (?,?,?,?,?,?)
@@ -560,7 +586,10 @@ class Store {
            now());
   }
 
-  listarLimites() {
+  listarLimites(projectId = null, proveedor = 'claude') {
+    if (projectId) return this.db.prepare(
+      'SELECT * FROM limites_proyecto WHERE project_id=? AND proveedor=? ORDER BY tipo'
+    ).all(projectId, proveedor);
     return this.db.prepare('SELECT * FROM limites ORDER BY tipo').all();
   }
 
@@ -913,6 +942,26 @@ class Store {
         ORDER BY id ASC LIMIT ?`).all(now(), limit);
   }
 
+  /** Cola independiente: un candidato por agente, sin bloquear por mensajes duplicados. */
+  nextPendingForProject(projectId, limit) {
+    return this.db.prepare(`SELECT * FROM (
+      SELECT t.*, ROW_NUMBER() OVER (PARTITION BY t.agent_id ORDER BY t.id) AS posicion
+      FROM turns t JOIN agents a ON a.id=t.agent_id
+      WHERE a.project_id=? AND a.archived=0
+        AND (t.status='pending' OR (t.status='esperando_cuota' AND t.proximo_intento <= ?))
+        AND NOT EXISTS (SELECT 1 FROM turns r WHERE r.agent_id=t.agent_id AND r.status='running')
+    ) WHERE posicion=1 ORDER BY id LIMIT ?`).all(projectId, now(), limit);
+  }
+
+  queueCounts(projectId = null) {
+    return this.db.prepare(`SELECT
+      COALESCE(SUM(t.status='running'),0) AS running,
+      COALESCE(SUM(t.status='pending' OR (t.status='esperando_cuota' AND t.proximo_intento <= ?)),0) AS pending,
+      COALESCE(SUM(t.status='esperando_cuota'),0) AS waiting
+      FROM turns t JOIN agents a ON a.id=t.agent_id
+      WHERE a.archived=0 AND (? IS NULL OR a.project_id=?)`).get(now(), projectId, projectId);
+  }
+
   /** Aparca un turno hasta una hora concreta en vez de darlo por perdido. */
   esperarCuota(id, proximo, motivo) {
     const t = this.db.prepare('SELECT reintentos, espera_desde FROM turns WHERE id = ?').get(id);
@@ -977,7 +1026,7 @@ class Store {
    * los tokens los dan ambos. Para comparar proveedores sirven los tokens;
    * para saber lo que te cuesta, los dolares.
    */
-  informeUso({ dias = 7, zona = 'UTC' } = {}) {
+  informeUso({ dias = 7, zona = 'UTC', projectId = null } = {}) {
     const desde = new Date(Date.now() - dias * 86400000).toISOString();
     const filas = this.db.prepare(`
       SELECT a.id, a.name, a.archived,
@@ -991,8 +1040,9 @@ class Store {
              MAX(t.ended_at)                         ultimo
         FROM turns t JOIN agents a ON a.id = t.agent_id
        WHERE t.created_at >= ? AND t.ended_at IS NOT NULL
+         AND (? IS NULL OR a.project_id=?)
        GROUP BY a.id, prov
-       ORDER BY coste DESC, entrada DESC`).all(desde);
+       ORDER BY coste DESC, entrada DESC`).all(desde, projectId, projectId);
 
     return filas.map((f) => {
       // Cuantos turnos de este especialista traian coste. Si ninguno, el
@@ -1016,7 +1066,7 @@ class Store {
   }
 
   /** Gasto por dia, para ver la tendencia. */
-  gastoPorDia(dias = 14) {
+  gastoPorDia(dias = 14, projectId = null) {
     const desde = new Date(Date.now() - dias * 86400000).toISOString();
     return this.db.prepare(`
       SELECT substr(created_at, 1, 10) dia,
@@ -1024,7 +1074,8 @@ class Store {
              COALESCE(SUM(cost_usd), 0) coste,
              COALESCE(SUM(tok_entrada), 0) + COALESCE(SUM(tok_salida), 0) tokens
         FROM turns WHERE created_at >= ? AND ended_at IS NOT NULL
-       GROUP BY dia ORDER BY dia DESC`).all(desde);
+         AND (? IS NULL OR agent_id IN (SELECT id FROM agents WHERE project_id=?))
+       GROUP BY dia ORDER BY dia DESC`).all(desde, projectId, projectId);
   }
 
   getTurn(id) {
