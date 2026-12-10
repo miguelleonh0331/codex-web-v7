@@ -1,5 +1,13 @@
 # Cambios de agentes
 
+## 2026-12-10 — Móvil a una mano y PWA
+
+- Página principal (≤900 px): barra inferior de 5 (Especialistas, Conversación, Equipo, Estado, Más); hoja «Más» con las acciones poco usadas, instalar la app y modo mano izquierda; pestañas del panel abajo; «Trabajo y avisos» a pantalla completa con Cerrar abajo; deslizar entre vistas; la barra se oculta con el teclado abierto.
+- Sistema: barra inferior (Chats, Conversación, Registro, Ajustes); lista de chats y selectores como hojas inferiores; volver arriba a la izquierda; áreas seguras.
+- Orquestador: barra inferior (Equipo, Costo, Cuentas, Actualizar); inspector como hoja al tocar un bot; Cuentas a pantalla completa con cerrar abajo.
+- PWA: manifest con `id` y accesos directos; `sw.js` v27 cachea `movil.js`, `workflow.js`, Sistema y Orquestador; las tres páginas enlazan el manifest y registran el service worker.
+- Validación: 360, 390, 768 y 1280 px sin desbordes horizontales; barra visible en móvil/tableta y oculta en escritorio; escritorio sin cambios visuales. Pruebas `sistema` + `lilit-resumen` 19/19.
+
 ## 2026-11-30 — Jefe Maestro autónomo
 
 - Fuente: `/opt/codex-web-v7`, servicio del puerto 3213 / HTTPS 8446; alcance transversal autorizado por el usuario.

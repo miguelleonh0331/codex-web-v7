@@ -228,7 +228,38 @@ try {
     <button data-view="agents" class="active"><span>☰</span>Especialistas</button>
     <button data-view="chat"><span>💬</span>Conversacion</button>
     <button data-view="panel"><span>⇄</span>Equipo</button>
+    <!-- En el movil, lo que antes estaba arriba o flotando baja aqui, al
+         alcance del pulgar. Estado y Mas no son vistas: no llevan data-view. -->
+    <button id="nav-estado" type="button" title="Que LILIT informe del estado ahora mismo"><span>👁</span>Estado</button>
+    <button id="nav-mas" type="button" aria-haspopup="dialog" aria-controls="hoja-mas"><span>⋯</span>Más</button>
   </nav>
+</div>
+
+<!-- Hoja inferior "Mas": las acciones que en escritorio estan en la barra
+     lateral o flotando. Cada boton pulsa el original (data-clic): la logica
+     sigue en un solo sitio. Ver movil.js. -->
+<div id="hoja-mas" class="hoja" hidden>
+  <div class="hoja-fondo" data-cerrar></div>
+  <section class="hoja-panel" role="dialog" aria-modal="true" aria-label="Más opciones">
+    <div class="hoja-asa" data-cerrar aria-hidden="true"></div>
+    <div class="hoja-grid">
+      <button type="button" data-clic="#work-open" id="mas-trabajo"><span>📋</span>Trabajo y avisos</button>
+      <button type="button" data-clic="#sistema-open"><span>🖥️</span>Chat de sistema</button>
+      <button type="button" data-clic="#orquestador-open"><span>🧭</span>Orquestador</button>
+      <button type="button" data-clic="#new-agent"><span>＋</span>Nuevo especialista</button>
+      <button type="button" data-clic="#ask-team"><span>📣</span>Preguntar a todos</button>
+      <button type="button" data-clic="#btn-proveedor"><span>🔌</span>Proveedor y cuentas</button>
+      <button type="button" data-clic="#piso-nuevo"><span>🏢</span>Nuevo proyecto</button>
+      <button type="button" data-clic="#exportar"><span>⇩</span>Exportar equipo</button>
+      <button type="button" data-clic="#importar"><span>⇧</span>Importar equipo</button>
+    </div>
+    <div class="hoja-opciones">
+      <button type="button" id="instalar-app" class="primary" hidden>Instalar como aplicación</button>
+      <p id="instalar-ios" class="muted" hidden>Para instalarla: botón Compartir y «Añadir a pantalla de inicio».</p>
+      <label class="hoja-check"><input type="checkbox" id="mano-izquierda"> Uso con la mano izquierda</label>
+    </div>
+    <button type="button" class="hoja-cerrar" data-cerrar>Cerrar</button>
+  </section>
 </div>
 
 <dialog id="piso-dialog">
@@ -617,5 +648,6 @@ try {
 <script>window.WORK_NAV = Object.fromEntries(new URL(location.href).searchParams);</script>
 <script src="/app.js"></script>
 <script src="/workflow.js"></script>
+<script src="/movil.js"></script>
 </body>
 </html>

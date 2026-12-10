@@ -672,6 +672,40 @@ function pintarRelojesLive() {
   }
 }
 
+// ------------------------------------------------ movil: barra inferior
+// En el telefono las pestanas y botones de arriba bajan a una barra al
+// alcance del pulgar, y el inspector sube como hoja al tocar un bot.
+const esMovilOrq = () => matchMedia('(max-width: 900px)').matches;
+function marcarBarraOrq() {
+  const costo = !$('#vista-costo').hidden;
+  for (const b of document.querySelectorAll('.barra-movil button[data-ir]')) {
+    b.classList.toggle('activo', b.dataset.ir === (costo ? 'costo' : 'equipo'));
+  }
+}
+function cerrarInspectorMovil() {
+  document.querySelector('.inspector').classList.remove('ver');
+  $('#velo').hidden = true;
+}
+for (const b of document.querySelectorAll('.barra-movil button')) {
+  b.onclick = () => {
+    cerrarInspectorMovil();
+    if (b.dataset.ir === 'equipo') $('#tab-btn-equipo').click();
+    else if (b.dataset.ir === 'costo') $('#tab-btn-costo').click();
+    else if (b.dataset.ir === 'cuentas') $('#cuentas-toggle').click();
+    else if (b.dataset.ir === 'actualizar') $('#actualizar').click();
+    marcarBarraOrq();
+  };
+}
+$('#velo').onclick = cerrarInspectorMovil;
+$('#inspector-cerrar').onclick = cerrarInspectorMovil;
+document.addEventListener('click', (e) => {
+  if (!esMovilOrq() || !e.target.closest('.bot')) return;
+  // El inspector se pinta en el mismo clic: se abre justo despues.
+  setTimeout(() => { document.querySelector('.inspector').classList.add('ver'); $('#velo').hidden = false; }, 0);
+});
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') cerrarInspectorMovil(); });
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+
 // --------------------------------------------------------------- arranque
 
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refrescar(); });

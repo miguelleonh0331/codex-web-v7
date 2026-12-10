@@ -77,12 +77,20 @@ $('#conversation-back').onclick = () => {
 
 function openWork() { $('#work-panel').hidden = false; refreshWorkflow(); }
 $('#work-open').onclick = openWork;
+// En el movil y en la aplicacion instalada se abre en la misma ventana: una
+// pestana nueva sacaria al usuario de la PWA al navegador. La pagina abierta
+// tiene su boton de volver.
+function abrirPagina(url) {
+  const app = matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches;
+  if (app || matchMedia('(max-width: 900px)').matches) location.assign(url);
+  else window.open(url, '_blank', 'noopener');
+}
 $('#orquestador-open').onclick = () => {
   if (!pisoActual) return;
-  window.open('/orquestador.html?projectId=' + encodeURIComponent(pisoActual), '_blank', 'noopener');
+  abrirPagina('/orquestador.html?projectId=' + encodeURIComponent(pisoActual));
 };
 // Chat de sistema: agente autonomo con root, sin proyecto ni especialistas.
-$('#sistema-open').onclick = () => { window.open('/sistema.html', '_blank', 'noopener'); };
+$('#sistema-open').onclick = () => { abrirPagina('/sistema.html'); };
 $('#work-close').onclick = () => { $('#work-panel').hidden = true; };
 $('#work-banner').onclick = openWork;
 

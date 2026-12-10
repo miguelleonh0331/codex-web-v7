@@ -1378,3 +1378,107 @@ html[data-tema="claro"] dialog{box-shadow:0 10px 40px rgba(16,24,40,.18)}
 .chief-map[hidden]{display:none}
 .chief-map .work-map-scroll{max-height:32vh}
 @media(max-width:700px){.chief-map{padding:8px}.chief-map .work-map-scroll{max-height:28vh}}
+
+/* ============================================ movil a una mano ==========
+   Lo que se toca a menudo baja a la mitad inferior, al alcance del pulgar:
+   la barra inferior gana Estado y Mas, las acciones del chat pasan encima del
+   cuadro de escribir, las pestanas del panel van abajo y los botones que
+   flotaban (y tapaban la barra y el boton de enviar) viven en la hoja Mas.
+   La logica es la de siempre; esto solo recoloca. Ver movil.js. */
+.hoja,#nav-estado,#nav-mas{display:none}
+@media (max-width:900px){
+  /* --- barra inferior: cinco destinos, objetivos de 44px o mas --- */
+  .mobile-nav{grid-template-columns:repeat(5,1fr)}
+  .mobile-nav button{font-size:.64rem;padding:.5rem .1rem;min-height:56px;position:relative}
+  #nav-estado,#nav-mas{display:flex}
+  .mobile-nav button.avisa::after{content:"";position:absolute;top:8px;right:calc(50% - 16px);
+    width:8px;height:8px;border-radius:50%;background:var(--warn,#f4ae32)}
+  /* Con el teclado abierto la barra solo roba sitio al cuadro de escribir. */
+  body.escribiendo .mobile-nav{display:none}
+
+  /* --- lo que flotaba encima de todo: a la hoja Mas --- */
+  .work-actions{display:none}
+
+  /* --- barra lateral: la lista arriba, los controles abajo --- */
+  #new-agent,.fila-iconos,#piso-nuevo{display:none}
+  .sidebar .brand{order:1}
+  #aviso-cuota{order:2}
+  #agent-list,#conversation-inbox{order:3}
+  .piso-selector{order:4}
+  #btn-proveedor{order:5}
+  .sidebar .status{order:6}
+  .piso-selector select{min-height:44px;font-size:16px}
+  .piso-selector button{min-width:44px;min-height:44px}
+  #btn-proveedor{min-height:40px}
+  .sidebar .status #status-line{flex:1 1 100%}
+  .sidebar .status .interruptores{flex:1 1 100%;justify-content:space-between}
+  .sidebar .status .sw{flex:1;max-width:58px;height:40px}
+
+  /* --- chat: titulo arriba, acciones abajo junto al cuadro de escribir ---
+     display:contents saca a titulo y acciones de la cabecera para poder
+     ordenarlos por separado dentro de la columna del chat. */
+  .chat-head{display:contents}
+  .chat-head .chat-title{order:1;flex:0 0 auto;position:relative;z-index:1;display:flex;align-items:center;
+    padding:calc(.55rem + env(safe-area-inset-top)) .7rem .55rem;
+    background:var(--vidrio);border-bottom:1px solid var(--linea-chat,var(--line))}
+  #work-banner{order:2}
+  #conversation-bar{order:3}
+  #chief-map{order:4}
+  #messages{order:5}
+  #tira-cli{order:6}
+  .chat-head .chat-actions{order:7;flex:0 0 auto;position:relative;z-index:1;justify-content:flex-end;
+    padding:.35rem .6rem;background:var(--vidrio);border-top:1px solid var(--linea-chat,var(--line))}
+  .chat-head .chat-actions:not(:has(button:not([hidden]))){display:none}
+  .chat-actions button.ico{min-width:44px;min-height:40px}
+  #send-form{order:8}
+
+  /* --- panel Equipo: las pestanas abajo --- */
+  .panel{padding-top:env(safe-area-inset-top)}
+  .panel .tabs{order:2;padding-top:0;border-bottom:none;border-top:1px solid var(--line)}
+  .panel .tab-body{order:1;flex:1}
+  .tab.active{box-shadow:inset 0 3px 0 var(--accent)}
+
+  /* --- Trabajo y avisos: pantalla completa, Cerrar abajo --- */
+  .work-panel{inset:0;border-radius:0;border:none;display:flex;flex-direction:column;
+    padding:calc(10px + env(safe-area-inset-top)) 10px 0}
+  .work-panel[hidden]{display:none}
+  .work-panel header{order:99;position:sticky;bottom:0;margin-top:auto;padding:10px 0 calc(10px + env(safe-area-inset-bottom));
+    background:#11161f;border-top:1px solid #2a3648}
+  .work-panel header h2{font-size:1rem}
+  .work-panel header button{min-height:44px;min-width:96px}
+
+  /* --- la hoja Mas --- */
+  .hoja{display:block;position:fixed;inset:0;z-index:120}
+  .hoja[hidden]{display:none}
+  .hoja-fondo{position:absolute;inset:0;background:rgba(0,0,0,.55);opacity:0;transition:opacity .18s}
+  .hoja.abierta .hoja-fondo{opacity:1}
+  .hoja-panel{position:absolute;left:0;right:0;bottom:0;max-height:85dvh;overflow-y:auto;
+    background:var(--bg2);border-top:1px solid var(--line);border-radius:18px 18px 0 0;
+    padding:.4rem .9rem calc(.9rem + env(safe-area-inset-bottom));
+    transform:translateY(100%);transition:transform .18s ease-out;overscroll-behavior:contain}
+  .hoja.abierta .hoja-panel{transform:translateY(0)}
+  .hoja-asa{width:42px;height:5px;border-radius:3px;background:var(--line);margin:.35rem auto .8rem}
+  .hoja-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:.5rem}
+  .hoja-grid button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.35rem;
+    min-height:76px;padding:.5rem .3rem;font-size:.72rem;line-height:1.2;text-align:center;
+    background:var(--bg3);border:1px solid var(--line);border-radius:12px;color:var(--fg)}
+  .hoja-grid button span{font-size:1.35rem;line-height:1}
+  .hoja-grid button.needs-attention{border-color:#f4ae32;background:#3a2a10}
+  .hoja-opciones{display:flex;flex-direction:column;gap:.6rem;margin:.9rem 0 .3rem}
+  .hoja-opciones .primary{min-height:46px}
+  .hoja-opciones p{margin:0;font-size:.8rem}
+  .hoja-check{display:flex;align-items:center;gap:.6rem;min-height:44px;font-size:.85rem}
+  .hoja-check input{width:22px;height:22px}
+  .hoja-cerrar{width:100%;min-height:48px;margin-top:.3rem}
+  body.hoja-abierta{overflow:hidden}
+
+  /* --- mano izquierda: lo que va a la derecha pasa a la izquierda --- */
+  body.mano-izquierda .composer{flex-direction:row-reverse}
+  body.mano-izquierda .chat-head .chat-actions{justify-content:flex-start}
+
+  /* --- instalada: sin barra del navegador, cuidar la muesca --- */
+  body.instalada .sidebar{padding-top:calc(.6rem + env(safe-area-inset-top))}
+}
+@media (prefers-reduced-motion:reduce){
+  .hoja-panel,.hoja-fondo{transition:none}
+}

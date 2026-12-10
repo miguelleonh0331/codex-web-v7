@@ -1,5 +1,12 @@
 <!doctype html>
-<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#080d12">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icons/icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>Orquestador · consola</title>
 <style>
 :root{color-scheme:dark;font-family:Consolas,'Cascadia Code','Courier New',monospace;background:#080d12;color:#c4d2dd;font-size:16px}
@@ -143,6 +150,55 @@ body.reducido *,body.reducido *::before,body.reducido *::after{animation:none!im
 .avisos .aviso{border-left:2px solid #f4c778;background:#1a150a55;padding:8px 10px;margin-bottom:8px;font-size:13px}
 .avisos .aviso strong{display:block;color:#f4c778;font-size:12px;margin-bottom:3px}
 #cola-costo{font-size:12px;color:#8aa0b1}
+.barra-movil,.velo,#inspector-cerrar{display:none}
+
+/* ------------------------------------------------ movil a una mano -----
+   Pestanas y botones de arriba bajan a una barra inferior; el inspector sube
+   como hoja al tocar un bot; Cuentas ocupa la pantalla con Cerrar abajo. */
+@media (max-width:900px){
+  body{padding:0;padding-top:env(safe-area-inset-top);padding-bottom:calc(58px + env(safe-area-inset-bottom))}
+  .terminal{border:0;box-shadow:none}
+  .titlebar{flex-wrap:wrap;gap:6px 10px;padding:8px 12px}
+  .titlebar a{order:-1;min-height:40px;display:inline-flex;align-items:center;padding-right:6px}
+  .titlebar .sep{display:none}
+  #proyecto-nombre{flex:1 1 100%;font-size:13px}
+  .toolbar{padding:8px 12px}
+  .toolbar select{flex:1 1 100%;min-height:44px;font-size:16px}
+  .toolbar label{min-height:40px}
+  #actualizar,#inspector-toggle,#cuentas-toggle{display:none}
+  .main-tabs{display:none}
+  .cuenta-bar{padding:6px 12px}
+  .canvas{padding:10px;min-height:0}
+  .bot{width:96px;min-height:72px}
+  .task-board{max-height:30vh}
+  .log{max-height:24vh}
+
+  .velo{display:block;position:fixed;inset:0;background:#000a;z-index:40}
+  .velo[hidden]{display:none}
+  .workspace,.workspace.sin-inspector{grid-template-columns:minmax(0,1fr)}
+  .inspector,.workspace.sin-inspector .inspector{display:none}
+  .inspector.ver,.workspace.sin-inspector .inspector.ver{display:block;position:fixed;left:0;right:0;bottom:0;max-height:72dvh;
+    overflow:auto;z-index:41;border:0;border-top:1px solid #415565;padding-bottom:calc(64px + env(safe-area-inset-bottom))}
+  .inspector.ver ~ #inspector-cerrar{display:block;position:fixed;left:12px;right:12px;bottom:calc(10px + env(safe-area-inset-bottom));
+    min-height:46px;z-index:42}
+
+  .panel-overlay{padding:0;align-items:stretch}
+  .panel-cuentas{max-width:none;min-height:100dvh;display:flex;flex-direction:column;border:0}
+  .panel-cuentas header{order:2;position:sticky;bottom:0;padding:10px 12px calc(10px + env(safe-area-inset-bottom));
+    border-top:1px solid #415565;border-bottom:0}
+  .panel-cuentas header button{min-height:46px;padding:0 18px}
+  .panel-body{flex:1;max-height:none;padding-top:calc(12px + env(safe-area-inset-top))}
+  .crear-cuenta select,.crear-cuenta input,.crear-cuenta button{min-height:44px;font-size:16px;flex:1 1 100%}
+  .cuenta-fila .acciones{margin-left:0}
+  .cuenta-fila .acciones button{min-height:40px;padding:4px 12px;font-size:12px}
+
+  .barra-movil{display:grid;grid-template-columns:repeat(4,1fr);position:fixed;left:0;right:0;bottom:0;z-index:39;
+    background:#0b141e;border-top:1px solid #415565;padding-bottom:env(safe-area-inset-bottom)}
+  .barra-movil button{border:0;background:none;min-height:56px;display:flex;flex-direction:column;align-items:center;
+    justify-content:center;gap:3px;font-size:11px;color:#7798b1;padding:4px}
+  .barra-movil button span{font-size:18px;line-height:1}
+  .barra-movil button.activo{color:#8af3c3}
+}
 </style></head>
 <body>
 <div class="terminal">
@@ -223,6 +279,7 @@ body.reducido *,body.reducido *::before,body.reducido *::after{animation:none!im
           <dl class="fields" id="campos"></dl>
         </div>
       </aside>
+      <button type="button" id="inspector-cerrar">Cerrar</button>
     </div>
   </div>
 
@@ -245,6 +302,13 @@ body.reducido *,body.reducido *::before,body.reducido *::after{animation:none!im
     </div>
   </div>
 </div>
+<div id="velo" class="velo" hidden></div>
+<nav class="barra-movil" aria-label="Navegación">
+  <button type="button" data-ir="equipo" class="activo"><span>🧭</span>Equipo</button>
+  <button type="button" data-ir="costo"><span>💲</span>Costo</button>
+  <button type="button" data-ir="cuentas"><span>🗄️</span>Cuentas</button>
+  <button type="button" data-ir="actualizar"><span>↻</span>Actualizar</button>
+</nav>
 <script src="/node3d.js?v=2"></script>
 <script src="/board-datos.js?v=2"></script>
 <script src="/orquestador.js?v=2"></script>

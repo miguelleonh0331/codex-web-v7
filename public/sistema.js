@@ -101,7 +101,7 @@ async function abrirChat(id) {
   estado.chatId = id;
   localStorage.setItem('sistema.chat', id);
   estado.mensajes = []; estado.acciones = []; estado.ultimoMensaje = 0; estado.ultimaAccion = 0;
-  $('#aside').classList.remove('ver');
+  cerrarHojas();
   pintarLista();
   await refrescar(true);
 }
@@ -323,7 +323,56 @@ $('#ver-archivados').onclick = async () => {
   $('#ver-archivados').textContent = estado.archivados ? 'Activos' : 'Archivados';
   await cargarChats();
 };
-$('#ver-chats').onclick = () => $('#aside').classList.toggle('ver');
+// ------------------------------------------------- movil: barra inferior
+// Chats y Ajustes son hojas que suben desde abajo; Conversacion y Registro
+// pulsan las pestanas de siempre. Con el teclado abierto la barra se esconde.
+function cerrarHojas() {
+  $('#aside').classList.remove('ver');
+  document.querySelector('.toolbar').classList.remove('ver');
+  $('#velo').hidden = true;
+  marcarBarra();
+}
+function abrirHoja(el) {
+  const abierta = el.classList.contains('ver');
+  cerrarHojas();
+  if (!abierta) { el.classList.add('ver'); $('#velo').hidden = false; }
+  marcarBarra();
+}
+function marcarBarra() {
+  const hoja = $('#aside').classList.contains('ver') ? 'chats'
+    : document.querySelector('.toolbar').classList.contains('ver') ? 'ajustes' : null;
+  for (const b of document.querySelectorAll('.barra-movil button')) {
+    b.classList.toggle('activo', hoja ? b.dataset.ir === hoja : b.dataset.ir === estado.tab);
+  }
+}
+$('#ver-chats').onclick = () => abrirHoja($('#aside'));
+$('#velo').onclick = cerrarHojas;
+for (const b of document.querySelectorAll('.barra-movil button')) {
+  b.onclick = () => {
+    if (b.dataset.ir === 'chats') return abrirHoja($('#aside'));
+    if (b.dataset.ir === 'ajustes') return abrirHoja(document.querySelector('.toolbar'));
+    cerrarHojas();
+    document.querySelector(`.tab[data-tab="${b.dataset.ir}"]`).click();
+    marcarBarra();
+  };
+}
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') cerrarHojas(); });
+// La barra se esconde solo con el teclado abierto de verdad (el area visible
+// encoge): un foco puesto por codigo no siempre lo abre.
+let altoMax = 0;
+function revisarEscribiendo() {
+  const vv = window.visualViewport;
+  if (vv) altoMax = Math.max(altoMax, vv.height);
+  const teclado = !vv || vv.height < altoMax * 0.8;
+  const campo = document.activeElement && document.activeElement.matches('textarea');
+  document.body.classList.toggle('escribiendo', !!(matchMedia('(max-width: 900px)').matches && campo && teclado));
+}
+document.addEventListener('focusin', () => setTimeout(revisarEscribiendo, 250));
+document.addEventListener('focusout', () => setTimeout(revisarEscribiendo, 60));
+if (window.visualViewport) window.visualViewport.addEventListener('resize', revisarEscribiendo);
+window.addEventListener('orientationchange', () => { altoMax = 0; });
+document.body.classList.toggle('mano-izquierda', localStorage.getItem('v4-mano') === 'izquierda');
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 $('#proveedor').onchange = (e) => {
   const p = prov(e.target.value);
   cambiar({ proveedor: e.target.value, modelo: p && p.modeloPorDefecto ? p.modeloPorDefecto : null, esfuerzo: null, cuentaId: p && p.cuentas[0] ? p.cuentas[0].id : undefined });

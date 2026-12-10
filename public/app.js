@@ -2950,7 +2950,8 @@ function setView(v) {
   if (v === 'panel') renderPanel();
 }
 
-document.querySelectorAll('.mobile-nav button').forEach((b) => {
+// Solo los botones que son vistas: Estado y Mas los maneja movil.js.
+document.querySelectorAll('.mobile-nav button[data-view]').forEach((b) => {
   b.onclick = () => setView(b.dataset.view);
 });
 

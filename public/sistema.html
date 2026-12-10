@@ -1,5 +1,12 @@
 <!doctype html>
-<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" content="#080d12">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icons/icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>Sistema · chat autónomo</title>
 <style>
 :root{color-scheme:dark;font-family:Consolas,'Cascadia Code','Courier New',monospace;background:#080d12;color:#c4d2dd;font-size:15px}
@@ -74,9 +81,61 @@ th,td{text-align:left;padding:5px 8px;border-bottom:1px solid #1c2c38;vertical-a
 th{color:#7798b1;font-weight:normal;white-space:nowrap}
 td.nw{white-space:nowrap}
 h3{font-size:13px;color:#90a5b6;font-weight:normal;margin:18px 0 8px}
-@media (max-width:760px){aside{display:none}aside.ver{display:flex;position:fixed;inset:40px 0 0 0;width:auto;z-index:20}}
 #ver-chats{display:none}
-@media (max-width:760px){#ver-chats{display:inline-block}}
+.barra-movil,.velo{display:none}
+
+/* ------------------------------------------------ movil a una mano -----
+   Lo que se toca a menudo, abajo: barra con Chats, Conversacion, Registro y
+   Ajustes; la lista de chats y los selectores suben como hojas desde abajo;
+   Detener queda justo encima del cuadro de escribir. */
+@media (max-width:900px){
+  body{height:100dvh;padding-top:env(safe-area-inset-top)}
+  .titlebar{flex-wrap:wrap;gap:4px 10px;padding:8px 12px}
+  .titlebar .aviso{flex:1 1 100%;margin-left:0;font-size:11px}
+  /* Volver, primero y grande: en la app instalada no hay boton atras. */
+  .titlebar a{order:-1;padding:8px 10px 8px 0;min-height:40px;display:inline-flex;align-items:center}
+  .tabs{display:none}
+  .cuenta-bar{padding:5px 12px;gap:6px 14px;min-height:0}
+  #flujo,#registro{padding:12px}
+  .accion{margin-left:4px}
+  .estado{padding:6px 12px}
+  .estado button{min-height:40px;padding:6px 16px}
+  .compositor{padding:8px 10px}
+  .compositor textarea{min-height:52px;max-height:34dvh;font-size:16px;resize:none}
+  .compositor button{min-width:64px;min-height:52px}
+  body.mano-izquierda .compositor{flex-direction:row-reverse}
+  table{font-size:11px}
+  /* La tabla se desplaza en horizontal antes que aplastar el detalle. */
+  #registro table{min-width:600px}
+
+  .velo{display:block;position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:30}
+  .velo[hidden]{display:none}
+  /* Lista de chats: hoja inferior, acciones abajo del todo. */
+  aside{display:none}
+  aside.ver{display:flex;position:fixed;left:0;right:0;bottom:0;top:auto;width:auto;max-height:80dvh;z-index:31;
+    border-right:0;border-top:1px solid #415565;padding-bottom:env(safe-area-inset-bottom)}
+  aside.ver .acciones{order:2;border-bottom:0;border-top:1px solid #2e4050}
+  aside .acciones button{min-height:46px}
+  .chat-item{padding:12px 14px;min-height:52px}
+  /* Selectores del chat: hoja inferior. */
+  .toolbar{display:none}
+  .toolbar.ver{display:grid;grid-template-columns:1fr;gap:10px;position:fixed;left:0;right:0;bottom:0;z-index:31;
+    max-height:85dvh;overflow:auto;padding:14px 14px calc(14px + env(safe-area-inset-bottom));border-top:1px solid #415565}
+  .toolbar.ver label{flex-direction:column;align-items:stretch;gap:4px;font-size:12px}
+  .toolbar.ver label:has(input[type=checkbox]){flex-direction:row;align-items:center;min-height:44px;font-size:14px}
+  .toolbar.ver input[type=checkbox]{width:22px;height:22px}
+  .toolbar.ver select{max-width:none;min-height:44px;font-size:16px}
+  .toolbar.ver .sep{display:none}
+  .toolbar.ver button{min-height:46px}
+
+  .barra-movil{display:grid;grid-template-columns:repeat(4,1fr);border-top:1px solid #415565;background:#0b141e;
+    padding-bottom:env(safe-area-inset-bottom)}
+  .barra-movil button{border:0;background:none;min-height:56px;display:flex;flex-direction:column;align-items:center;
+    justify-content:center;gap:3px;font-size:11px;color:#7798b1}
+  .barra-movil button span{font-size:18px;line-height:1}
+  .barra-movil button.activo{color:#8af3c3}
+  body.escribiendo .barra-movil{display:none}
+}
 </style></head>
 <body>
 <div class="titlebar">
@@ -112,5 +171,12 @@ h3{font-size:13px;color:#90a5b6;font-weight:normal;margin:18px 0 8px}
     </div>
   </main>
 </div>
+<div id="velo" class="velo" hidden></div>
+<nav class="barra-movil" aria-label="Navegación">
+  <button type="button" data-ir="chats"><span>☰</span>Chats</button>
+  <button type="button" data-ir="flujo" class="activo"><span>💬</span>Conversación</button>
+  <button type="button" data-ir="registro"><span>📜</span>Registro</button>
+  <button type="button" data-ir="ajustes"><span>⚙</span>Ajustes</button>
+</nav>
 <script src="/sistema.js"></script>
 </body></html>
