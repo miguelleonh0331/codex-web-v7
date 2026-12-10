@@ -188,6 +188,46 @@ CREATE TABLE IF NOT EXISTS limites_proyecto (
   PRIMARY KEY (project_id, proveedor, tipo)
 );
 
+-- ========================================================================
+-- CUENTAS (bano/pool de sesiones). Una cuenta es una sesion de proveedor
+-- (codex o claude) que NO pertenece a un proyecto fijo: vive en su propia
+-- carpeta real y se puede asignar y reasignar a cualquier proyecto del
+-- mismo proveedor. "asignar" copia su credencial dentro de la carpeta de
+-- sesion del proyecto (el mismo archivo que escribiria un login manual);
+-- "liberar" primero guarda de vuelta la credencial mas reciente del
+-- proyecto en la carpeta propia de la cuenta, para no perder una renovacion
+-- de token que haya ocurrido mientras estaba en uso.
+-- ========================================================================
+CREATE TABLE IF NOT EXISTS cuentas (
+  id           TEXT PRIMARY KEY,
+  proveedor    TEXT NOT NULL,                      -- codex | claude
+  etiqueta     TEXT NOT NULL,
+  session_dir  TEXT NOT NULL,                       -- carpeta propia y real de esta cuenta
+  estado       TEXT NOT NULL DEFAULT 'conectando',  -- conectando | libre | asignada
+  project_id   TEXT,                                -- proyecto al que esta asignada ahora, si alguno
+  cuenta_email TEXT,
+  plan         TEXT,
+  archived     INTEGER NOT NULL DEFAULT 0,
+  created_at   TEXT NOT NULL,
+  updated_at   TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_cuentas_proveedor ON cuentas(proveedor, estado, archived);
+
+-- Misma forma que limites_proyecto, pero para cuentas del pool que todavia
+-- no estan asignadas a ningun proyecto (o para ver su ventana sin depender
+-- de que proyecto las tiene ahora mismo).
+CREATE TABLE IF NOT EXISTS limites_cuenta (
+  cuenta_id   TEXT NOT NULL,
+  proveedor   TEXT NOT NULL,
+  tipo        TEXT NOT NULL,
+  utilizacion REAL,
+  reinicia_en INTEGER,
+  estado      TEXT,
+  sobreuso    INTEGER NOT NULL DEFAULT 0,
+  visto_en    TEXT NOT NULL,
+  PRIMARY KEY (cuenta_id, proveedor, tipo)
+);
+
 CREATE TABLE IF NOT EXISTS events (
   id         INTEGER PRIMARY KEY AUTOINCREMENT,
   kind       TEXT NOT NULL,
@@ -598,6 +638,65 @@ class Store {
       'SELECT * FROM limites_proyecto WHERE project_id=? AND proveedor=? ORDER BY tipo'
     ).all(projectId, proveedor);
     return this.db.prepare('SELECT * FROM limites ORDER BY tipo').all();
+  }
+
+  // ---------- cuentas (bano/pool de sesiones de proveedor) ----------
+  crearCuenta({ id, proveedor, etiqueta, sessionDir }) {
+    const prov = String(proveedor || '').trim();
+    if (prov !== 'codex' && prov !== 'claude') throw new Error('proveedor debe ser codex o claude');
+    const et = String(etiqueta || '').trim();
+    if (!et) throw new Error('la cuenta necesita una etiqueta');
+    const ts = now();
+    this.db.prepare(`INSERT INTO cuentas (id,proveedor,etiqueta,session_dir,estado,created_at,updated_at)
+                     VALUES (?,?,?,?,'conectando',?,?)`)
+      .run(id, prov, et, sessionDir, ts, ts);
+    this.event('cuenta.creada', null, { cuenta_id: id, proveedor: prov, etiqueta: et });
+    return this.getCuenta(id);
+  }
+
+  getCuenta(id) {
+    return this.db.prepare('SELECT * FROM cuentas WHERE id = ?').get(id) || null;
+  }
+
+  listarCuentas(includeArchived = false) {
+    const sql = includeArchived
+      ? 'SELECT * FROM cuentas ORDER BY proveedor, created_at'
+      : 'SELECT * FROM cuentas WHERE archived = 0 ORDER BY proveedor, created_at';
+    return this.db.prepare(sql).all();
+  }
+
+  updateCuenta(id, fields) {
+    const allowed = ['etiqueta', 'estado', 'project_id', 'cuenta_email', 'plan', 'archived'];
+    const keys = Object.keys(fields);
+    const fuera = keys.filter((k) => !allowed.includes(k));
+    if (fuera.length) throw new Error(`campos no permitidos en updateCuenta: ${fuera.join(', ')}`);
+    if (!keys.length) return this.getCuenta(id);
+    const sets = keys.map((k) => `${k} = ?`).join(', ');
+    this.db.prepare(`UPDATE cuentas SET ${sets}, updated_at = ? WHERE id = ?`)
+      .run(...keys.map((k) => fields[k]), now(), id);
+    return this.getCuenta(id);
+  }
+
+  borrarCuenta(id) {
+    this.db.prepare('DELETE FROM cuentas WHERE id = ?').run(id);
+    this.db.prepare('DELETE FROM limites_cuenta WHERE cuenta_id = ?').run(id);
+  }
+
+  guardarLimiteCuenta(info, cuentaId, proveedor) {
+    if (!info || !info.rateLimitType || !cuentaId) return;
+    this.db.prepare(`INSERT INTO limites_cuenta
+      (cuenta_id,proveedor,tipo,utilizacion,reinicia_en,estado,sobreuso,visto_en)
+      VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(cuenta_id,proveedor,tipo) DO UPDATE SET
+      utilizacion=excluded.utilizacion,reinicia_en=excluded.reinicia_en,
+      estado=excluded.estado,sobreuso=excluded.sobreuso,visto_en=excluded.visto_en`)
+      .run(cuentaId, proveedor, String(info.rateLimitType),
+        typeof info.utilization === 'number' ? info.utilization : null,
+        Number(info.resetsAt) || null, String(info.status || ''), info.isUsingOverage ? 1 : 0, now());
+  }
+
+  listarLimitesCuenta(cuentaId, proveedor) {
+    return this.db.prepare('SELECT * FROM limites_cuenta WHERE cuenta_id=? AND proveedor=? ORDER BY tipo')
+      .all(cuentaId, proveedor);
   }
 
   // ---------- proyectos (pisos) ----------

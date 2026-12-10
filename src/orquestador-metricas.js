@@ -5,7 +5,10 @@
 const TARIFAS = {
   'gpt-6.1-sol': [2, 10, 0.1, 2.5],
   'gpt-6.1-terra': [1, 5, 0.05, 1.25],
-  'gpt-6-sol': [2, 10, 0.2, 2.5]
+  'gpt-6-sol': [2, 10, 0.2, 2.5],
+  // Confirmado con turno real (exit 0, respuesta correcta) el 2026-12-08;
+  // precio igual al de gpt-6.1-sol en la misma tabla Standard consultada.
+  'gpt-6.2-sol': [2, 10, 0.1, 2.5]
 };
 const FUENTE = 'https://developers.openai.com/api/docs/pricing?latest-pricing=standard&latest-pricing-expanded=true&site_locale=en';
 const numero = n => Number.isFinite(n) && n >= 0 ? n : null;

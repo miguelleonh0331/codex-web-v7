@@ -1,26 +1,601 @@
-(() => {
 'use strict';
-const $ = s => document.querySelector(s);
-const proyectoId = new URL(location.href).searchParams.get('projectId');
-const salas = { base: 'En espera', work: 'Ejecución y cola', sync: 'Correo pendiente', archive: 'Dependencias', blocked: 'Bloqueos y pruebas' };
-const estados = { idle: 'En espera', running: 'Ejecutando', queued: 'En cola', review: 'Coordinando', meeting: 'Correo pendiente', waiting: 'Esperando dependencia', quota: 'Esperando cuota', human: 'Prueba pendiente', error: 'Error' };
-const nodos = new Map();
-let datos = null, recibido = 0, cargando = false, tareaSeleccionada = null;
-function el(tag, texto, clase) { const e = document.createElement(tag); if (texto !== undefined) e.textContent = texto; if (clase) e.className = clase; return e; }
+/**
+ * Panel del orquestador: pestaña Equipo (vista gráfica compacta, estilo
+ * oficina con avatares 3D) + pestaña Costo (tiempo/tokens/USD por trabajo).
+ * Una sola fuente de datos: GET /api/orquestador?projectId=... . Nunca
+ * decide sala/estado por su cuenta: eso lo hace board-datos.js (compartido
+ * con la vista anterior y con sus tests).
+ */
+const $ = (sel) => document.querySelector(sel);
+let TOKEN = localStorage.getItem('v4token') || new URL(location.href).searchParams.get('token') || '';
+
+async function peticion(path, opts = {}) {
+  const res = await fetch(path, { ...opts, headers: { 'content-type': 'application/json', 'x-v4-token': TOKEN, ...(opts.headers || {}) } });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body.error || `HTTP ${res.status}`);
+  return body;
+}
+
+const ESTADO_EXPR = { idle: 'normal', queued: 'normal', running: 'piensa', review: 'escucha', meeting: 'escucha', waiting: 'curioso', human: 'alerta', quota: 'alerta', error: 'error' };
+const ESTADOS_GIRANDO = new Set(['running', 'review', 'meeting']);
+const ESTADO_TXT = { idle: 'En base', queued: 'Convocado', running: 'Ejecutando', review: 'Jefe Maestro coordina', meeting: 'Reunión', waiting: 'Esperando dependencia', human: 'Necesita tu respuesta', quota: 'Cuota agotada', error: 'Intento fallido' };
+const ROOM_TITULOS = { work: 'EJECUCIÓN Y COLA', sync: 'CORREO PENDIENTE', archive: 'DEPENDENCIAS', blocked: 'BLOQUEOS Y PRUEBAS' };
+
+let proyectoId = new URL(location.href).searchParams.get('projectId') || localStorage.getItem('orq-proyecto') || null;
+let seleccionado = null;
+let tareaSeleccionada = null;
+let ultimoTablero = null;
+let ultimosDatos = null, recibido = 0, cargando = false;
+let nodosBot = new Map();
+let nodo3dPorId = new Map();
+let salasDom = new Map();
+let projectsCache = [];
+const historialLog = [];
+
 function entero(n) { return Number(n || 0).toLocaleString('es-PE'); }
 function usd(n) { return '$' + Number(n || 0).toLocaleString('es-PE', { minimumFractionDigits: 4, maximumFractionDigits: 4 }); }
-function duracion(ms) { const s = Math.max(0, Math.floor(ms / 1000)); return `${String(Math.floor(s / 3600)).padStart(2,'0')}:${String(Math.floor(s / 60) % 60).padStart(2,'0')}:${String(s % 60).padStart(2,'0')}`; }
+function duracion(ms) { const s = Math.max(0, Math.floor(ms / 1000)); return `${String(Math.floor(s / 3600)).padStart(2, '0')}:${String(Math.floor(s / 60) % 60).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; }
 function fecha(s) { return s ? new Date(s).toLocaleString('es-PE') : '—'; }
-async function api(ruta) {
-  const token = localStorage.getItem('v4token') || '';
-  const res = await fetch(ruta, { headers: { 'x-v4-token': token }, cache: 'no-store' });
-  const d = await res.json();
-  if (!res.ok) throw new Error(res.status === 401 ? 'Vuelve al equipo e inicia sesión para abrir este panel.' : d.error || `HTTP ${res.status}`);
-  return d;
+function escapeHtml(s) { return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+
+// ------------------------------------------------------- cuenta / ventana de uso
+//
+// Reusa /api/providers?projectId=... (ya existe, ya probado) para mostrar
+// cuenta conectada y, cuando el CLI informó una ventana real (rate_limit_info
+// de Claude o de Codex), su % usado y cuenta regresiva real. "Créditos de
+// workspace agotados" es un caso distinto -saldo, no ventana- y NUNCA trae
+// una hora de reinicio real: aquí se detecta por el texto del bloqueo y se
+// avisa sin inventar un temporizador que no existe.
+
+const PATRON_CREDITOS = /out of credits|insufficient_quota|sin cr[eé]ditos|cr[eé]ditos agotados|refill/i;
+
+function formatoCuentaAtras(seg) {
+  if (seg == null) return null;
+  const h = Math.floor(seg / 3600), m = Math.floor((seg % 3600) / 60);
+  return h > 0 ? `${h}h ${m}min` : `${m}min`;
 }
-function tarjeta(titulo, valor, nota) { const d = el('div', undefined, 'metrica'); d.append(el('span', titulo), el('strong', valor), el('small', nota)); return d; }
-function pintarRelojes() {
-  if (!datos) return;
+
+function pintarLimite(l) {
+  const item = document.createElement('div'); item.className = 'limite-item';
+  const barra = document.createElement('div'); barra.className = 'limite-barra';
+  const pct = l.usado_pct;
+  if (pct != null) {
+    barra.classList.toggle('alto', pct >= 70 && pct < 90);
+    barra.classList.toggle('critico', pct >= 90);
+    const relleno = document.createElement('span'); relleno.style.width = Math.min(100, pct) + '%';
+    barra.append(relleno);
+  }
+  const txt = document.createElement('span');
+  const restante = formatoCuentaAtras(l.faltan_seg);
+  const fecha = l.reinicia_en ? new Date(l.reinicia_en * 1000).toLocaleString('es-PE', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : null;
+  txt.textContent = `${l.etiqueta}: ${pct != null ? pct + '%' : '?'}` + (restante ? ` · queda ${restante}` : '') + (fecha ? ` · ${fecha}` : '');
+  item.append(barra, txt);
+  return item;
+}
+
+async function cargarProveedor() {
+  const host = $('#cuenta-bar');
+  if (!proyectoId) { host.replaceChildren(); return; }
+  try {
+    const { proveedores: lista } = await peticion('/api/providers?projectId=' + encodeURIComponent(proyectoId));
+    const filas = [];
+    for (const p of lista) {
+      const conectado = p.conectado || (p.credenciales && p.credenciales.utilizable);
+      if (!conectado) continue;
+      const pill = document.createElement('span'); pill.className = 'cuenta-pill';
+      const nombreProveedor = p.etiqueta || (p.proveedor === 'claude' ? 'Claude' : p.proveedor);
+      pill.innerHTML = `${escapeHtml(nombreProveedor)}: <strong>${escapeHtml(p.cuenta || p.nombre || '—')}</strong>` + (p.plan ? ` (${escapeHtml(p.plan)})` : '');
+      filas.push(pill);
+      for (const l of (p.limites || [])) filas.push(pintarLimite(l));
+    }
+    // Alerta de créditos agotados: se detecta por el texto real del bloqueo
+    // de algún especialista EN ESTE MOMENTO, o -si ya se cancelo la tarea
+    // que fallo, cosa que no la deja en estado "bloqueado"- por el
+    // checkpoint de cualquier tarea reciente (ultimas 3h) que lo mencione.
+    // Nunca por un temporizador inventado.
+    const TRES_HORAS_MS = 3 * 60 * 60 * 1000;
+    const bloqueoCreditos = (ultimoTablero?.agentes || []).find((a) => a.bloqueo && PATRON_CREDITOS.test(a.bloqueo));
+    const tareaCreditos = !bloqueoCreditos && (ultimosDatos?.tasks || []).find((t) =>
+      t.checkpoint && PATRON_CREDITOS.test(t.checkpoint) && t.updated_at && (Date.now() - new Date(t.updated_at).getTime()) < TRES_HORAS_MS
+    );
+    if (bloqueoCreditos || tareaCreditos) {
+      const codex = lista.find((p) => p.proveedor === 'codex');
+      const alerta = document.createElement('span'); alerta.className = 'alerta-creditos';
+      const cuando = tareaCreditos ? ` (último intento ${new Date(tareaCreditos.updated_at).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' })})` : '';
+      alerta.textContent = `⚠ Créditos agotados${codex && codex.cuenta ? ' en ' + codex.cuenta : ''} — recarga manual, sin reinicio automático${cuando}`;
+      filas.push(alerta);
+    }
+    host.replaceChildren(...filas);
+  } catch (e) { host.replaceChildren(); }
+}
+
+// ------------------------------------------------------- baúl de cuentas
+//
+// Pool de sesiones de proveedor, independiente de los proyectos: se crean
+// aquí (OAuth con código en el navegador, igual que ya usan los proyectos)
+// y luego se asignan/reasignan a cualquier proyecto del mismo proveedor
+// cuando la cuenta activa se queda sin ventana. Una cuenta "libre" no
+// pertenece a ningún proyecto; "asignada" sí; "conectando" espera a que el
+// usuario autorice en su navegador.
+
+let loginEnCurso = null;
+
+function etiquetaProveedorCuenta(p) { return p === 'codex' ? 'ChatGPT (codex)' : 'Claude'; }
+
+async function cargarCuentas() {
+  const host = $('#lista-cuentas');
+  try {
+    const { cuentas } = await peticion('/api/cuentas');
+    pintarCuentas(cuentas);
+  } catch (e) {
+    host.textContent = 'Error cargando cuentas: ' + e.message;
+  }
+}
+
+function pintarCuentas(cuentas) {
+  const host = $('#lista-cuentas');
+  host.replaceChildren();
+  if (!cuentas.length) {
+    host.innerHTML = '<p class="cuenta-vacio">Todavía no hay cuentas en el baúl. Crea la primera arriba.</p>';
+    return;
+  }
+  for (const prov of ['codex', 'claude']) {
+    const grupo = cuentas.filter((c) => c.proveedor === prov);
+    if (!grupo.length) continue;
+    const titulo = document.createElement('div');
+    titulo.className = 'cuenta-grupo';
+    titulo.textContent = etiquetaProveedorCuenta(prov) + ` (${grupo.length})`;
+    host.append(titulo);
+    for (const c of grupo) host.append(filaCuenta(c));
+  }
+}
+
+function filaCuenta(c) {
+  const fila = document.createElement('div'); fila.className = 'cuenta-fila';
+  const etq = document.createElement('span'); etq.className = 'etiqueta'; etq.textContent = c.etiqueta;
+  const badge = document.createElement('span'); badge.className = 'estado-badge ' + c.estado; badge.textContent = c.estado;
+  const email = document.createElement('span'); email.className = 'email';
+  email.textContent = c.cuenta_email
+    ? c.cuenta_email + (c.plan ? ' · ' + c.plan : '')
+    : (c.estado === 'conectando' ? 'conectando…' : 'sin datos de cuenta');
+  const limites = document.createElement('span'); limites.className = 'limites-mini';
+  for (const l of (c.limites || [])) limites.append(pintarLimite(l));
+  const acciones = document.createElement('span'); acciones.className = 'acciones';
+
+  if (c.estado === 'asignada') {
+    const proy = projectsCache.find((p) => p.id === c.project_id);
+    const span = document.createElement('span'); span.className = 'email';
+    span.textContent = 'en: ' + (proy ? proy.name : c.project_id || '—');
+    acciones.append(span);
+    const liberar = document.createElement('button'); liberar.type = 'button'; liberar.textContent = 'Liberar';
+    liberar.onclick = () => liberarCuenta(c);
+    acciones.append(liberar);
+  } else if (c.estado === 'libre') {
+    if (proyectoId) {
+      const asignar = document.createElement('button'); asignar.type = 'button'; asignar.textContent = 'Asignar a este proyecto';
+      asignar.onclick = () => reasignarCuenta(c);
+      acciones.append(asignar);
+    }
+    const borrar = document.createElement('button'); borrar.type = 'button'; borrar.textContent = 'Eliminar';
+    borrar.onclick = () => borrarCuenta(c);
+    acciones.append(borrar);
+  } else {
+    const continuar = document.createElement('button'); continuar.type = 'button'; continuar.textContent = 'Continuar conexión';
+    continuar.onclick = () => iniciarLogin(c);
+    acciones.append(continuar);
+    const borrar = document.createElement('button'); borrar.type = 'button'; borrar.textContent = 'Cancelar';
+    borrar.onclick = () => borrarCuenta(c);
+    acciones.append(borrar);
+  }
+
+  fila.append(etq, badge, email, limites, acciones);
+  return fila;
+}
+
+async function reasignarCuenta(c) {
+  if (!proyectoId) return;
+  try {
+    await peticion(`/api/projects/${encodeURIComponent(proyectoId)}/reasignar-cuenta`, {
+      method: 'POST', body: JSON.stringify({ cuentaId: c.id })
+    });
+    registrar(`Cuenta "${c.etiqueta}" reasignada a este proyecto.`);
+    await cargarCuentas();
+    await cargarProveedor();
+  } catch (e) { alert('No se pudo reasignar: ' + e.message); }
+}
+
+async function liberarCuenta(c) {
+  if (!c.project_id) return;
+  try {
+    await peticion(`/api/projects/${encodeURIComponent(c.project_id)}/liberar-cuenta`, {
+      method: 'POST', body: JSON.stringify({ cuentaId: c.id })
+    });
+    registrar(`Cuenta "${c.etiqueta}" liberada al baúl.`);
+    await cargarCuentas();
+    await cargarProveedor();
+  } catch (e) { alert('No se pudo liberar: ' + e.message); }
+}
+
+async function borrarCuenta(c) {
+  if (!confirm(`¿Eliminar la cuenta "${c.etiqueta}" del baúl?`)) return;
+  try {
+    await peticion(`/api/cuentas/${encodeURIComponent(c.id)}`, { method: 'DELETE' });
+    if (loginEnCurso && loginEnCurso.cuentaId === c.id) detenerLoginEnCurso();
+    await cargarCuentas();
+  } catch (e) { alert('No se pudo eliminar: ' + e.message); }
+}
+
+function detenerLoginEnCurso() {
+  if (loginEnCurso && loginEnCurso.timer) clearInterval(loginEnCurso.timer);
+  loginEnCurso = null;
+  $('#login-en-curso').replaceChildren();
+}
+
+async function iniciarLogin(c) {
+  detenerLoginEnCurso();
+  const host = $('#login-en-curso');
+  const caja = document.createElement('div'); caja.className = 'login-caja';
+  caja.textContent = 'Iniciando conexión…';
+  host.replaceChildren(caja);
+  try {
+    if (c.proveedor === 'codex') {
+      const out = await peticion(`/api/cuentas/${encodeURIComponent(c.id)}/login/codex`, { method: 'POST', body: '{}' });
+      if (out.error) { caja.textContent = 'Error: ' + out.error; return; }
+      caja.innerHTML = `Abre <a href="${escapeHtml(out.url)}" target="_blank" rel="noopener">${escapeHtml(out.url)}</a> `
+        + `y escribe el código <code>${escapeHtml(out.codigo)}</code>. Esperando que lo autorices (se revisa solo)…`;
+      loginEnCurso = { cuentaId: c.id, proveedor: 'codex' };
+      loginEnCurso.timer = setInterval(async () => {
+        try {
+          const chk = await peticion(`/api/cuentas/${encodeURIComponent(c.id)}/login/codex/check`);
+          if (chk.listo) { detenerLoginEnCurso(); registrar(`Cuenta "${c.etiqueta}" conectada.`); await cargarCuentas(); }
+          else if (chk.error) { caja.textContent = 'Error: ' + chk.error; detenerLoginEnCurso(); }
+        } catch { /* red momentánea: reintenta en el próximo tick */ }
+      }, 3000);
+    } else {
+      const out = await peticion(`/api/cuentas/${encodeURIComponent(c.id)}/login/claude`, { method: 'POST', body: '{}' });
+      caja.innerHTML = `Abre <a href="${escapeHtml(out.url)}" target="_blank" rel="noopener">${escapeHtml(out.url)}</a>, `
+        + `autoriza y pega aquí el código que te dé:`;
+      const input = document.createElement('input'); input.type = 'text'; input.placeholder = 'Código de Claude';
+      const enviar = document.createElement('button'); enviar.type = 'button'; enviar.textContent = 'Enviar código'; enviar.style.marginTop = '6px';
+      enviar.onclick = async () => {
+        enviar.disabled = true;
+        try {
+          const r = await peticion(`/api/cuentas/${encodeURIComponent(c.id)}/login/claude/code`, {
+            method: 'POST', body: JSON.stringify({ codigo: input.value })
+          });
+          if (r.ok) { detenerLoginEnCurso(); registrar(`Cuenta "${c.etiqueta}" conectada.`); await cargarCuentas(); }
+          else { caja.append(document.createElement('br'), document.createTextNode('Error: ' + r.error)); enviar.disabled = false; }
+        } catch (e) { caja.append(document.createElement('br'), document.createTextNode('Error: ' + e.message)); enviar.disabled = false; }
+      };
+      caja.append(document.createElement('br'), input, document.createElement('br'), enviar);
+      loginEnCurso = { cuentaId: c.id, proveedor: 'claude' };
+    }
+  } catch (e) { caja.textContent = 'Error: ' + e.message; }
+}
+
+$('#cuentas-toggle').onclick = () => { $('#panel-cuentas').hidden = false; cargarCuentas(); };
+$('#cuentas-cerrar').onclick = () => { detenerLoginEnCurso(); $('#panel-cuentas').hidden = true; };
+$('#nueva-cuenta-crear').onclick = async () => {
+  const proveedor = $('#nueva-cuenta-proveedor').value;
+  const etiqueta = $('#nueva-cuenta-etiqueta').value.trim();
+  if (!etiqueta) { alert('Ponle una etiqueta a la cuenta.'); return; }
+  try {
+    const c = await peticion('/api/cuentas', { method: 'POST', body: JSON.stringify({ proveedor, etiqueta }) });
+    $('#nueva-cuenta-etiqueta').value = '';
+    await cargarCuentas();
+    await iniciarLogin(c);
+  } catch (e) { alert('No se pudo crear la cuenta: ' + e.message); }
+};
+
+function registrar(texto) {
+  historialLog.push({ hora: new Date().toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit', second: '2-digit' }), texto });
+  if (historialLog.length > 40) historialLog.shift();
+  $('#log').replaceChildren(...historialLog.slice(-6).reverse().map((e) => {
+    const div = document.createElement('div'); div.className = 'event';
+    const small = document.createElement('small'); small.textContent = e.hora;
+    div.append(small, document.createTextNode(e.texto)); return div;
+  }));
+}
+
+// --------------------------------------------------------------- arranque
+
+const reducido = matchMedia('(prefers-reduced-motion: reduce)').matches;
+$('#reducir-movimiento').checked = reducido || localStorage.getItem('orq-reducido') === '1';
+document.body.classList.toggle('reducido', $('#reducir-movimiento').checked);
+$('#reducir-movimiento').onchange = () => {
+  localStorage.setItem('orq-reducido', $('#reducir-movimiento').checked ? '1' : '0');
+  document.body.classList.toggle('reducido', $('#reducir-movimiento').checked);
+};
+
+function aplicarInspectorOculto(oculto) {
+  document.querySelector('.workspace').classList.toggle('sin-inspector', oculto);
+  $('#inspector-toggle').textContent = oculto ? 'Mostrar inspector' : 'Ocultar inspector';
+}
+aplicarInspectorOculto(localStorage.getItem('orq-inspector-oculto') === '1');
+$('#inspector-toggle').onclick = () => {
+  const oculto = !document.querySelector('.workspace').classList.contains('sin-inspector');
+  localStorage.setItem('orq-inspector-oculto', oculto ? '1' : '0');
+  aplicarInspectorOculto(oculto);
+};
+
+$('#actualizar').onclick = refrescar;
+
+// ------------------------------------------------------------- pestañas
+
+function mostrarPestana(costo) {
+  $('#vista-equipo').hidden = costo;
+  $('#vista-costo').hidden = !costo;
+  $('#tab-btn-equipo').classList.toggle('activo', !costo);
+  $('#tab-btn-equipo').setAttribute('aria-pressed', String(!costo));
+  $('#tab-btn-costo').classList.toggle('activo', costo);
+  $('#tab-btn-costo').setAttribute('aria-pressed', String(costo));
+}
+$('#tab-btn-equipo').onclick = () => mostrarPestana(false);
+$('#tab-btn-costo').onclick = () => mostrarPestana(true);
+
+// ---------------------------------------------------------- selector proyecto
+
+async function cargarProyectos() {
+  try {
+    const { projects } = await peticion('/api/projects');
+    projectsCache = projects;
+    const sel = $('#selector-proyecto');
+    sel.replaceChildren(...projects.map((p) => Object.assign(document.createElement('option'), { value: p.id, textContent: p.name })));
+    if (!proyectoId || !projects.some((p) => p.id === proyectoId)) proyectoId = projects[0]?.id || null;
+    if (proyectoId) sel.value = proyectoId;
+    sel.onchange = () => {
+      proyectoId = sel.value; localStorage.setItem('orq-proyecto', proyectoId);
+      seleccionado = null; tareaSeleccionada = null;
+      $('#detalle').hidden = true;
+      nodosBot.clear(); nodo3dPorId.clear(); salasDom.clear();
+      $('#room-host').replaceChildren(); $('#bots-base').replaceChildren();
+      refrescar();
+    };
+  } catch (e) { registrar('No se pudo listar proyectos: ' + e.message); }
+}
+
+// -------------------------------------------------------------- sondeo
+
+async function refrescar() {
+  if (!proyectoId) return;
+  if (cargando || document.hidden) return;
+  cargando = true;
+  try {
+    const datos = await peticion('/api/orquestador?projectId=' + encodeURIComponent(proyectoId));
+    ultimosDatos = datos; recibido = Date.now();
+    $('#proyecto-nombre').textContent = datos.project.name;
+    document.title = 'Orquestador · ' + datos.project.name;
+    const tablero = BoardDatos.construirTablero(datos);
+    tablero._rawTasks = datos.tasks; tablero._rawNotices = datos.notices;
+    ultimoTablero = tablero;
+    pintarTareas(tablero);
+    pintarCierre(tablero);
+    pintarMantenimiento(datos);
+    pintarSalas(tablero);
+    cargarProveedor();
+    if (seleccionado) renderInspector();
+    $('#footer-estado').textContent = 'proyecto activo · ' + new Date().toLocaleTimeString('es');
+    pintarCostoEstado('Actualizado ' + fecha(datos.metricas.generadoEn));
+    pintarResumen(datos); pintarModelos(datos); pintarTrabajos(datos); pintarAvisos(datos);
+    $('#cola-costo').textContent = `· ${datos.queue.running} en ejecución · ${datos.queue.pending} en cola · ${datos.queue.waiting} esperando cuota`;
+  } catch (e) {
+    registrar('Error leyendo el estado: ' + e.message);
+    pintarCostoEstado('Sin conexión: ' + e.message);
+  } finally { cargando = false; }
+}
+
+// ---------------------------------------------------------- tareas / cierre
+
+function pintarTareas(tablero) {
+  const tareas = tablero._rawTasks || [];
+  $('#task-count').textContent = tareas.length + ' tarea(s)';
+  $('#task-empty').hidden = tareas.length > 0;
+  $('#task-list').replaceChildren(...tareas.map((t) => {
+    const row = document.createElement('div'); row.className = 'task-row'; row.dataset.status = t.status;
+    const dep = (t.dependencies || []).length ? ' · depende: ' + t.dependencies.join(', ') : '';
+    const owner = (ultimoTablero.agentes.find((a) => a.id === t.owner_id) || {}).name || t.owner_id;
+    row.textContent = `${t.title} · ${owner} · ${BoardDatos.TASK_LABELS[t.status] || t.status}${t.nivel ? ' · ' + t.nivel : ''}${dep}`;
+    return row;
+  }));
+}
+
+function pintarCierre(tablero) {
+  const el = $('#cierre');
+  el.classList.toggle('ok', tablero.cierre.terminado);
+  if (tablero.cierre.terminado) { el.innerHTML = '✓ Encargo cerrado: validado y todo el equipo en base.'; return; }
+  if (!tablero.cierre.motivos.length) { el.textContent = 'Sin actividad todavía.'; return; }
+  el.innerHTML = '<strong>Qué falta para cerrar:</strong><ul>' + tablero.cierre.motivos.map((m) => `<li>${escapeHtml(m)}</li>`).join('') + '</ul>';
+}
+
+// --------------------------------------------------------- mantenimiento
+//
+// Cierra tareas atascadas (error/attention/blocked) o marca avisos como
+// resueltos, directamente desde el panel. Nunca reintenta ni marca algo
+// como completado: solo cancela (workflow.cancel, cascada a subtareas,
+// conserva historial) o resuelve el aviso (workflow.resolveNotice). Mismas
+// operaciones que ya usa Jefe Maestro, disparadas aquí por una persona.
+
+async function accionMantenimiento(boton, ruta, cuerpo, etiquetaOk) {
+  boton.disabled = true; const original = boton.textContent; boton.textContent = '…';
+  try {
+    await peticion(ruta, { method: 'POST', body: JSON.stringify(cuerpo) });
+    registrar(etiquetaOk);
+    await refrescar();
+  } catch (e) {
+    registrar('Error en mantenimiento: ' + e.message);
+    boton.disabled = false; boton.textContent = original;
+  }
+}
+
+function filaMantenimiento(texto, onClick, textoBoton) {
+  const fila = document.createElement('div'); fila.className = 'mant-item';
+  const span = document.createElement('span'); span.textContent = texto;
+  const boton = document.createElement('button'); boton.type = 'button'; boton.textContent = textoBoton;
+  boton.onclick = () => { if (confirm('¿Seguro? Esto no se puede deshacer.')) onClick(boton); };
+  fila.append(span, boton);
+  return fila;
+}
+
+function pintarMantenimiento(datos) {
+  const host = $('#mantenimiento-lista');
+  const tareas = (datos.tasks || []).filter((t) => ['error', 'attention', 'blocked'].includes(t.status));
+  const avisos = datos.notices || [];
+  const filas = [];
+  for (const t of tareas) {
+    const owner = (ultimoTablero?.agentes.find((a) => a.id === t.owner_id) || {}).name || t.owner_id;
+    filas.push(filaMantenimiento(
+      `[tarea] ${t.title} · ${owner} · ${BoardDatos.TASK_LABELS[t.status] || t.status}`,
+      (boton) => accionMantenimiento(boton, '/api/orquestador/tarea/cerrar', { projectId: proyectoId, taskId: t.id }, 'Tarea cerrada: ' + t.title),
+      'Cerrar'
+    ));
+  }
+  for (const n of avisos) {
+    filas.push(filaMantenimiento(
+      `[aviso] ${n.title}`,
+      (boton) => accionMantenimiento(boton, '/api/orquestador/aviso/resolver', { projectId: proyectoId, noticeId: n.id, response: 'Cerrado manualmente desde el panel.' }, 'Aviso resuelto: ' + n.title),
+      'Resolver'
+    ));
+  }
+  host.replaceChildren(...(filas.length ? filas : [Object.assign(document.createElement('p'), { className: 'mant-vacio', textContent: 'Nada que cerrar: sin tareas atascadas ni avisos pendientes.' })]));
+}
+
+// ----------------------------------------------------------- avatares 3D
+
+function nodoBot(agente) {
+  let n = nodosBot.get(agente.id);
+  if (!n) {
+    n = document.createElement('button'); n.type = 'button'; n.className = 'bot'; n.dataset.id = agente.id;
+    n.innerHTML = '<span class="avatar"></span><strong></strong><small></small><span class="ctx" hidden><span></span></span>';
+    n.onclick = () => { seleccionado = agente.id; pintarSeleccion(); renderInspector(); };
+    nodosBot.set(agente.id, n);
+    if (typeof Node3D !== 'undefined') nodo3dPorId.set(agente.id, Node3D.crear(n.querySelector('.avatar'), { tam: 40, cerebro: !!agente.esArquitecto }));
+  }
+  return n;
+}
+
+function pintarSeleccion() {
+  for (const [id, n] of nodosBot) { n.classList.toggle('selected', id === seleccionado); n.setAttribute('aria-pressed', String(id === seleccionado)); }
+}
+
+function pintarBot(n, agente) {
+  n.style.setProperty('--bot', agente.avatarColor || '#7fd4ff');
+  n.dataset.estado = agente.estado;
+  const estadoExpr = ESTADO_EXPR[agente.estado] || 'normal';
+  const nodo = nodo3dPorId.get(agente.id);
+  if (nodo && typeof Node3D !== 'undefined') Node3D.actualizar(nodo, { estado: estadoExpr, color: agente.avatarColor, esOro: !!agente.esArquitecto });
+  n.querySelector('strong').textContent = agente.name + (agente.esArquitecto ? ' ★' : '');
+  n.querySelector('small').textContent = ESTADO_TXT[agente.estado] || agente.estado;
+  const ctx = n.querySelector('.ctx');
+  if (agente.contexto && agente.contexto.pct != null) {
+    ctx.hidden = false; ctx.classList.toggle('alto', !!agente.contextoAlto);
+    ctx.querySelector('span').style.width = agente.contexto.pct + '%';
+    ctx.title = 'Contexto: ' + agente.contexto.pct + '%';
+  } else ctx.hidden = true;
+  n.setAttribute('aria-label', `${agente.name}: ${agente.room}, ${ESTADO_TXT[agente.estado] || agente.estado}`);
+}
+
+function pintarGrupo(contenedor, agentes) {
+  contenedor.replaceChildren(...agentes.map((a) => { const n = nodoBot(a); pintarBot(n, a); return n; }));
+  pintarEnlaces(contenedor, agentes.filter((a) => ESTADOS_GIRANDO.has(a.estado)));
+}
+
+function svgEnlaces(contenedor) {
+  let svg = contenedor.querySelector('svg.enlaces');
+  if (!svg) { svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.setAttribute('class', 'enlaces'); contenedor.prepend(svg); }
+  return svg;
+}
+
+function pintarEnlaces(contenedor, activos) {
+  const svg = svgEnlaces(contenedor);
+  if (activos.length < 2) { svg.replaceChildren(); return; }
+  const base = contenedor.getBoundingClientRect();
+  const centro = (a) => {
+    const n = nodosBot.get(a.id);
+    const r = n.querySelector('.avatar').getBoundingClientRect();
+    return { x: r.left + r.width / 2 - base.left, y: r.top + r.height / 2 - base.top, color: a.avatarColor || '#7fd4ff' };
+  };
+  const jefe = activos.find((a) => a.esArquitecto);
+  const pares = jefe ? activos.filter((a) => a !== jefe).map((a) => [jefe, a]) : activos.slice(1).map((a, i) => [activos[i], a]);
+  svg.replaceChildren();
+  for (const [a, b] of pares) {
+    const pa = centro(a), pb = centro(b);
+    const ns = 'http://www.w3.org/2000/svg';
+    const linea = document.createElementNS(ns, 'line');
+    linea.setAttribute('x1', pa.x); linea.setAttribute('y1', pa.y); linea.setAttribute('x2', pb.x); linea.setAttribute('y2', pb.y);
+    linea.setAttribute('stroke', pb.color);
+    svg.append(linea);
+    const particula = document.createElementNS(ns, 'circle');
+    particula.setAttribute('class', 'particula'); particula.setAttribute('r', '2.4'); particula.setAttribute('fill', pb.color); particula.setAttribute('style', `color:${pb.color}`);
+    const anim = document.createElementNS(ns, 'animateMotion');
+    anim.setAttribute('dur', (1.1 + Math.random() * 0.6).toFixed(2) + 's'); anim.setAttribute('repeatCount', 'indefinite');
+    anim.setAttribute('path', `M${pa.x},${pa.y} L${pb.x},${pb.y}`);
+    particula.append(anim); svg.append(particula);
+  }
+}
+
+function pintarSalas(tablero) {
+  const base = $('#bots-base');
+  pintarGrupo(base, tablero.agentes.filter((a) => a.room === 'base'));
+  const necesarias = tablero.salas;
+  for (const [key, el] of salasDom) if (!necesarias.has(key)) { el.remove(); salasDom.delete(key); registrar('Sala cerrada: ' + ROOM_TITULOS[key]); }
+  for (const key of necesarias) {
+    if (salasDom.has(key)) continue;
+    const el = document.createElement('div'); el.className = 'office-room' + (key === 'blocked' ? ' room-blocked' : '');
+    el.innerHTML = `<div class="office-room-title"><span>[ ${ROOM_TITULOS[key]} ]</span><span class="n"></span></div><div class="dock-bots"></div>`;
+    $('#room-host').append(el); salasDom.set(key, el); registrar('Sala abierta: ' + ROOM_TITULOS[key]);
+  }
+  for (const key of necesarias) {
+    const el = salasDom.get(key);
+    const aqui = tablero.agentes.filter((a) => a.room === key);
+    el.querySelector('.n').textContent = aqui.length + ' bot(s)';
+    pintarGrupo(el.querySelector('.dock-bots'), aqui);
+  }
+  $('#room-count').textContent = necesarias.size + ' sala(s) abierta(s)';
+  $('#empty-site').hidden = (tablero._rawTasks || []).length > 0;
+  pintarSeleccion();
+}
+
+// -------------------------------------------------------------- inspector
+
+function campo(dt, valor) {
+  const d1 = document.createElement('dt'); d1.textContent = dt;
+  const d2 = document.createElement('dd');
+  if (valor === null || valor === undefined || valor === '') { d2.textContent = 'No disponible'; d2.className = 'nodisp'; }
+  else d2.textContent = valor;
+  return [d1, d2];
+}
+
+function renderInspector() {
+  const tablero = ultimoTablero;
+  const agente = tablero && tablero.agentes.find((a) => a.id === seleccionado);
+  if (!agente) { $('#agent-name').textContent = 'Ninguno'; $('#detail').textContent = 'Pulsa un bot para inspeccionarlo.'; $('#campos').replaceChildren(); return; }
+  $('#bot-id').textContent = agente.id;
+  $('#agent-name').textContent = agente.name;
+  $('#detail').textContent = `Sala: ${ROOM_TITULOS[agente.room] || 'Base'} · ${ESTADO_TXT[agente.estado] || agente.estado}`;
+  const campos = [];
+  campos.push(campo('IDENTIDAD', `${agente.name}${agente.esArquitecto ? ' (Jefe Maestro)' : ''}`));
+  campos.push(campo('ROL', agente.area));
+  campos.push(campo('PROVEEDOR / MODELO', [agente.proveedor, agente.model, agente.effort].filter(Boolean).join(' · ') || null));
+  campos.push(campo('TAREA ACTUAL', agente.tareaFoco ? `${agente.tareaFoco.title} (${BoardDatos.TASK_LABELS[agente.tareaFoco.status] || agente.tareaFoco.status})` : null));
+  campos.push(campo('OBJETIVO DE LA TAREA', agente.tareaFoco ? agente.tareaFoco.acceptance : null));
+  campos.push(campo('ESTADO Y UBICACIÓN', `${ESTADO_TXT[agente.estado] || agente.estado} · ${agente.room}`));
+  campos.push(campo('DEPENDENCIAS / BLOQUEO', agente.bloqueo));
+  campos.push(campo('REUNIÓN EN CURSO', agente.detalle));
+  campos.push(campo('CONTEXTO', agente.contexto ? `${agente.contexto.usado ?? '?'} / ${agente.contexto.ventana ?? '?'} (${agente.contexto.pct ?? '?'}%)` : null));
+  campos.push(campo('EVIDENCIA / RESULTADO', agente.tareaFoco ? (agente.tareaFoco.evidence || agente.tareaFoco.result) : null));
+  campos.push(campo('ÚLTIMA ACTUALIZACIÓN DE LA TAREA', agente.tareaFoco ? agente.tareaFoco.actualizada : null));
+  campos.push(campo('RESERVAS DE ARCHIVO', agente.reservas.length ? agente.reservas.map((r) => r.path).join('\n') : null));
+  $('#campos').replaceChildren(...campos.flat());
+}
+
+// ------------------------------------------------------------ pestaña Costo
+// (misma lógica que ya corría en este servidor, solo reubicada bajo tab)
+
+function pintarCostoEstado(txt) { $('#estado-costo').textContent = txt; }
+
+function tarjeta(titulo, valor, nota) { const d = document.createElement('div'); d.className = 'metrica'; const s = document.createElement('span'); s.textContent = titulo; const st = document.createElement('strong'); st.textContent = valor; const sm = document.createElement('small'); sm.textContent = nota; d.append(s, st, sm); return d; }
+
+function pintarResumen(datos) {
   const m = datos.metricas, total = m.total, delta = Math.max(0, Date.now() - recibido);
   $('#resumen').replaceChildren(
     tarjeta('Tiempo activo del proyecto', duracion(total.ejecucionMs + (total.enCurso ? delta : 0)), 'Sin duplicar ejecuciones paralelas'),
@@ -28,100 +603,82 @@ function pintarRelojes() {
     tarjeta('Tokens registrados', entero(total.entrada + total.salida + total.cache), `${total.sinTokens} registro(s) con consumo pendiente/no informado`),
     tarjeta('USD equivalente', (total.sinCoste ? '≥ ' : '') + usd(total.totalUsd), `${usd(total.informadoUsd)} informados + ${usd(total.estimadoUsd)} estimados${total.sinCoste ? ' · total parcial' : ''}`)
   );
-  for (const t of m.trabajos) {
-    const r = document.getElementById('trabajo-' + t.id);
-    if (!r) continue;
-    r.querySelector('[data-reloj]').textContent = t.inicio ? duracion(t.transcurridoMs + (!t.fin ? delta : 0)) : 'Sin iniciar';
-    r.querySelector('[data-horas]').textContent = duracion(t.agentesMs + t.enCurso * delta);
-  }
 }
-function pintarModelos() {
+
+function pintarModelos(datos) {
   const body = $('#modelos'); body.replaceChildren();
   for (const m of datos.metricas.total.modelos) {
-    const tr = el('tr');
-    for (const v of [m.proveedor === 'codex' ? 'ChatGPT / Codex' : m.proveedor, m.modelo, entero(m.entrada), entero(m.cache), entero(m.salida), usd(m.informadoUsd), usd(m.estimadoUsd), m.sinCoste || m.sinTokens ? `Parcial · ${m.sinCoste} sin coste · ${m.sinTokens} sin tokens` : 'Registrado']) tr.append(el('td', v));
+    const tr = document.createElement('tr');
+    for (const v of [m.proveedor === 'codex' ? 'ChatGPT / Codex' : m.proveedor, m.modelo, entero(m.entrada), entero(m.cache), entero(m.salida), usd(m.informadoUsd), usd(m.estimadoUsd), m.sinCoste || m.sinTokens ? `Parcial · ${m.sinCoste} sin coste · ${m.sinTokens} sin tokens` : 'Registrado']) {
+      const td = document.createElement('td'); td.textContent = v; tr.append(td);
+    }
     body.append(tr);
   }
-  if (!body.children.length) { const td = el('td', 'Todavía no hay consumo registrado.'); td.colSpan = 8; const tr = el('tr'); tr.append(td); body.append(tr); }
+  if (!body.children.length) { const tr = document.createElement('tr'); const td = document.createElement('td'); td.textContent = 'Todavía no hay consumo registrado.'; td.colSpan = 8; tr.append(td); body.append(tr); }
   $('#nota-coste').textContent = datos.metricas.nota + (datos.metricas.historicoParcial ? ' Hay historial anterior al registro detallado de intentos.' : '');
   $('#tarifas').href = datos.metricas.tarifas.fuente;
   $('#tarifas').textContent = 'tarifas consultadas el ' + datos.metricas.tarifas.fecha;
 }
-function pintarEquipo() {
-  const tablero = BoardDatos.construirTablero(datos);
-  const ids = new Set(tablero.agentes.map(a => a.id));
-  for (const [id, n] of nodos) if (!ids.has(id)) { Node3D.destruir(n.handle); nodos.delete(id); }
-  const host = $('#salas'); host.replaceChildren();
-  for (const [key, titulo] of Object.entries(salas)) {
-    const agentes = tablero.agentes.filter(a => a.room === key);
-    if (!agentes.length) continue;
-    const sala = el('div', undefined, 'sala'), grupo = el('div', undefined, 'agentes'); sala.append(el('h3', `${titulo} · ${agentes.length}`), grupo);
-    for (const a of agentes) {
-      let n = nodos.get(a.id);
-      if (!n) {
-        const card = el('article', undefined, 'agente'), avatar = el('div', undefined, 'avatar'), name = el('strong'), estado = el('small');
-        card.append(avatar, name, estado);
-        n = { card, name, estado, handle: Node3D.crear(avatar, { tam: 68, esOro: a.esArquitecto, cerebro: a.esArquitecto }) };
-        nodos.set(a.id,n);
-      }
-      n.name.textContent = a.name; n.estado.textContent = estados[a.estado] || a.estado; n.card.dataset.estado = a.estado;
-      n.card.title = [a.area, a.model, a.bloqueo, ...a.tareas.map(t => t.title)].filter(Boolean).join('\n');
-      Node3D.actualizar(n.handle, { estado: a.estado === 'running' ? 'piensa' : ['human','quota','error'].includes(a.estado) ? 'alerta' : 'normal', color: a.avatarColor, esOro: a.esArquitecto });
-      grupo.append(n.card);
-    }
-    host.append(sala);
-  }
-  if (!tablero.agentes.length) host.append(el('p', 'Este proyecto todavía no tiene especialistas.'));
-}
-function pintarTrabajos() {
+
+function pintarTrabajos(datos) {
   const body = $('#trabajos'); body.replaceChildren();
-  const porId = new Map(datos.metricas.trabajos.map(t => [t.id,t]));
-  // Padres junto a sus subtareas; un ciclo de datos no bloquea la vista.
+  const porId = new Map(datos.metricas.trabajos.map((t) => [t.id, t]));
   const orden = [], vistos = new Set();
   function agregar(t) { if (vistos.has(t.id)) return; vistos.add(t.id); orden.push(t); for (const hijo of porId.values()) if (hijo.parent_id === t.id) agregar(hijo); }
   for (const t of porId.values()) if (!t.parent_id || !porId.has(t.parent_id)) agregar(t);
   for (const t of porId.values()) agregar(t);
   for (const t of orden) {
-    const tr = el('tr', undefined, t.parent_id ? 'subtarea' : ''); tr.id = 'trabajo-' + t.id;
+    const tr = document.createElement('tr'); if (t.parent_id) tr.className = 'subtarea'; tr.id = 'trabajo-' + t.id;
     if (tareaSeleccionada === t.id) tr.classList.add('selected');
-    const td = el('td'), b = el('button', (t.parent_id ? '↳ ' : '') + t.title); b.type = 'button'; b.onclick = () => seleccionar(t.id); td.append(b); tr.append(td);
-    tr.append(el('td', BoardDatos.TASK_LABELS[t.status] || t.status), el('td', fecha(t.inicio)), el('td', fecha(t.fin)));
-    const reloj = el('td'), horas = el('td'); reloj.dataset.reloj = ''; horas.dataset.horas = ''; tr.append(reloj,horas);
-    tr.append(el('td', entero(t.entrada+t.cache+t.salida) + (t.sinTokens ? ' · parcial' : '')), el('td', (t.sinCoste ? '≥ ' : '') + usd(t.totalUsd)));
+    const td = document.createElement('td'); const b = document.createElement('button'); b.type = 'button'; b.textContent = (t.parent_id ? '↳ ' : '') + t.title; b.onclick = () => seleccionarTrabajo(t.id); td.append(b); tr.append(td);
+    for (const v of [BoardDatos.TASK_LABELS[t.status] || t.status, fecha(t.inicio), fecha(t.fin)]) { const c = document.createElement('td'); c.textContent = v; tr.append(c); }
+    const reloj = document.createElement('td'), horas = document.createElement('td'); reloj.dataset.reloj = ''; horas.dataset.horas = ''; tr.append(reloj, horas);
+    const tok = document.createElement('td'); tok.textContent = entero(t.entrada + t.cache + t.salida) + (t.sinTokens ? ' · parcial' : ''); tr.append(tok);
+    const costo = document.createElement('td'); costo.textContent = (t.sinCoste ? '≥ ' : '') + usd(t.totalUsd); tr.append(costo);
     body.append(tr);
   }
-  if (!orden.length) { const tr = el('tr'), td = el('td','Todavía no hay trabajos registrados.'); td.colSpan=8; tr.append(td); body.append(tr); }
+  if (!orden.length) { const tr = document.createElement('tr'); const td = document.createElement('td'); td.textContent = 'Todavía no hay trabajos registrados.'; td.colSpan = 8; tr.append(td); body.append(tr); }
 }
-async function seleccionar(id) {
+
+function pintarAvisos(datos) {
+  $('#avisos').replaceChildren(...(datos.notices.length ? datos.notices.map((n) => { const a = document.createElement('article'); a.className = 'aviso'; const s = document.createElement('strong'); s.textContent = n.title; const p = document.createElement('p'); p.textContent = n.body; a.append(s, p); return a; }) : [Object.assign(document.createElement('p'), { textContent: 'Sin avisos pendientes.' })]));
+}
+
+async function seleccionarTrabajo(id) {
   tareaSeleccionada = id;
-  const tarea = datos.tasks.find(t => t.id === id); if (!tarea) return;
+  const tarea = (ultimosDatos?.tasks || []).find((t) => t.id === id); if (!tarea) return;
   $('#detalle').hidden = false; $('#detalle-titulo').textContent = tarea.title;
   $('#detalle-criterios').textContent = 'Criterios: ' + (tarea.acceptance || 'No informados');
-  $('#detalle-evidencia').textContent = [tarea.checkpoint,tarea.result,tarea.evidence].filter(Boolean).join('\n\n') || 'Sin evidencia registrada.';
+  $('#detalle-evidencia').textContent = [tarea.checkpoint, tarea.result, tarea.evidence].filter(Boolean).join('\n\n') || 'Sin evidencia registrada.';
   try {
-    const d = await api('/api/workflow/output?projectId=' + encodeURIComponent(proyectoId) + '&taskId=' + encodeURIComponent(id));
-    if (tareaSeleccionada === id) $('#detalle-salida').textContent = d.output.map(o => `[${o.created_at}] ${o.text}`).join('\n') || 'Sin salida registrada.';
+    const d = await peticion('/api/workflow/output?projectId=' + encodeURIComponent(proyectoId) + '&taskId=' + encodeURIComponent(id));
+    if (tareaSeleccionada === id) $('#detalle-salida').textContent = d.output.map((o) => `[${o.created_at}] ${o.text}`).join('\n') || 'Sin salida registrada.';
   } catch (e) { if (tareaSeleccionada === id) $('#detalle-salida').textContent = e.message; }
 }
-async function refrescar() {
-  if (!proyectoId) { $('#error').hidden = false; $('#error').textContent = 'Abre Orquestador desde un proyecto del equipo.'; return; }
-  if (cargando || document.hidden) return;
-  cargando = true;
-  try {
-    datos = await api('/api/orquestador?projectId=' + encodeURIComponent(proyectoId)); recibido = Date.now();
-    $('#proyecto').textContent = datos.project.name; document.title = 'Orquestador · ' + datos.project.name;
-    $('#estado').textContent = 'Actualizado ' + fecha(datos.metricas.generadoEn); $('#error').hidden = true;
-    $('#cola').textContent = `· ${datos.queue.running} en ejecución · ${datos.queue.pending} en cola · ${datos.queue.waiting} esperando cuota`;
-    pintarEquipo(); pintarModelos(); pintarTrabajos(); pintarRelojes();
-    const avisos = datos.notices.map(n => { const a=el('article',undefined,'aviso'); a.append(el('strong',n.title),el('p',n.body)); return a; });
-    $('#avisos').replaceChildren(...(avisos.length ? avisos : [el('p','Sin avisos pendientes.')]));
-    if (tareaSeleccionada) seleccionar(tareaSeleccionada);
-  } catch (e) { $('#error').hidden=false; $('#error').textContent=e.message; $('#estado').textContent='Sin conexión: los contadores muestran la última foto recibida.'; datos=null; }
-  finally { cargando=false; }
-}
-$('#reducir-movimiento').checked = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-$('#refrescar').onclick = refrescar;
-document.addEventListener('visibilitychange', () => { if (!document.hidden) refrescar(); });
-refrescar(); setInterval(refrescar,5000); setInterval(() => { if (!document.hidden) pintarRelojes(); },1000);
 
+function pintarRelojesLive() {
+  if (!ultimosDatos) return;
+  const m = ultimosDatos.metricas, total = m.total, delta = Math.max(0, Date.now() - recibido);
+  const strongs = $('#resumen')?.children;
+  if (strongs && strongs.length === 4) {
+    strongs[0].querySelector('strong').textContent = duracion(total.ejecucionMs + (total.enCurso ? delta : 0));
+    strongs[1].querySelector('strong').textContent = duracion(total.agentesMs + total.enCurso * delta);
+  }
+  for (const t of m.trabajos) {
+    const r = document.getElementById('trabajo-' + t.id); if (!r) continue;
+    const reloj = r.querySelector('[data-reloj]'), horas = r.querySelector('[data-horas]');
+    if (reloj) reloj.textContent = t.inicio ? duracion(t.transcurridoMs + (!t.fin ? delta : 0)) : 'Sin iniciar';
+    if (horas) horas.textContent = duracion(t.agentesMs + t.enCurso * delta);
+  }
+}
+
+// --------------------------------------------------------------- arranque
+
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refrescar(); });
+
+(async function iniciar() {
+  await cargarProyectos();
+  await refrescar();
+  setInterval(refrescar, 5000);
+  setInterval(() => { if (!document.hidden) pintarRelojesLive(); }, 1000);
 })();

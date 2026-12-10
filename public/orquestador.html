@@ -1,13 +1,251 @@
 <!doctype html>
 <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Orquestador · Proyecto</title><link rel="stylesheet" href="/orquestador.css?v=1"></head>
-<body><header><div><small>ORQUESTADOR / PROYECTO</small><h1 id="proyecto">Cargando proyecto…</h1></div><div class="controls"><label><input id="reducir-movimiento" type="checkbox"> Reducir movimiento</label><button id="refrescar" type="button">Actualizar</button><a href="/">Volver al equipo</a></div></header>
-<main><p id="estado" role="status">Conectando…</p><p id="error" role="alert" hidden></p>
-<section aria-label="Resumen del proyecto" id="resumen" class="resumen"></section>
-<p class="nota">Tiempo activo = intervalos de ejecución sin duplicar agentes en paralelo. Horas de agentes = suma del tiempo de cada agente. Cada trabajo mide desde su primera ejecución hasta su cierre, incluidas esperas.</p>
-<section><h2>Equipo y orquestación <small id="cola"></small></h2><p class="nota">Las salas representan el estado registrado de tareas y agentes; no implican una reunión ni conexión directa entre ellos.</p><div id="salas" class="salas"></div></section>
-<section><h2>Consumo por proveedor y modelo</h2><div class="table-scroll"><table><thead><tr><th>Proveedor</th><th>Modelo</th><th>Entrada</th><th>Caché</th><th>Salida</th><th>USD informados</th><th>USD estimados</th><th>Cobertura</th></tr></thead><tbody id="modelos"></tbody></table></div><p id="nota-coste" class="nota"></p><p class="nota">Referencia de estimación: API Standard, USD por millón de tokens, <a id="tarifas" target="_blank" rel="noopener noreferrer">tarifas consultadas</a>. Una membresía no se factura por estos importes.</p></section>
-<section><h2>Trabajos y subtareas</h2><p class="nota">Los importes y horas de un trabajo incluyen sus subtareas. No sumar padres e hijos: el resumen del proyecto cuenta cada ejecución una sola vez.</p><div class="table-scroll"><table><thead><tr><th>Trabajo</th><th>Estado</th><th>Inicio</th><th>Fin</th><th>Transcurrido</th><th>Horas agentes</th><th>Tokens registrados</th><th>USD equivalente</th></tr></thead><tbody id="trabajos"></tbody></table></div></section>
-<section id="detalle" hidden><h2 id="detalle-titulo"></h2><p id="detalle-criterios"></p><pre id="detalle-evidencia"></pre><h3>Última salida registrada</h3><pre id="detalle-salida"></pre></section>
-<section><h2>Avisos de este proyecto</h2><div id="avisos"></div><p class="nota">Responde las pruebas pendientes desde «Trabajo y avisos» en el equipo.</p></section>
-</main><script src="/board-datos.js?v=1"></script><script src="/node3d.js?v=1"></script><script src="/orquestador.js?v=1"></script></body></html>
+<title>Orquestador · consola</title>
+<style>
+:root{color-scheme:dark;font-family:Consolas,'Cascadia Code','Courier New',monospace;background:#080d12;color:#c4d2dd;font-size:16px}
+*{box-sizing:border-box}
+body{margin:0;padding:18px}
+button,select,input{font:inherit;color:inherit;background:#101d28;border:1px solid #354858;border-radius:0;padding:6px 10px;cursor:pointer}
+button:hover{background:#1d3443}
+button:disabled{opacity:.4;cursor:default}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid #8af3c3;outline-offset:2px}
+a{color:#8af3c3}
+.terminal{max-width:1320px;margin:0 auto;border:1px solid #415565;background:#0b141e;box-shadow:0 20px 70px #0005}
+.titlebar{display:flex;align-items:center;gap:12px;padding:10px 14px;background:#1a2936;border-bottom:1px solid #415565;font-size:14px}
+.titlebar a{text-decoration:none;color:#9cd8ef}
+.terminal-icon{background:#9cd8ef;color:#08131c;padding:1px 5px;font-weight:bold}
+.toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 14px;font-size:13px;border-bottom:1px solid #2e4050}
+.toolbar label{display:flex;align-items:center;gap:5px;color:#90a5b6}
+.toolbar .sep{flex:1}
+.cuenta-bar{display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;padding:7px 14px;border-bottom:1px solid #2e4050;background:#0d1620;font-size:12px}
+.cuenta-pill{color:#90a5b6}
+.cuenta-pill strong{color:#c4d2dd;font-weight:normal}
+.limite-item{display:flex;align-items:center;gap:6px;color:#90a5b6}
+.limite-barra{width:70px;height:6px;background:#1c2c38;position:relative;overflow:hidden}
+.limite-barra span{display:block;height:100%;background:#8af3c3}
+.limite-barra.alto span{background:#f4c778}
+.limite-barra.critico span{background:#ff9294}
+.alerta-creditos{display:flex;align-items:center;gap:6px;color:#ff9294;border:1px solid #6b3b3b;background:#1f131355;padding:2px 8px}
+.panel-overlay{position:fixed;inset:0;background:#02060a99;display:flex;align-items:flex-start;justify-content:center;padding:40px 16px;z-index:50;overflow:auto}
+.panel-overlay[hidden]{display:none}
+.panel-cuentas{width:100%;max-width:760px;background:#0b141e;border:1px solid #415565;box-shadow:0 20px 70px #0008}
+.panel-cuentas header{display:flex;align-items:center;gap:10px;padding:10px 14px;background:#1a2936;border-bottom:1px solid #415565}
+.panel-cuentas header h2{margin:0;font-size:14px;font-weight:normal;flex:1;color:#c4d2dd}
+.panel-body{padding:12px 14px;max-height:72vh;overflow:auto}
+.crear-cuenta{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding-bottom:12px;margin-bottom:12px;border-bottom:1px solid #2e4050}
+.crear-cuenta input{flex:1;min-width:140px}
+.cuenta-grupo{font-size:12px;color:#7798b1;margin:14px 0 6px;text-transform:uppercase;letter-spacing:.04em}
+.cuenta-fila{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid #1c2c38;font-size:13px}
+.cuenta-fila .etiqueta{min-width:140px;color:#c4d2dd}
+.cuenta-fila .email{color:#7798b1;font-size:12px}
+.cuenta-fila .estado-badge{font-size:11px;padding:2px 7px;border:1px solid #354858}
+.cuenta-fila .estado-badge.libre{color:#8af3c3;border-color:#2f6b52}
+.cuenta-fila .estado-badge.asignada{color:#f4c778;border-color:#6b5938}
+.cuenta-fila .estado-badge.conectando{color:#9cd8ef;border-color:#2a5466}
+.cuenta-fila .limites-mini{display:flex;gap:10px}
+.cuenta-fila .acciones{display:flex;gap:6px;margin-left:auto}
+.cuenta-fila .acciones button{font-size:11px;padding:3px 8px}
+.cuenta-vacio{color:#6e8fa7;font-size:13px;padding:8px 0}
+.login-caja{margin-top:10px;padding:10px;border:1px dashed #354858;font-size:12px;color:#a6bac9}
+.login-caja code{background:#1c2c38;padding:2px 6px;color:#8af3c3;font-size:13px}
+.login-caja input{margin-top:6px;width:100%}
+.reasignar-caja{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px;padding:8px;background:#0d1620;border:1px solid #2e4050}
+.reasignar-caja select{flex:1;min-width:160px}
+.main-tabs{display:flex;gap:2px;padding:0 14px;border-bottom:1px solid #2e4050;background:#0b1821}
+.main-tab-btn{background:none;border:0;border-bottom:2px solid transparent;color:#7798b1;padding:9px 14px;font-size:13px;border-radius:0}
+.main-tab-btn:hover{color:#c4d2dd}
+.main-tab-btn.activo{color:#8af3c3;border-bottom-color:#8af3c3}
+.section-title{font-size:13px;padding:8px 13px;display:flex;justify-content:space-between;gap:10px;background:#101f2a;border-bottom:1px solid #263a48;color:#99b0c2}
+.task-board{padding:9px 13px;background:#0b1821;border-bottom:1px solid #2e4050;max-height:150px;overflow:auto}
+.task-row{font-size:12px;color:#a6bac9;line-height:1.7}
+.task-row[data-status=done]{color:#87cdb1}
+.task-row[data-status=error],.task-row[data-status=attention]{color:#f09999}
+.task-empty{color:#6e8fa7;font-size:13px;margin:6px 0}
+.cierre{font-size:13px;padding:8px 13px;border-bottom:1px solid #2e4050}
+.cierre.ok{color:#8af3c3}
+.cierre ul{margin:4px 0 0;padding-left:18px;color:#d7a8a8}
+.mantenimiento{padding:8px 13px;border-bottom:1px solid #2e4050;font-size:12px}
+.mantenimiento summary{cursor:pointer;color:#90a5b6}
+.mant-item{display:flex;align-items:center;gap:8px;padding:5px 0;border-bottom:1px solid #1c2c38}
+.mant-item span{flex:1;color:#a6bac9;overflow-wrap:anywhere}
+.mant-item button{font-size:11px;padding:3px 8px;color:#f4c778;border-color:#6b5938}
+.mant-item button:hover{background:#2a2415}
+.mant-item button:disabled{color:#6e8fa7;border-color:#354858}
+.mant-vacio{color:#6e8fa7;padding:4px 0}
+.canvas{padding:12px;min-height:420px}
+.dock{border:1px dashed #294759;background:#10212c33;padding:8px 10px;margin-bottom:10px}
+.dock-label{font-size:12px;color:#6e8fa7;letter-spacing:1px;margin-bottom:6px}
+.dock-bots{display:flex;flex-wrap:wrap;gap:10px;position:relative}
+.room-list{display:flex;flex-direction:column;gap:10px}
+.office-room{border:1px solid #2b465a;background:#10212c55;padding:8px 10px;animation:room-created .4s steps(6) both}
+.office-room.room-blocked{border-color:#554937}
+.office-room-title{font-size:12px;color:#83a1b9;letter-spacing:.3px;display:flex;justify-content:space-between}
+.office-room .dock-bots{margin-top:7px}
+.bot{width:118px;text-align:center;color:var(--bot,#adc7df);cursor:pointer;background:none;border:1px solid transparent;padding:4px 0;position:relative;z-index:1}
+.bot:hover{background:#213a4b66}
+.bot.selected{border:1px dashed var(--bot,#adc7df);background:#19334344}
+.bot .avatar{display:block;width:40px;height:46px;margin:2px auto;position:relative;filter:drop-shadow(0 0 5px var(--bot,#7fd4ff))}
+.bot .avatar canvas{display:block;margin:0 auto}
+.enlaces{position:absolute;inset:0;pointer-events:none;overflow:visible}
+.enlaces line{stroke-width:1.2;opacity:.55}
+.enlaces circle.particula{filter:drop-shadow(0 0 3px currentColor)}
+.bot strong{display:block;font-size:12px;font-weight:normal;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bot small{display:block;font-size:11px;color:#8da5b7}
+.bot[data-estado=running] small,.bot[data-estado=review] small{color:#82edbf}
+.bot[data-estado=human] small,.bot[data-estado=quota] small,.bot[data-estado=error] small{color:#f4c778}
+.bot[data-estado=waiting] small,.bot[data-estado=meeting] small{color:#b4a1f2}
+.bot[data-estado=error] small{color:#ff9294}
+.bot .ctx{display:block;height:3px;background:#23384a;margin:3px 10px 0}
+.bot .ctx span{display:block;height:100%;background:#789fc5}
+.bot .ctx.alto span{background:#f09999}
+.empty-site{color:#6e8fa7;font-size:13px;padding:16px;text-align:center}
+.empty-site strong{display:block;color:#91acbf;font-weight:normal;margin-bottom:4px}
+.inspector{border-left:1px solid #2e4050;min-width:0;background:#0d1924}
+.inspector-content{padding:12px 14px}
+.eyebrow{font-size:12px;color:#7798b1;letter-spacing:1px}
+.inspector h2{font-size:16px;color:#a6e3fc;font-weight:normal;margin:8px 0}
+.inspector p{font-size:13px;line-height:1.5;margin:6px 0;color:#9eb2c2}
+.fields{font-size:13px;line-height:1.5;border-top:1px dashed #294050;margin:10px 0 0;padding-top:8px}
+.fields dt{color:#6e8fa7;font-size:11px;margin-top:7px}
+.fields dd{margin:0;overflow-wrap:anywhere;white-space:pre-wrap}
+.fields dd.nodisp{color:#5c7488;font-style:italic}
+.log{border-top:1px solid #2e4050;padding:9px 14px;font-size:12px;max-height:110px;overflow:auto;background:#080f17}
+.event{line-height:1.6;color:#9cb4c7}
+.event small{font-size:11px;color:#62819a;margin-right:10px}
+.footer{display:flex;gap:16px;flex-wrap:wrap;border-top:1px solid #2e4050;padding:8px 14px;font-size:11px;color:#6e8fa7}
+@keyframes room-created{from{opacity:0;transform:scaleY(.2)}to{opacity:1;transform:scaleY(1)}}
+body.reducido *,body.reducido *::before,body.reducido *::after{animation:none!important;transition:none!important}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+@media(max-width:900px){.workspace{grid-template-columns:minmax(0,1fr)}.inspector{border-left:0;border-top:1px solid #2e4050}}
+.workspace{display:grid;grid-template-columns:minmax(0,1fr) 340px;border-top:1px solid #2e4050}
+.workspace.sin-inspector{grid-template-columns:minmax(0,1fr)}
+.workspace.sin-inspector .inspector{display:none}
+.map{min-width:0}
+/* --- pestaña Costo --- */
+.costo{padding:14px}
+.costo .resumen{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin-bottom:14px}
+.costo .metrica{border:1px solid #2b465a;background:#10212c55;padding:10px 12px;display:flex;flex-direction:column;gap:4px}
+.costo .metrica span{font-size:12px;color:#7798b1}
+.costo .metrica strong{font-size:20px;color:#8af3c3;font-weight:normal}
+.costo .metrica small{font-size:11px;color:#62819a}
+.costo h2{font-size:14px;color:#a6e3fc;font-weight:normal;margin:18px 0 6px}
+.costo .nota{font-size:11px;color:#6e8fa7;margin:4px 0}
+.table-scroll{overflow:auto;border:1px solid #263a48}
+.costo table{width:100%;border-collapse:collapse;font-size:12px}
+.costo th,.costo td{text-align:left;padding:6px 10px;border-bottom:1px solid #1c2c38;white-space:nowrap}
+.costo th{color:#7798b1;font-weight:normal;background:#101f2a}
+.costo tr.subtarea td:first-child{padding-left:24px;color:#9cb4c7}
+.costo tr.selected{background:#15232e}
+.costo td button{background:none;border:0;color:#c4d2dd;cursor:pointer;padding:0;font:inherit;text-align:left}
+.costo td button:hover{color:#8af3c3}
+.detalle{border:1px solid #294050;background:#0d1924;padding:10px 12px;margin:10px 0}
+.detalle pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;color:#9eb2c2;margin:6px 0}
+.avisos .aviso{border-left:2px solid #f4c778;background:#1a150a55;padding:8px 10px;margin-bottom:8px;font-size:13px}
+.avisos .aviso strong{display:block;color:#f4c778;font-size:12px;margin-bottom:3px}
+#cola-costo{font-size:12px;color:#8aa0b1}
+</style></head>
+<body>
+<div class="terminal">
+  <div class="titlebar"><span class="terminal-icon">&gt;_</span><span>orquestador.ps1</span>
+    <span class="sep"></span><span id="proyecto-nombre">Cargando proyecto…</span>
+    <a href="/">&larr; volver a la app</a></div>
+
+  <div class="toolbar">
+    <select id="selector-proyecto" aria-label="Proyecto"></select>
+    <span class="sep"></span>
+    <label><input type="checkbox" id="reducir-movimiento"> Reducir movimiento</label>
+    <button type="button" id="actualizar">Actualizar</button>
+    <button type="button" id="inspector-toggle">Ocultar inspector</button>
+    <button type="button" id="cuentas-toggle">🗄️ Cuentas</button>
+  </div>
+
+  <div class="cuenta-bar" id="cuenta-bar"></div>
+
+  <div class="panel-overlay" id="panel-cuentas" hidden>
+    <div class="panel-cuentas">
+      <header><h2>baúl de sesiones — reasignable a cualquier proyecto</h2>
+        <button type="button" id="cuentas-cerrar">✕ cerrar</button></header>
+      <div class="panel-body">
+        <div class="crear-cuenta">
+          <select id="nueva-cuenta-proveedor"><option value="codex">ChatGPT (codex)</option><option value="claude">Claude</option></select>
+          <input type="text" id="nueva-cuenta-etiqueta" placeholder="Etiqueta, ej. gpt-02 trabajo">
+          <button type="button" id="nueva-cuenta-crear">+ Crear sesión</button>
+        </div>
+        <div id="login-en-curso"></div>
+        <div id="lista-cuentas"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="main-tabs">
+    <button type="button" class="main-tab-btn activo" id="tab-btn-equipo" aria-pressed="true">Equipo</button>
+    <button type="button" class="main-tab-btn" id="tab-btn-costo" aria-pressed="false">Costo</button>
+  </div>
+
+  <div id="vista-equipo">
+    <div class="workspace">
+      <main class="map">
+        <div class="section-title"><span>tasks://plan</span><span id="task-count"></span></div>
+        <section class="task-board" aria-label="Tareas del encargo">
+          <div id="task-list" aria-live="polite"></div>
+          <p class="task-empty" id="task-empty">Sin tareas todavía.</p>
+        </section>
+        <div class="cierre" id="cierre" role="status"></div>
+        <details class="mantenimiento" id="mantenimiento" open>
+          <summary>mantenimiento:// cerrar tareas y avisos atascados</summary>
+          <div id="mantenimiento-lista"></div>
+        </details>
+        <div class="section-title"><span>pool://specialists</span><span id="room-count"></span></div>
+        <div class="canvas">
+          <div class="dock" id="dock-base">
+            <div class="dock-label">[ BASE ]</div>
+            <div class="dock-bots" id="bots-base"></div>
+          </div>
+          <div class="room-list" id="room-host"></div>
+          <div class="empty-site" id="empty-site" hidden>
+            <strong>Sin encargos todavía</strong>
+            Pide un objetivo a Jefe Maestro y el tablero se dibuja solo.
+          </div>
+        </div>
+        <div class="log" id="log" aria-live="polite"></div>
+        <div class="footer">
+          <span style="color:#82edbf">■ RUN</span><span style="color:#b4a1f2">■ SYNC/WAIT</span>
+          <span style="color:#f4c778">■ INPUT/QUOTA</span><span style="color:#ff9294">■ ERR</span>
+          <span id="footer-estado" style="margin-left:auto"></span>
+        </div>
+      </main>
+      <aside class="inspector">
+        <div class="section-title">inspect://<span id="bot-id">—</span></div>
+        <div class="inspector-content">
+          <span class="eyebrow">ESPECIALISTA SELECCIONADO</span>
+          <h2 id="agent-name">Ninguno</h2>
+          <p id="detail">Pulsa un bot para inspeccionarlo.</p>
+          <dl class="fields" id="campos"></dl>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <div id="vista-costo" hidden>
+    <div class="costo">
+      <p id="estado-costo" role="status">Conectando…</p>
+      <section aria-label="Resumen del proyecto" id="resumen" class="resumen"></section>
+      <p class="nota">Tiempo activo = intervalos de ejecución sin duplicar agentes en paralelo. Horas de agentes = suma del tiempo de cada agente. Cada trabajo mide desde su primera ejecución hasta su cierre, incluidas esperas.</p>
+      <h2>Equipo y orquestación <small id="cola-costo"></small></h2>
+      <h2>Consumo por proveedor y modelo</h2>
+      <div class="table-scroll"><table><thead><tr><th>Proveedor</th><th>Modelo</th><th>Entrada</th><th>Caché</th><th>Salida</th><th>USD informados</th><th>USD estimados</th><th>Cobertura</th></tr></thead><tbody id="modelos"></tbody></table></div>
+      <p id="nota-coste" class="nota"></p>
+      <p class="nota">Referencia de estimación: API Standard, USD por millón de tokens, <a id="tarifas" target="_blank" rel="noopener noreferrer">tarifas consultadas</a>. Una membresía no se factura por estos importes.</p>
+      <h2>Trabajos y subtareas</h2>
+      <p class="nota">Los importes y horas de un trabajo incluyen sus subtareas. No sumar padres e hijos: el resumen del proyecto cuenta cada ejecución una sola vez.</p>
+      <div class="table-scroll"><table><thead><tr><th>Trabajo</th><th>Estado</th><th>Inicio</th><th>Fin</th><th>Transcurrido</th><th>Horas agentes</th><th>Tokens registrados</th><th>USD equivalente</th></tr></thead><tbody id="trabajos"></tbody></table></div>
+      <div class="detalle" id="detalle" hidden><h3 id="detalle-titulo"></h3><p id="detalle-criterios"></p><pre id="detalle-evidencia"></pre><h3>Última salida registrada</h3><pre id="detalle-salida"></pre></div>
+      <h2>Avisos de este proyecto</h2>
+      <div id="avisos" class="avisos"></div>
+    </div>
+  </div>
+</div>
+<script src="/node3d.js?v=2"></script>
+<script src="/board-datos.js?v=2"></script>
+<script src="/orquestador.js?v=2"></script>
+</body></html>

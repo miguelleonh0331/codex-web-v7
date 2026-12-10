@@ -59,7 +59,7 @@ module.exports = {
    * El mensaje es "not supported when using Codex with a ChatGPT account",
    * asi que puede ser cuestion de plan: con Pro quiza aparezcan mas.
    */
-  modelos: ['gpt-6.1-sol', 'gpt-6.1-terra', 'gpt-6-sol'],
+  modelos: ['gpt-6.1-sol', 'gpt-6.1-terra', 'gpt-6-sol', 'gpt-6.2-sol'],
   esfuerzos: ['low', 'medium', 'high'],
 
   /*

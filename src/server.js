@@ -23,6 +23,8 @@ const permisos = require('./permisos');
 const crypto = require('node:crypto');
 const workflowHttp = require('./workflow-http');
 const metricasOrquestador = require('./orquestador-metricas');
+const codexUsage = require('./codex-usage');
+const cuentasPool = require('./cuentas');
 
 const cfg = load();
 const store = new Store(cfg.dbPath);
@@ -966,6 +968,37 @@ async function api(req, res, url) {
     });
   }
 
+  // Mantenimiento manual desde el panel del orquestador: cerrar una tarea
+  // atascada o marcar un aviso como resuelto, sin tocar historial ni
+  // reintentar nada por su cuenta. Mismas operaciones que ya usa Jefe
+  // Maestro (workflow.cancel / workflow.resolveNotice), solo que aqui las
+  // dispara una persona desde el navegador en vez de un especialista.
+  if (p === '/api/orquestador/tarea/cerrar' && m === 'POST') {
+    try {
+      const body = await readBody(req);
+      const pid = String(body.projectId || '');
+      const proyecto = pid && store.getProject(pid);
+      if (!proyecto) return json(res, 404, { error: 'Proyecto no disponible: indica projectId.' });
+      const task = store.workflow.get(String(body.taskId || ''), pid);
+      if (!task) return json(res, 404, { error: 'Tarea no encontrada en este proyecto.' });
+      store.workflow.cancel(task);
+      store.event('tarea.cerrada_manual', null, { project_id: pid, task_id: task.id, title: task.title });
+      return json(res, 200, { ok: true });
+    } catch (e) { return json(res, 400, { error: e.message }); }
+  }
+
+  if (p === '/api/orquestador/aviso/resolver' && m === 'POST') {
+    try {
+      const body = await readBody(req);
+      const pid = String(body.projectId || '');
+      const proyecto = pid && store.getProject(pid);
+      if (!proyecto) return json(res, 404, { error: 'Proyecto no disponible: indica projectId.' });
+      store.workflow.resolveNotice(pid, String(body.noticeId || ''), String(body.response || 'Cerrado manualmente desde el panel de mantenimiento.'));
+      store.event('aviso.resuelto_manual', null, { project_id: pid, notice_id: body.noticeId });
+      return json(res, 200, { ok: true });
+    } catch (e) { return json(res, 400, { error: e.message }); }
+  }
+
   if (p === '/api/state' && m === 'GET') {
     // El selector de piso vive aqui: la lista de proyectos para pintarlo, y
     // cual es el activo (el que la interfaz pidio, o el primero que haya).
@@ -1575,6 +1608,131 @@ async function api(req, res, url) {
     return json(res, out.ok ? 200 : 400, out);
   }
 
+  // --- bano/pool de cuentas: sesiones de proveedor independientes de un
+  // proyecto, reasignables a cualquiera del mismo proveedor. ---
+  function cfgDeCuentaPeticion(cuenta) { return cuentasPool.cfgDeCuenta(cfg, cuenta); }
+
+  if (p === '/api/cuentas' && m === 'GET') {
+    const lista = store.listarCuentas();
+    const ahora = Math.floor(Date.now() / 1000);
+    const conLimites = lista.map((c) => ({
+      ...c,
+      limites: store.listarLimitesCuenta(c.id, c.proveedor).map((l) => ({
+        tipo: l.tipo,
+        etiqueta: l.tipo === 'five_hour' ? '5 horas' : l.tipo.startsWith('seven_day') ? '7 dias' : l.tipo,
+        usado_pct: l.utilizacion === null ? null : Math.round(l.utilizacion * 100),
+        reinicia_en: l.reinicia_en,
+        faltan_seg: l.reinicia_en ? Math.max(0, l.reinicia_en - ahora) : null,
+        estado: l.estado,
+        sobreuso: !!l.sobreuso
+      }))
+    }));
+    return json(res, 200, { cuentas: conLimites });
+  }
+
+  if (p === '/api/cuentas' && m === 'POST') {
+    const body = await readBody(req);
+    try {
+      const id = uid('cuenta');
+      const sessionDir = path.join(cfg.dataDir, 'cuentas', id, 'session');
+      fs.mkdirSync(sessionDir, { recursive: true });
+      const cuenta = store.crearCuenta({ id, proveedor: body.proveedor, etiqueta: body.etiqueta, sessionDir });
+      return json(res, 201, cuenta);
+    } catch (e) { return json(res, 400, { error: e.message }); }
+  }
+
+  let mmCuenta = p.match(/^\/api\/cuentas\/([^/]+)$/);
+  if (mmCuenta && m === 'DELETE') {
+    const cuenta = store.getCuenta(decodeURIComponent(mmCuenta[1]));
+    if (!cuenta) return json(res, 404, { error: 'cuenta no encontrada' });
+    if (cuenta.estado === 'asignada') return json(res, 400, { error: 'esta cuenta esta asignada a un proyecto: liberala primero' });
+    try { fs.rmSync(cuenta.session_dir, { recursive: true, force: true }); } catch { /* da igual */ }
+    store.borrarCuenta(cuenta.id);
+    return json(res, 200, { ok: true });
+  }
+
+  mmCuenta = p.match(/^\/api\/cuentas\/([^/]+)\/login\/codex$/);
+  if (mmCuenta && m === 'POST') {
+    const cuenta = store.getCuenta(decodeURIComponent(mmCuenta[1]));
+    if (!cuenta) return json(res, 404, { error: 'cuenta no encontrada' });
+    if (cuenta.proveedor !== 'codex') return json(res, 400, { error: 'esta cuenta no es de codex' });
+    const out = await authCodex.iniciar(cfgDeCuentaPeticion(cuenta));
+    return json(res, out.error ? 400 : 200, out);
+  }
+
+  mmCuenta = p.match(/^\/api\/cuentas\/([^/]+)\/login\/codex\/check$/);
+  if (mmCuenta && m === 'GET') {
+    const cuenta = store.getCuenta(decodeURIComponent(mmCuenta[1]));
+    if (!cuenta) return json(res, 404, { error: 'cuenta no encontrada' });
+    const out = await authCodex.comprobar(cfgDeCuentaPeticion(cuenta));
+    if (out.listo) {
+      const datos = await cuentasPool.datosDeCuenta(cfg, cuenta);
+      store.updateCuenta(cuenta.id, { estado: 'libre', cuenta_email: datos.cuenta_email, plan: datos.plan });
+      store.event('cuenta.conectada', null, { cuenta_id: cuenta.id, etiqueta: cuenta.etiqueta, email: datos.cuenta_email });
+    }
+    return json(res, 200, out);
+  }
+
+  mmCuenta = p.match(/^\/api\/cuentas\/([^/]+)\/login\/codex\/cancel$/);
+  if (mmCuenta && m === 'POST') {
+    return json(res, 200, authCodex.cancelar('cancelado por el usuario'));
+  }
+
+  mmCuenta = p.match(/^\/api\/cuentas\/([^/]+)\/login\/claude$/);
+  if (mmCuenta && m === 'POST') {
+    const cuenta = store.getCuenta(decodeURIComponent(mmCuenta[1]));
+    if (!cuenta) return json(res, 404, { error: 'cuenta no encontrada' });
+    if (cuenta.proveedor !== 'claude') return json(res, 400, { error: 'esta cuenta no es de claude' });
+    const body = await readBody(req);
+    try { return json(res, 200, await auth.iniciarLogin(cfgDeCuentaPeticion(cuenta), { consola: !!body.consola })); }
+    catch (e) { return json(res, 400, { error: e.message }); }
+  }
+
+  mmCuenta = p.match(/^\/api\/cuentas\/([^/]+)\/login\/claude\/code$/);
+  if (mmCuenta && m === 'POST') {
+    const cuenta = store.getCuenta(decodeURIComponent(mmCuenta[1]));
+    if (!cuenta) return json(res, 404, { error: 'cuenta no encontrada' });
+    const body = await readBody(req);
+    const out = await auth.enviarCodigo(cfgDeCuentaPeticion(cuenta), body.codigo);
+    if (out.ok) {
+      store.updateCuenta(cuenta.id, { estado: 'libre', cuenta_email: out.cuenta || null, plan: out.plan || null });
+      store.event('cuenta.conectada', null, { cuenta_id: cuenta.id, etiqueta: cuenta.etiqueta, email: out.cuenta || null });
+    }
+    return json(res, out.ok ? 200 : 400, out);
+  }
+
+  mmCuenta = p.match(/^\/api\/cuentas\/([^/]+)\/login\/claude\/cancel$/);
+  if (mmCuenta && m === 'POST') {
+    auth.cancelar('cancelado por el usuario');
+    return json(res, 200, { ok: true });
+  }
+
+  mm = p.match(/^\/api\/projects\/([^/]+)\/reasignar-cuenta$/);
+  if (mm && m === 'POST') {
+    const proyecto = store.getProject(decodeURIComponent(mm[1]));
+    if (!proyecto) return json(res, 404, { error: 'proyecto no encontrado' });
+    const body = await readBody(req);
+    const cuenta = store.getCuenta(String(body.cuentaId || ''));
+    if (!cuenta) return json(res, 404, { error: 'cuenta no encontrada' });
+    try {
+      const out = cuentasPool.asignar(store, cuenta, proyecto);
+      return json(res, 200, { ...out, cuenta: store.getCuenta(cuenta.id) });
+    } catch (e) { return json(res, 400, { error: e.message }); }
+  }
+
+  mm = p.match(/^\/api\/projects\/([^/]+)\/liberar-cuenta$/);
+  if (mm && m === 'POST') {
+    const proyecto = store.getProject(decodeURIComponent(mm[1]));
+    if (!proyecto) return json(res, 404, { error: 'proyecto no encontrado' });
+    const body = await readBody(req);
+    const cuenta = store.getCuenta(String(body.cuentaId || ''));
+    if (!cuenta || cuenta.project_id !== proyecto.id) return json(res, 404, { error: 'esta cuenta no esta asignada a este proyecto' });
+    try {
+      const out = cuentasPool.liberar(store, cuenta);
+      return json(res, 200, { ...out, cuenta: store.getCuenta(cuenta.id) });
+    } catch (e) { return json(res, 400, { error: e.message }); }
+  }
+
   // Rutas protegidas: que se toco y como deshacerlo.
   if (p === '/api/vault' && m === 'GET') {
     // Vista de administrador: el vault del piso que tengas abierto, nunca
@@ -2127,6 +2285,18 @@ console.log(`[v4] sesion compartida: ${cfg.sessionDir}`);
 console.log(`[v4] claude: ${cfg.claudeBin || 'NO ENCONTRADO'}`);
 
 orq.start();
+
+// Ventana de uso real de Codex (account/rateLimits/read via codex app-server):
+// solo lectura, nunca dentro de la ruta de un turno. Una ronda fallida o
+// lenta no debe afectar al servicio; por eso corre aparte y en segundo
+// plano. Primera ronda a los 30s (no al arrancar, para no competir con el
+// resto del arranque), luego cada 10 minutos.
+setTimeout(() => {
+  codexUsage.actualizarTodos(cfg, store).catch((e) => console.error('[v4] codex_usage inicial:', e.message));
+  setInterval(() => {
+    codexUsage.actualizarTodos(cfg, store).catch((e) => console.error('[v4] codex_usage:', e.message));
+  }, 10 * 60 * 1000).unref();
+}, 30000).unref();
 
 function shutdown(sig) {
   console.log(`[v4] ${sig}: cerrando`);
