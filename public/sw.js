@@ -4,7 +4,7 @@
  * abra sin conexion, nunca para servir una version vieja cuando hay red.
  * Las respuestas de /api/ no se cachean jamas: son estado vivo.
  */
-const CACHE = 'v4-shell-v27';
+const CACHE = 'v4-shell-v28';
 const SHELL = ['/', '/style.css', '/app.js', '/robot.js', '/faces.js', '/voz.js', '/workflow.js', '/movil.js',
   '/manifest.webmanifest', '/sistema.html', '/sistema.js', '/orquestador.html',
   '/icons/icon-192.png', '/icons/icon-512.png',
@@ -83,7 +83,7 @@ self.addEventListener('push', (event) => {
   };
 
   event.waitUntil((async () => {
-    await self.registration.showNotification(d.titulo || 'codex-web-v4', opciones);
+    await self.registration.showNotification(d.titulo || 'codex-web-v7', opciones);
     // El contador del icono: cuantos especialistas tienen algo sin revisar.
     if (typeof d.insignia === 'number' && 'setAppBadge' in navigator) {
       try {

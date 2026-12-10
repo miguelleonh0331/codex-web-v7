@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<title>codex-web-v4 · especialistas</title>
+<title>codex-web-v7</title>
 <meta name="description" content="Equipo de especialistas que conversan entre si para desarrollar sobre tu sistema.">
 <meta name="theme-color" content="#080a0d">
 <link rel="manifest" href="/manifest.webmanifest">
@@ -12,7 +12,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="v4">
+<meta name="apple-mobile-web-app-title" content="v7">
 <link rel="stylesheet" href="/style.css">
 <script>
 // El tema se aplica ANTES de pintar nada. Si esperase a app.js, al entrar en
@@ -27,7 +27,7 @@ try {
 <!-- login:inicio -->
 <div id="login" class="overlay">
   <form id="login-form" class="card">
-    <h1>codex-web-v4</h1>
+    <h1>codex-web-v7</h1>
     <p class="muted">Introduce el token de acceso.</p>
     <input id="token-input" type="password" placeholder="token" autocomplete="off">
     <button type="submit">Entrar</button>
@@ -52,7 +52,7 @@ try {
     <header class="brand">
       <span class="dot"></span>
       <div class="marca-texto">
-        <strong id="app-nombre" title="Pulsa para renombrar esta instalacion">codex-web-v6</strong>
+        <strong id="app-nombre" title="Pulsa para renombrar esta instalacion">codex-web-v7</strong>
         <input id="app-nombre-edit" maxlength="60" hidden>
         <small id="project-label" class="muted" hidden></small>
       </div>
@@ -75,6 +75,7 @@ try {
     <div class="fila-iconos">
       <button id="ask-team" title="Preguntar lo mismo a todo el equipo"><span>📣</span>Equipo</button>
       <button id="lilit-estado" title="Que LILIT informe del estado ahora mismo"><span>👁</span>Estado</button>
+      <button id="buscar-open" title="Buscar en conversaciones y tareas de este proyecto"><span>🔍</span>Buscar</button>
       <button id="exportar" title="Descargar la configuracion del equipo"><span>⇩</span>Exportar</button>
       <button id="importar" title="Cargar un equipo desde un archivo"><span>⇧</span>Importar</button>
       <input type="file" id="importar-archivo" accept=".json,application/json" hidden>
@@ -179,6 +180,8 @@ try {
     </div>
     <form id="send-form" class="composer" hidden>
       <div class="composer-cuerpo">
+        <!-- Encargos frecuentes: un toque y quedan escritos, listos para enviar. -->
+        <div id="atajos" class="atajos" aria-label="Encargos frecuentes"></div>
         <div id="adjuntos-pendientes" class="adjuntos" hidden></div>
         <div class="caja-escribir">
           <textarea id="send-text" rows="3" placeholder="Escribe una tarea…  @ para mencionar · Enter envia · Mayus+Enter salta de linea"></textarea>
@@ -187,6 +190,7 @@ try {
       </div>
       <div class="composer-acciones">
         <button type="button" id="btn-adjuntar" class="icon-btn" title="Adjuntar archivos">📎</button>
+        <button type="button" id="btn-dictar" class="icon-btn" title="Dictar: habla y se escribe" aria-pressed="false" hidden>🎤</button>
         <button type="submit">Enviar</button>
       </div>
       <input type="file" id="file-input" multiple hidden>
@@ -244,6 +248,7 @@ try {
     <div class="hoja-asa" data-cerrar aria-hidden="true"></div>
     <div class="hoja-grid">
       <button type="button" data-clic="#work-open" id="mas-trabajo"><span>📋</span>Trabajo y avisos</button>
+      <button type="button" data-clic="#buscar-open"><span>🔍</span>Buscar</button>
       <button type="button" data-clic="#sistema-open"><span>🖥️</span>Chat de sistema</button>
       <button type="button" data-clic="#orquestador-open"><span>🧭</span>Orquestador</button>
       <button type="button" data-clic="#new-agent"><span>＋</span>Nuevo especialista</button>
@@ -261,6 +266,15 @@ try {
     <button type="button" class="hoja-cerrar" data-cerrar>Cerrar</button>
   </section>
 </div>
+
+<!-- Buscador: conversaciones y tareas del proyecto abierto. -->
+<dialog id="buscar-dialog" class="buscar-dialog">
+  <form method="dialog" class="buscar-cab">
+    <input type="search" id="buscar-q" placeholder="Buscar en este proyecto…" autocomplete="off" enterkeyhint="search">
+    <button type="submit" value="cerrar" aria-label="Cerrar">✕</button>
+  </form>
+  <div id="buscar-res" class="buscar-res"><p class="muted">Escribe al menos dos letras.</p></div>
+</dialog>
 
 <dialog id="piso-dialog">
   <form method="dialog" id="piso-form">

@@ -11,7 +11,7 @@ let PROYECTO = null;        // proyecto activo; el mapa de flujo lee su proveedo
 let lastEventId = 0;
 let editing = null;
 let OPCIONES = null;
-let NOMBRE_APP = 'codex-web-v4';
+let NOMBRE_APP = (document.getElementById('app-nombre') || {}).textContent || 'codex-web-v7';
 let ACCESO_SEGURO = null;   // direccion https de esta instalacion, si la hay
 let PROVEEDORES = [];       // quien puede ejecutar turnos en este servidor
 
@@ -137,8 +137,15 @@ async function refreshAllInterno() {
     // Task notices, rather than individual turns, own completion alerts.
     if (selected) marcarVisto(selected);
     renderAgents();
-    $('#status-line').textContent = `${agents.length} especialistas · ${state.running}/${state.capacity?.project || "?"} en ejecucion · ${state.pending} en cola`;
+    // Tres cifras con icono en una sola linea; el texto largo va en el titulo.
+    const cap = state.capacity?.project || '?';
+    $('#status-line').innerHTML = `
+      <span class="cifra" title="Especialistas del proyecto">👥 <b>${agents.length}</b></span>
+      <span class="cifra ${state.running ? 'activa' : ''}" title="Trabajando ahora / máximo a la vez">▶ <b>${state.running}</b>/${cap}</span>
+      <span class="cifra" title="Trabajos en cola">⏳ <b>${state.pending}</b></span>`;
+    $('#status-line').title = `${agents.length} especialistas · ${state.running}/${cap} en ejecución · ${state.pending} en cola`;
     pintarSelectorPisos(state.projects || [], state.project || null);
+    pintarAtajos();
     PROYECTO = state.project || null;
     if (state.project && state.project.name) {
       $('#project-label').textContent = state.project.name;
@@ -354,19 +361,44 @@ function agentesOrdenados() {
     .map((x) => x.a);
 }
 
+/** En que esta un especialista, en una palabra y un color. */
+function estadoVisual(a) {
+  if (a.status === 'working') return { clase: 'trabaja', texto: 'Trabajando' };
+  if (a.status === 'queued') return { clase: 'cola', texto: 'En cola' };
+  if (a.te_espera) return { clase: 'espera', texto: 'Te espera' };
+  if (a.ultimo_turno === 'error' || a.ultimo_turno === 'timeout') return { clase: 'error', texto: 'Falló su último trabajo' };
+  if (a.ultimo_turno === 'esperando_cuota') return { clase: 'espera', texto: 'Esperando cuota' };
+  return { clase: 'libre', texto: 'Libre' };
+}
+
 function renderAgents() {
   const box = $('#agent-list');
   box.innerHTML = '';
+  if (!agents.length) {
+    box.innerHTML = `<div class="vacio-lista"><p class="muted">Este proyecto aún no tiene especialistas.</p>
+      <button type="button" class="primary" id="vacio-nuevo">+ Crear el primero</button></div>`;
+    $('#vacio-nuevo').onclick = () => $('#new-agent').click();
+    return;
+  }
+  // La pantalla vacia se pinto antes de tener el equipo: con Jefe Maestro ya
+  // cargado ofrece hablar con el.
+  if (!selected && $('.vacio-chat') && !$('#vacio-jefe') && agents.some((a) => a.es_arquitecto)) pintarVacioChat();
   for (const a of agentesOrdenados()) {
     const el = document.createElement('div');
     const pendiente = tienePendiente(a) && selected !== a.id;
-    el.className = 'agent' + (selected === a.id ? ' sel' : '') + (pendiente ? ' pendiente' : '');
-    el.innerHTML = `${avatar(a, 36)}
+    const est = estadoVisual(a);
+    el.className = 'agent' + (selected === a.id ? ' sel' : '') + (pendiente ? ' pendiente' : '') + ` est-${est.clase}`;
+    el.title = est.texto;
+    // El estado se ve en el anillo del avatar: verde trabaja, ambar te espera,
+    // rojo fallo, gris libre. No hace falta leer nada para saber como va.
+    const sub = a.status === 'working' ? cintaTrabajando(a)
+      : est.clase !== 'libre' ? `<span class="a est-txt">${escapeHtml(est.texto)}</span>`
+      : a.area ? `<span class="a">${escapeHtml(a.area)}</span>`
+      : a.es_arquitecto ? '<span class="a">Dirige el equipo</span>' : '';
+    el.innerHTML = `<span class="anillo">${avatar(a, 36)}</span>
       <span class="txt">
         <span class="n"><i class="pill ${a.status}"></i>${escapeHtml(a.name)}</span>
-        ${a.status === 'working'
-          ? cintaTrabajando(a)
-          : `<span class="a">${escapeHtml(a.area || 'sin area')}</span>`}
+        ${sub}
         ${a.contexto ? barraContexto(a.contexto) : ''}
         ${(a.model || a.effort) ? `<span class="meta">
            ${a.model ? `<span class="tag">${escapeHtml(a.model)}</span>` : ''}
@@ -768,13 +800,24 @@ async function refrescarActividad(reiniciar) {
 
 function pintarVacioChat() {
   if (typeof resetConversations === 'function') resetConversations();
+  // Una pantalla vacia ofrece lo siguiente que se puede hacer: casi siempre
+  // es pedirle algo a Jefe Maestro, que reparte el trabajo.
+  const jefe = (agents || []).find((a) => a.es_arquitecto);
   $('#messages').innerHTML = `
     <div class="vacio-chat">
-      <p>No hay ningun especialista abierto.</p>
+      <p>${jefe ? '¿Qué necesitas? Pídeselo a Jefe Maestro y él reparte el trabajo al equipo.'
+        : 'No hay ningún especialista abierto.'}</p>
+      ${jefe ? '<button type="button" id="vacio-jefe" class="primary">Hablar con Jefe Maestro</button>' : ''}
       <button type="button" id="ir-a-especialistas">Ver especialistas</button>
     </div>`;
   const b = $('#ir-a-especialistas');
   if (b) b.onclick = () => setView('agents');
+  const j = $('#vacio-jefe');
+  if (j) j.onclick = async () => {
+    await selectAgent(jefe.id);
+    if (typeof setView === 'function') setView('chat');
+    $('#send-text').focus();
+  };
 }
 
 function roleLabel(m) {
@@ -1078,9 +1121,15 @@ async function renderPanel() {
 
   if (active === 'lilit') {
     if (!pisoActual) { $('#tab-lilit').innerHTML = '<p class="muted">Abre un proyecto para ver su estado.</p>'; return; }
+    // Si estas escribiendo una respuesta en la checklist, el refresco no la borra.
+    const tab = $('#tab-lilit');
+    const escribiendo = tab.contains(document.activeElement) && document.activeElement.matches('input,textarea,select');
+    if (escribiendo || [...tab.querySelectorAll('.lilit-resp-nota')].some((x) => x.value.trim())) return;
     // Todo es del proyecto abierto. Este GET no marca nada como visto: solo
     // el boton Estado (o "Marcar como visto") lo hace.
     const parte = await api(`/api/lilit/parte?projectId=${encodeURIComponent(pisoActual)}`);
+    const diario = await api(`/api/lilit/diario?projectId=${encodeURIComponent(pisoActual)}`).catch(() => null);
+    const silencio = await lilitEstadoAvisos();
     const { hallazgos, modelo, actividad, checklist } = parte;
     const act = actividad || {};
     const horaCorta = (iso) => {
@@ -1097,11 +1146,31 @@ async function renderPanel() {
       const ids = new Set(Object.values(reciente.checklist).flat().filter((i) => i && i.nuevo).map((i) => i.id));
       for (const g of [checklist.tuyo, checklist.enCurso, checklist.hecho]) for (const i of g) if (ids.has(i.id)) i.nuevo = true;
     }
+    const hoy = parte.hoy || { terminadas: 0, gastoUsd: 0 };
+    const horas = ['off', '06:00', '07:00', '08:00', '09:00', '10:00', '12:00', '18:00', '20:00', '22:00'];
+    if (diario && !horas.includes(diario.hora)) horas.push(diario.hora);
+    const cabDiario = diario ? `
+      <div class="lilit-diario">
+        <div class="hdr"><strong>Resumen del día</strong>${diario.ultimo ? `<span class="muted">${escapeHtml(diario.ultimo.dia)}</span>` : ''}</div>
+        <p>${diario.ultimo ? escapeHtml(diario.ultimo.texto) : 'Aún no hay resumen. Se hace solo cada día a la hora elegida.'}</p>
+        <div class="lilit-diario-ops">
+          <label class="muted">Cada día a las <select id="lilit-diario-hora">${horas.map((h) =>
+            `<option value="${h}" ${h === diario.hora ? 'selected' : ''}>${h === 'off' ? 'nunca' : h}</option>`).join('')}</select></label>
+          <button type="button" id="lilit-diario-ya">Hacerlo ahora</button>
+        </div>
+      </div>` : '';
     const cabNovedades = `
       <div class="lilit-proy">
         <div><strong>${escapeHtml(parte.proyecto || '')}</strong><span class="muted"> · ${visto}</span></div>
         ${parte.hayNovedades ? '<button type="button" id="lilit-visto">Marcar como visto</button>' : ''}
       </div>
+      <div class="lilit-hoy">
+        <span title="Tareas terminadas hoy">☑ <b>${hoy.terminadas}</b> hoy</span>
+        <span title="Gasto de hoy en este proyecto">$ <b>${hoy.gastoUsd.toFixed(2)}</b></span>
+        ${silencio ? `<button type="button" id="lilit-avisos" class="${silencio.silenciado ? '' : 'on'}"
+          title="Avisos al teléfono de este proyecto">${silencio.silenciado ? '🔕 Avisos apagados' : '🔔 Avisos activos'}</button>` : ''}
+      </div>
+      ${cabDiario}
       ${contado.length ? `<h4 class="lilit-jefe-tit">Lo que te acabo de contar</h4>
         <ul class="lilit-novedades">${contado.map((n) => `<li>${escapeHtml(n)}</li>`).join('')}</ul>` : ''}
       <h4 class="lilit-jefe-tit">${reciente ? 'Novedades desde entonces' : 'Novedades'}</h4>
@@ -1118,6 +1187,7 @@ async function renderPanel() {
           <span class="txt">${escapeHtml(i.titulo)}${i.nuevo ? ' <em>nuevo</em>' : ''}
             <small>${escapeHtml([i.etiqueta, i.quien].filter(Boolean).join(' · '))}</small></span>
         </button>
+        ${marca === '☐' ? lilitResponder(i) : ''}
       </li>`;
     const grupo = (titulo, items, marca, vacio, extra = '') => `
       <h4 class="lilit-jefe-tit">${titulo} <span class="muted">${items.length}${extra}</span></h4>
@@ -1170,6 +1240,26 @@ async function renderPanel() {
     if (btnVisto) btnVisto.onclick = async () => {
       btnVisto.disabled = true;
       await lilitMarcarParte(parte);
+      renderPanel();
+    };
+    lilitEnlazarRespuestas($('#tab-lilit'));
+    const selHora = $('#lilit-diario-hora');
+    if (selHora) selHora.onchange = async () => {
+      await api('/api/lilit/diario/hora', { method: 'POST', body: JSON.stringify({ hora: selHora.value }) }).catch((e) => alert(e.message));
+      selHora.blur();
+      renderPanel();
+    };
+    const btnDiario = $('#lilit-diario-ya');
+    if (btnDiario) btnDiario.onclick = async () => {
+      btnDiario.disabled = true;
+      await api('/api/lilit/diario/generar', { method: 'POST', body: JSON.stringify({ projectId: pisoActual }) }).catch((e) => alert(e.message));
+      renderPanel();
+    };
+    const btnAvisos = $('#lilit-avisos');
+    if (btnAvisos) btnAvisos.onclick = async () => {
+      btnAvisos.disabled = true;
+      await api('/api/push/silenciar', { method: 'POST',
+        body: JSON.stringify({ endpoint: silencio.endpoint, projectId: pisoActual, silenciar: !silencio.silenciado }) }).catch((e) => alert(e.message));
       renderPanel();
     };
     $('#tab-lilit').querySelectorAll('.lilit-check-btn').forEach((btn) => {
@@ -3283,6 +3373,13 @@ function lilitTextoParte(parte, avisos) {
     const ds = otros.slice(0, 3).map((o) => `${o.nombre} ${o.n === 1 ? 'tiene una' : `tiene ${o.n}`}`);
     partes.push(`En otros proyectos: ${ds.length === 1 ? ds[0] : `${ds.slice(0, -1).join(', ')} y ${ds[ds.length - 1]}`}.`);
   }
+  // Lo de hoy (terminadas y gasto), solo si cambio desde el ultimo parte.
+  const hoy = parte.hoy;
+  if (hoy && hoy.cambio && (hoy.terminadas || hoy.gastoUsd >= 0.01)) {
+    const t = hoy.terminadas ? (hoy.terminadas === 1 ? 'una tarea terminada' : `${hoy.terminadas} tareas terminadas`) : '';
+    const g = hoy.gastoUsd >= 0.01 ? `${hoy.gastoUsd.toFixed(2).replace('.', ',')} dólares gastados` : '';
+    partes.push(`Hoy: ${[t, g].filter(Boolean).join(' y ')}.`);
+  }
   if (!partes.length) {
     const f = parte.vistoEn ? new Date(parte.vistoEn) : null;
     const hora = f && !isNaN(f) ? f.toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit', hour12: false }) : '';
@@ -3698,5 +3795,229 @@ function escapeHtml(s) {
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
+
+// =================================================== responder desde LILIT
+//
+// Lo que espera de ti (una prueba de Jefe Maestro, un permiso o una pregunta
+// de un especialista) se contesta desde la propia checklist, sin abrir nada.
+
+function lilitResponder(i) {
+  let opciones;
+  let destino;
+  if (i.aviso) {
+    destino = `data-aviso="${escapeHtml(i.aviso.id)}"`;
+    opciones = i.aviso.opciones.length ? i.aviso.opciones : ['Probé y funciona', 'Falló'];
+  } else if (i.agente) {
+    destino = `data-agente-resp="${escapeHtml(i.agente)}"`;
+    opciones = i.estado === 'aprobacion' ? ['Aprobar', 'Rechazar'] : [];
+  } else return '';
+  const contexto = i.aviso ? i.aviso.cuerpo : i.pregunta;
+  return `<div class="lilit-responder" ${destino}>
+    ${contexto ? `<details><summary>Ver lo que pide</summary><p>${escapeHtml(contexto)}</p></details>` : ''}
+    ${opciones.length ? `<div class="lilit-resp-ops">${opciones.map((o) =>
+      `<button type="button" class="lilit-resp-op" data-op="${escapeHtml(o)}">${escapeHtml(o)}</button>`).join('')}</div>` : ''}
+    <div class="lilit-resp-fila">
+      <input type="text" class="lilit-resp-nota" maxlength="2000" enterkeyhint="send"
+        placeholder="${opciones.length ? 'Nota (opcional)…' : 'Tu respuesta…'}">
+      <button type="button" class="lilit-resp-enviar">Enviar</button>
+    </div>
+  </div>`;
+}
+
+function lilitEnlazarRespuestas(root) {
+  root.querySelectorAll('.lilit-responder').forEach((box) => {
+    const nota = box.querySelector('.lilit-resp-nota');
+    const bloquear = (si) => box.querySelectorAll('button,input').forEach((x) => { x.disabled = si; });
+    const enviar = async (op) => {
+      const extra = nota.value.trim();
+      if (!op && !extra) { nota.focus(); return; }
+      bloquear(true);
+      try {
+        if (box.dataset.aviso) {
+          // Respuesta al aviso de Jefe Maestro: la opcion elegida y la nota.
+          const response = op ? (extra ? `${op}. ${extra}` : op) : extra;
+          await api('/api/workflow/notice?projectId=' + encodeURIComponent(pisoActual || ''), {
+            method: 'POST', body: JSON.stringify({ id: box.dataset.aviso, response })
+          });
+        } else {
+          // Al especialista le llega como un mensaje tuyo normal.
+          const base = op === 'Aprobar' ? 'Aprobado, adelante.' : op === 'Rechazar' ? 'No lo apruebo: no lo hagas.' : '';
+          const text = [base, extra].filter(Boolean).join(' ');
+          await api(`/api/agents/${encodeURIComponent(box.dataset.agenteResp)}/messages`, {
+            method: 'POST', body: JSON.stringify({ text })
+          });
+        }
+        box.innerHTML = '<p class="muted">✓ Respuesta enviada.</p>';
+        setTimeout(() => renderPanel(), 900);
+      } catch (e) {
+        alert(e.message);
+        bloquear(false);
+      }
+    };
+    box.querySelectorAll('.lilit-resp-op').forEach((b) => { b.onclick = () => enviar(b.dataset.op); });
+    box.querySelector('.lilit-resp-enviar').onclick = () => enviar(null);
+    nota.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); enviar(null); } };
+  });
+}
+
+/** Si este telefono recibe avisos, y si tiene silenciado el proyecto abierto. */
+async function lilitEstadoAvisos() {
+  try {
+    if (!PUSH_SOPORTADO || !pisoActual) return null;
+    // Sin esperar a serviceWorker.ready: si no hay service worker no llega nunca
+    // y la pestana se quedaria en blanco.
+    const reg = await navigator.serviceWorker.getRegistration();
+    const sub = reg && reg.pushManager ? await reg.pushManager.getSubscription() : null;
+    if (!sub) return null;
+    const r = await api('/api/push/silenciados?endpoint=' + encodeURIComponent(sub.endpoint));
+    if (!r.suscrito) return null;
+    return { endpoint: sub.endpoint, silenciado: r.silenciados.includes(pisoActual) };
+  } catch { return null; }
+}
+
+// ======================================================= encargos frecuentes
+
+let atajosDe = undefined;
+
+async function pintarAtajos(forzar = false) {
+  const box = $('#atajos');
+  if (!box || (!forzar && atajosDe === pisoActual)) return;
+  atajosDe = pisoActual;
+  let lista = [];
+  try { lista = (await api('/api/atajos?projectId=' + encodeURIComponent(pisoActual || ''))).atajos; } catch { /* sin atajos */ }
+  const corto = (t) => (t.length > 40 ? `${t.slice(0, 38)}…` : t);
+  box.innerHTML = lista.map((a) => `
+    <span class="atajo${a.defecto ? ' defecto' : ''}">
+      <button type="button" class="atajo-usar" title="${escapeHtml(a.texto)}">${escapeHtml(corto(a.texto))}</button>
+      ${a.id ? `<button type="button" class="atajo-borrar" data-id="${a.id}" title="Borrar este encargo" aria-label="Borrar este encargo">×</button>` : ''}
+    </span>`).join('')
+    + '<button type="button" class="atajo-guardar" title="Guardar lo que has escrito como encargo frecuente">＋ Guardar</button>';
+  box.querySelectorAll('.atajo-usar').forEach((b, k) => {
+    b.onclick = () => {
+      const t = $('#send-text');
+      t.value = lista[k].texto;
+      t.dispatchEvent(new Event('input'));
+      t.focus();
+    };
+  });
+  box.querySelectorAll('.atajo-borrar').forEach((b) => {
+    b.onclick = async () => {
+      await api(`/api/atajos/${b.dataset.id}`, { method: 'DELETE' }).catch((e) => alert(e.message));
+      pintarAtajos(true);
+    };
+  });
+  box.querySelector('.atajo-guardar').onclick = async () => {
+    const texto = $('#send-text').value.trim();
+    if (!texto) { alert('Escribe primero el encargo en el cuadro y luego pulsa Guardar.'); return; }
+    await api('/api/atajos', { method: 'POST', body: JSON.stringify({ texto, projectId: pisoActual || null }) })
+      .catch((e) => alert(e.message));
+    pintarAtajos(true);
+  };
+}
+
+// ================================================================= dictado
+//
+// Con el reconocimiento de voz del navegador. Donde no existe (Firefox, por
+// ejemplo) el boton no aparece. Ojo: en Chrome el audio lo transcribe Google.
+
+(function dictado() {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const b = $('#btn-dictar');
+  if (!SR || !b) return;
+  b.hidden = false;
+  let rec = null;
+  b.onclick = () => {
+    if (rec) { rec.stop(); return; }
+    const t = $('#send-text');
+    const base = t.value ? t.value.replace(/\s*$/, ' ') : '';
+    let final = '';
+    rec = new SR();
+    rec.lang = /^es/i.test(navigator.language || '') ? navigator.language : 'es-ES';
+    rec.interimResults = true;
+    rec.continuous = true;
+    rec.onresult = (e) => {
+      let interino = '';
+      for (let k = e.resultIndex; k < e.results.length; k++) {
+        if (e.results[k].isFinal) final += e.results[k][0].transcript;
+        else interino += e.results[k][0].transcript;
+      }
+      t.value = base + final + interino;
+    };
+    rec.onerror = (e) => {
+      if (e.error === 'not-allowed' || e.error === 'service-not-allowed') alert('El navegador no deja usar el micrófono en esta página.');
+    };
+    rec.onend = () => {
+      rec = null;
+      b.classList.remove('grabando');
+      b.setAttribute('aria-pressed', 'false');
+      t.dispatchEvent(new Event('input'));
+      t.focus();
+    };
+    rec.start();
+    b.classList.add('grabando');
+    b.setAttribute('aria-pressed', 'true');
+  };
+})();
+
+// ================================================================ buscador
+
+(function buscador() {
+  const dlg = $('#buscar-dialog');
+  const abrir = $('#buscar-open');
+  if (!dlg || !abrir) return;
+  const q = $('#buscar-q');
+  const res = $('#buscar-res');
+  let espera = null;
+  let turno = 0;
+  const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const fecha = (iso) => {
+    const f = new Date(iso);
+    return isNaN(f) ? '' : `${fechaCorta(iso)} ${f.toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit', hour12: false })}`;
+  };
+
+  async function buscar() {
+    const texto = q.value.trim();
+    const yo = ++turno;
+    if (texto.length < 2) { res.innerHTML = '<p class="muted">Escribe al menos dos letras.</p>'; return; }
+    res.innerHTML = '<p class="muted">Buscando…</p>';
+    let d;
+    try {
+      d = await api(`/api/buscar?projectId=${encodeURIComponent(pisoActual)}&q=${encodeURIComponent(texto)}`);
+    } catch (e) { if (yo === turno) res.innerHTML = `<p class="muted">${escapeHtml(e.message)}</p>`; return; }
+    if (yo !== turno) return;
+    const re = new RegExp(escRe(escapeHtml(texto)), 'gi');
+    const marcar = (s) => escapeHtml(s).replace(re, (m) => `<mark>${m}</mark>`);
+    const tareas = d.tareas.map((t) => `
+      <button type="button" class="buscar-item" data-tarea="${escapeHtml(t.id)}">
+        <span class="tit">📋 ${escapeHtml(t.titulo)} <span class="muted">· ${escapeHtml(t.estado)} · ${escapeHtml(fecha(t.en))}</span></span>
+        <small>${marcar(t.extracto)}</small></button>`).join('');
+    const mensajes = d.mensajes.map((m) => `
+      <button type="button" class="buscar-item" data-agente="${escapeHtml(m.agentId)}">
+        <span class="tit">💬 ${escapeHtml(m.agente)} <span class="muted">· ${m.rol === 'user' ? 'tú' : 'respuesta'} · ${escapeHtml(fecha(m.en))}</span></span>
+        <small>${marcar(m.extracto)}</small></button>`).join('');
+    res.innerHTML = (!tareas && !mensajes) ? '<p class="muted">Nada con ese texto en este proyecto.</p>'
+      : (tareas ? `<h4>Tareas</h4>${tareas}` : '') + (mensajes ? `<h4>Conversaciones</h4>${mensajes}` : '');
+    res.querySelectorAll('.buscar-item').forEach((b) => {
+      b.onclick = async () => {
+        dlg.close();
+        if (b.dataset.tarea && typeof openWorkNotification === 'function') {
+          openWorkNotification({ proyecto: pisoActual, tarea: b.dataset.tarea });
+        } else if (b.dataset.agente) {
+          await selectAgent(b.dataset.agente);
+          if (esMovil()) setView('chat');
+        }
+      };
+    });
+  }
+
+  abrir.onclick = () => {
+    if (!pisoActual) { alert('Abre un proyecto primero.'); return; }
+    dlg.showModal();
+    q.select();
+    if (q.value.trim().length >= 2) buscar();
+  };
+  q.oninput = () => { clearTimeout(espera); espera = setTimeout(buscar, 300); };
+  q.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); clearTimeout(espera); buscar(); } };
+})();
 
 boot();

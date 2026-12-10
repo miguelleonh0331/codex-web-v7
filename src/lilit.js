@@ -237,9 +237,9 @@ function decirActividad(act) {
   if (!act.trabajando.length) {
     partes.push(act.total
       ? 'Ahora mismo no hay nadie trabajando'
-      : 'Todavia no hay especialistas');
+      : 'Todavía no hay especialistas');
   } else if (act.trabajando.length === 1) {
-    partes.push(`${act.trabajando[0]} esta trabajando`
+    partes.push(`${act.trabajando[0]} está trabajando`
       + (act.desdeHaceMin > 1 ? `, lleva ${act.desdeHaceMin} minutos` : ''));
   } else {
     // Mas de tres nombres seguidos no se retienen de oido: se dicen tres y
@@ -257,8 +257,8 @@ function decirActividad(act) {
 }
 
 /** Convierte un hallazgo en la frase que se dira en voz alta. */
-function decir(h) {
-  return frase(h.tipo, { n: h.n, quien: h.quien }, h.nivel === 'urgente');
+function decir(h, { sinTratamiento = false } = {}) {
+  return frase(h.tipo, { n: h.n, quien: h.quien }, h.nivel === 'urgente', { sinTratamiento });
 }
 
 module.exports = { auditar, decir, actividad, decirActividad, PIDE_APROBACION, PREGUNTA, contiene };

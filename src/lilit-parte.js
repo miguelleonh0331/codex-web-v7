@@ -110,19 +110,32 @@ class ParteLilit {
     return out;
   }
 
-  _checklist(tareas, nombres, cambiadas, hallazgos) {
+  _checklist(tareas, nombres, cambiadas, hallazgos, projectId) {
     const item = (t) => ({
       id: t.id, titulo: t.title, estado: t.status, etiqueta: ETIQUETA[t.status] || t.status,
       quien: nombres.get(t.owner_id) || null, actualizada: t.updated_at,
       subtarea: !!t.parent_id, nuevo: cambiadas.has(t.id)
     });
-    const tuyo = tareas.filter((t) => t.status === 'attention').map(item);
+    // Para responder desde la propia checklist: el aviso abierto de cada
+    // tarea que espera tu prueba, con las opciones que dio Jefe Maestro.
+    const avisos = new Map();
+    for (const n of this._sql(`SELECT id, task_id, body, opciones FROM work_notices
+      WHERE project_id = ? AND kind = 'attention' AND resolved_at IS NULL`, projectId)) {
+      let opciones = [];
+      try { opciones = JSON.parse(n.opciones || '[]'); } catch { opciones = []; }
+      avisos.set(n.task_id, { id: n.id, cuerpo: String(n.body || '').slice(0, 600),
+        opciones: Array.isArray(opciones) ? opciones.map(String).slice(0, 6) : [] });
+    }
+    const tuyo = tareas.filter((t) => t.status === 'attention').map((t) => ({ ...item(t), aviso: avisos.get(t.id) || null }));
     // Un especialista que pregunta o pide permiso tambien espera algo de ti.
     for (const h of hallazgos) {
       if (h.tipo !== 'aprobacion' && h.tipo !== 'duda') continue;
+      const ultimo = this._sql(`SELECT body FROM messages WHERE agent_id = ? AND role = 'assistant'
+        ORDER BY id DESC LIMIT 1`, h.agente)[0];
       tuyo.push({ id: h.clave, titulo: `${h.quien} espera tu respuesta`, estado: h.tipo,
         etiqueta: h.tipo === 'aprobacion' ? 'Pide tu aprobación' : 'Te pregunta algo',
-        quien: h.quien, agente: h.agente, actualizada: null, subtarea: false, nuevo: !!h.nuevo });
+        quien: h.quien, agente: h.agente, actualizada: null, subtarea: false, nuevo: !!h.nuevo,
+        pregunta: ultimo ? String(ultimo.body).slice(-600) : null });
     }
     return {
       tuyo,
@@ -152,7 +165,7 @@ class ParteLilit {
 
     const dichas = new Set(previa ? previa.marca.claves || [] : []);
     const hallazgos = lilit.auditar(this.store, this.cfg, extra, { projectId })
-      .map((h) => ({ ...h, texto: lilit.decir(h), nuevo: !dichas.has(h.clave) }));
+      .map((h) => ({ ...h, texto: lilit.decir(h, { sinTratamiento: true }), nuevo: !dichas.has(h.clave) }));
 
     const act = lilit.actividad(this.store, projectId);
     const firma = [...act.trabajando].sort().join('|');
@@ -174,10 +187,16 @@ class ParteLilit {
     }
 
     const cambiadas = new Set(cambios.map((c) => c.id));
-    const checklist = this._checklist(tareas, nombres, cambiadas, hallazgos);
+    const checklist = this._checklist(tareas, nombres, cambiadas, hallazgos, projectId);
     const hallazgosNuevos = hallazgos.filter((h) => h.nuevo);
     const hayNovedades = !!(cambios.length || hallazgosNuevos.length || resumenes.length
       || otros.some((o) => o.nuevo) || (previa && actividadCambio));
+
+    // Lo de hoy en el proyecto: tareas terminadas y gasto. Se dice de viva
+    // voz solo si cambio desde el ultimo parte.
+    const hoy = this._hoy(projectId, tareas);
+    const firmaHoy = `${hoy.terminadas}|${hoy.gastoUsd.toFixed(1)}`;
+    hoy.cambio = !previa || previa.marca.hoy !== firmaHoy;
 
     return {
       projectId, proyecto, vistoEn: previa ? previa.vistoEn : null,
@@ -185,10 +204,21 @@ class ParteLilit {
       hallazgos, hallazgosNuevos,
       actividad: { ...act, texto: lilit.decirActividad(act) }, actividadCambio,
       resumenes, resumenesPendientes,
-      otros, checklist, hayNovedades,
+      otros, checklist, hayNovedades, hoy,
       // Lo que hay que guardar cuando el usuario lo haya oido.
       marca: { tareas: Object.fromEntries(tareas.map((t) => [t.id, t.status])),
-        claves: hallazgos.map((h) => h.clave), trabajando: firma, otros: otrosAhora }
+        claves: hallazgos.map((h) => h.clave), trabajando: firma, otros: otrosAhora, hoy: firmaHoy }
+    };
+  }
+
+  _hoy(projectId, tareas) {
+    let g = { total: 0, turnos: 0, desde: new Date(Date.now() - SIN_MARCA_MS).toISOString(), dia: null };
+    try { g = this.store.gastoDelDia(this.cfg.zonaHoraria, undefined, projectId); } catch { /* sin tabla de turnos */ }
+    return {
+      dia: g.dia,
+      terminadas: tareas.filter((t) => t.status === 'done' && t.updated_at >= g.desde).length,
+      gastoUsd: Math.round((g.total || 0) * 100) / 100,
+      turnos: g.turnos || 0
     };
   }
 
@@ -199,7 +229,8 @@ class ParteLilit {
       tareas: marca.tareas && typeof marca.tareas === 'object' ? marca.tareas : {},
       claves: Array.isArray(marca.claves) ? marca.claves.map(String).slice(0, 500) : [],
       trabajando: String(marca.trabajando || ''),
-      otros: marca.otros && typeof marca.otros === 'object' ? marca.otros : {}
+      otros: marca.otros && typeof marca.otros === 'object' ? marca.otros : {},
+      hoy: String(marca.hoy || '')
     };
     const texto = JSON.stringify(limpia);
     if (texto.length > 2_000_000) throw Object.assign(new Error('Marca demasiado grande.'), { http: 413 });

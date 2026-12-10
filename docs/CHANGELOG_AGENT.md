@@ -1,5 +1,26 @@
 # Cambios de agentes
 
+## 2026-12-10 — Mejoras gráficas y de productividad
+
+Gráficas:
+- Un solo nombre: `codex-web-v7` en título, manifest, notificaciones y por defecto en `config.js` (`cfg.nombre` sigue mandando). Cada servidor tiene color propio (`cfg.colorServidor`, o uno derivado del nombre) en `--servidor`: punto y franja de la marca, y franja superior en Sistema y Orquestador. `/sistema.html` y `/orquestador.html` se sirven con título «Sistema · <nombre>».
+- Barra lateral de escritorio: la línea de estado va en su propia fila con tres cifras e icono (especialistas, trabajando/máximo, en cola); antes se partía en una columna estrecha.
+- Estado de cada especialista en un anillo alrededor del avatar: verde trabajando, azul en cola, ámbar te espera (pide aprobación o pregunta) o sin cuota, rojo si falló su último trabajo, gris libre. `/api/state` añade `ultimo_turno` y `te_espera`. Ya no sale «sin area».
+- Sistema y Orquestador usan la paleta y la letra de la página principal; comandos y salidas siguen en monoespaciada.
+- Frases de LILIT con tildes, y los avisos dentro del parte ya no llevan su propio «Señor» (`frase(..., { sinTratamiento })`).
+- Pantallas vacías útiles: sin chat abierto, «Hablar con Jefe Maestro»; proyecto sin especialistas, «Crear el primero».
+
+Productividad:
+- Responder desde la checklist (pestaña LILIT, «Pendiente de ti»): las pruebas que pide Jefe Maestro traen sus opciones (o «Probé y funciona» / «Falló») y una nota, y cierran el aviso (`POST /api/workflow/notice`). Los permisos y preguntas de un especialista se contestan con «Aprobar» / «Rechazar» o texto, que le llega como mensaje tuyo. «Ver lo que pide» muestra el contexto. El refresco no borra lo que estás escribiendo.
+- Avisos al teléfono por proyecto: botón 🔔/🔕 en la pestaña LILIT. `push_subs.silenciados` guarda los proyectos silenciados de cada dispositivo; `avisar()` deduce el proyecto del aviso (o del especialista) y salta a quien lo silenció. API `GET /api/push/silenciados`, `POST /api/push/silenciar`.
+- Dictado: botón 🎤 junto al de adjuntar, con el reconocimiento de voz del navegador; no aparece donde no existe.
+- Encargos frecuentes: chips sobre el cuadro de escribir, por proyecto (tabla `atajos`, `GET/POST /api/atajos`, `DELETE /api/atajos/:id`). «＋ Guardar» guarda lo escrito; × lo borra. Sin guardados se ofrecen tres de ejemplo.
+- Lo de hoy en el Estado: tareas terminadas hoy y gasto del día del proyecto, en la pestaña y de viva voz solo si cambió desde el último parte (`parte.hoy`, guardado en la marca).
+- Resumen del día (`src/lilit-diario.js`, tabla `lilit_diario`): a la hora elegida (08:00 por defecto, «nunca» para apagarlo) deja por proyecto lo terminado, lo fallido, lo que te espera, lo que sigue en curso y el gasto de las últimas 24 h; se avisa al teléfono y sale arriba en la pestaña LILIT, con «Hacerlo ahora». Se redacta aquí, sin modelo externo. API `GET /api/lilit/diario`, `POST /api/lilit/diario/hora`, `POST /api/lilit/diario/generar`.
+- Buscador: 🔍 en la barra lateral y en «Más». Busca en conversaciones y tareas (título, instrucciones y resultado) del proyecto abierto, con extracto resaltado; tocar un resultado abre el chat o la tarea. `GET /api/buscar?projectId&q` (mínimo 2 letras, `%` y `_` literales, 30 mensajes y 20 tareas).
+- Service worker `v4-shell-v28`.
+- Validación: `test/mejoras.test.js` (5 pruebas; la HTTP necesita Linux por las rutas absolutas) y recorrido en navegador local de escritorio y móvil: respuesta a una prueba cerrando el aviso, resumen del día, búsqueda, chips, dictado visible, anillos y nombre/color.
+
 ## 2026-12-10 — Estado por proyecto, solo novedades y checklist
 
 - `src/lilit-parte.js` (nuevo): parte del proyecto abierto frente a lo ya contado, guardado en `lilit_visto` (por proyecto, en la base). Cuenta tareas que terminan, empiezan, fallan, te esperan o son nuevas; los pasos internos no. Avisos y quién trabaja solo si cambiaron. De otros proyectos, solo cuántas novedades y solo si crecieron.

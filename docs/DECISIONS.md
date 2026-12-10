@@ -54,3 +54,8 @@ Peticion del usuario: usar la web desde el telefono, instalada como app y con un
 ## 2026-12-10 - Estado de LILIT por proyecto y sin repetir
 
 Peticion del usuario: el aviso de estados por proyecto, con checklist, y sin dar las mismas noticias siempre. Lo ya contado se guarda en la base por proyecto (lilit_visto) y no en el navegador, para que valga en el movil y en el ordenador y tras recargar. Solo se marca como contado cuando se pulsa Estado o "Marcar como visto"; abrir la pestana no. La checklist sale de las tareas de Jefe Maestro (work_tasks) y no de una lista aparte, para no tener que mantener dos cosas. De los otros proyectos solo se dice una cifra y solo cuando crece: con trece proyectos, contarlos todos seria volver al ruido. Ver src/lilit-parte.js.
+
+
+## 2026-12-10 - Mejoras graficas y de productividad
+
+Peticion del usuario: aplicar las trece mejoras propuestas, documentadas y con commit. Decisiones: el color de cada servidor sale de cfg.colorServidor o, si no esta, de un tono derivado del nombre, para distinguir instalaciones sin configurar nada. El resumen del dia se redacta en el propio servidor con los recuentos (sin Groq): es un recuento, y asi no sale contenido del trabajo. Los avisos por proyecto se silencian por dispositivo (push_subs.silenciados) y no por usuario, porque no hay usuarios: el telefono decide lo que quiere oir. Las respuestas desde la checklist usan los caminos que ya existian (resolver el aviso de Jefe Maestro, o un mensaje normal al especialista), sin estados nuevos. El dictado usa el reconocimiento del navegador: en Chrome el audio lo transcribe Google; donde no existe, el boton no aparece. La autenticacion no se toca.
