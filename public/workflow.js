@@ -203,13 +203,9 @@ function chiefSelected() {
   return !!(agent && agent.es_arquitecto);
 }
 
-/**
- * El mapa es uno, con dos sitios posibles: el chat de Jefe Maestro cuando es a
- * quien se esta mirando, y el panel de seguimiento el resto del tiempo. Dentro
- * de su chat se ve sin pulsar nada, que era el problema: el boton del panel se
- * renombra solo y no hay forma de encontrarlo.
- */
-function workMapHost() { return chiefSelected() ? $('#chief-map') : $('#work-tasks'); }
+// El mapa vive en «Trabajo y avisos»: sobre el chat de Jefe Maestro va el
+// panel del proyecto (indicadores y atajos), que es lo que sirve alli.
+function workMapHost() { return $('#work-tasks'); }
 
 /** Al cambiar de especialista el mapa se recoloca ya, sin esperar al sondeo. */
 function updateChiefMap() { renderWorkMap(workState.tasks || [], workState.project || null); }

@@ -146,6 +146,7 @@ async function refreshAllInterno() {
     $('#status-line').title = `${agents.length} especialistas · ${state.running}/${cap} en ejecución · ${state.pending} en cola`;
     pintarSelectorPisos(state.projects || [], state.project || null);
     pintarAtajos();
+    pintarPanelProyecto();
     PROYECTO = state.project || null;
     if (state.project && state.project.name) {
       $('#project-label').textContent = state.project.name;
@@ -439,6 +440,7 @@ async function selectAgent(id) {
   marcarVisto(id);
   renderAgents();
   if (typeof updateChiefMap === 'function') updateChiefMap();
+  pintarPanelProyecto(true);
   setView('chat');
   setTimeout(() => MATRIZ.remedir(), 50);   // el lienzo cambia de tamano al abrir el chat
   await renderMessages(true);
@@ -4019,5 +4021,156 @@ async function pintarAtajos(forzar = false) {
   q.oninput = () => { clearTimeout(espera); espera = setTimeout(buscar, 300); };
   q.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); clearTimeout(espera); buscar(); } };
 })();
+
+// ===================================================== panel del proyecto
+//
+// Sobre el chat de Jefe Maestro, en lugar del mapa de tareas: cinco
+// indicadores del proyecto y atajos (skills, acciones, operaciones). Los
+// atajos no envian nada: escriben el encargo en el cuadro para que lo
+// completes y lo mandes tu. Se puede plegar a una sola linea.
+
+let panelDatos = null;
+let panelPedido = 0;
+let panelEnVuelo = false;
+// En el telefono empieza plegado: abierto se come medio chat.
+let panelPlegado = localStorage.getItem('panelPlegado') !== null
+  ? localStorage.getItem('panelPlegado') === '1'
+  : window.matchMedia('(max-width:900px)').matches;
+
+const PANEL_ACCIONES = [
+  { t: 'Revisar fallos', texto: 'Revisa las tareas que fallaron en este proyecto, dime por qué fallaron y propón cómo arreglarlas.' },
+  { t: 'Qué falta', texto: '¿Qué tareas siguen abiertas y qué falta para cerrar cada una?' },
+  { t: 'Resumen de hoy', texto: 'Hazme un resumen sencillo de lo que se hizo hoy en este proyecto y de lo que queda pendiente.' },
+  { t: 'Revisar el servidor', texto: 'Revisa el estado del servidor del proyecto (servicios, disco, errores recientes) y dime si hay algo raro.' }
+];
+const PANEL_OPERACIONES = {
+  status: 'Ver estado', preflight: 'Comprobar antes de publicar', install: 'Instalar', publish: 'Publicar', start: 'Arrancar'
+};
+
+function panelEscribir(texto, { final = true } = {}) {
+  const t = $('#send-text');
+  if (!t) return;
+  t.value = texto;
+  t.dispatchEvent(new Event('input'));
+  t.focus();
+  if (final) t.setSelectionRange(t.value.length, t.value.length);
+}
+
+function panelBarras(dias) {
+  const max = Math.max(...dias.map((d) => d.usd), 0.01);
+  const w = 8;
+  const h = 22;
+  return `<svg class="pp-barras" viewBox="0 0 ${dias.length * (w + 2)} ${h}" aria-hidden="true">${dias.map((d, k) => {
+    const alto = Math.max(1.5, (d.usd / max) * h);
+    return `<rect x="${k * (w + 2)}" y="${h - alto}" width="${w}" height="${alto}" rx="1.5" class="${k === dias.length - 1 ? 'hoy' : ''}"><title>${escapeHtml(d.dia)}: $${d.usd.toFixed(2)}</title></rect>`;
+  }).join('')}</svg>`;
+}
+
+function panelHtml(d) {
+  const dinero = (n) => `$${Number(n || 0).toFixed(2)}`;
+  const esp = d.teEsperan;
+  const ta = d.tareas;
+  const cu = d.cuota;
+  const resumen = [
+    esp.total ? `<b class="aviso">${esp.total}</b> te ${esp.total === 1 ? 'espera' : 'esperan'}` : '',
+    `<b>${ta.abiertas}</b> abiertas`,
+    `<b>${dinero(d.gasto.hoy)}</b> hoy`,
+    cu && cu.usadoPct !== null ? `cuota <b>${cu.usadoPct}%</b>` : ''
+  ].filter(Boolean).join(' · ');
+  const cab = `
+    <div class="pp-cab">
+      <button type="button" class="pp-plegar" aria-expanded="${!panelPlegado}" title="${panelPlegado ? 'Abrir' : 'Plegar'} el panel">
+        <span class="pp-flecha" aria-hidden="true">${panelPlegado ? '▸' : '▾'}</span> ${escapeHtml(d.proyecto)}</button>
+      <span class="pp-resumen">${panelPlegado ? resumen : ''}</span>
+      <button type="button" class="pp-mapa" title="Mapa de tareas en Trabajo y avisos">Ver mapa</button>
+    </div>`;
+  if (panelPlegado) return cab;
+
+  const tarjeta = (clase, accion, titulo, valor, sub, extra = '') => `
+    <button type="button" class="pp-ind ${clase}" ${accion ? `data-ir="${accion}"` : 'tabindex="-1"'}>
+      <span class="pp-tit">${titulo}</span>
+      <span class="pp-val">${valor}${extra}</span>
+      <span class="pp-sub">${sub}</span>
+    </button>`;
+  const cuotaVal = !cu ? '—' : cu.usadoPct === null ? 'OK' : `${cu.usadoPct}%`;
+  const cuotaSub = !cu ? 'sin datos de la cuenta'
+    : cu.usadoPct === null ? escapeHtml(cu.estado || 'sin porcentaje')
+    : `ventana ${escapeHtml(cu.ventana || '')}${cu.faltanSeg !== null ? ` · vuelve en ${formatoReloj(cu.faltanSeg)}` : ''}`;
+  const cuotaClase = cu && cu.usadoPct !== null ? (cu.usadoPct >= 90 ? 'mal' : cu.usadoPct >= 70 ? 'aviso' : '') : '';
+  const indicadores = `<div class="pp-indicadores">
+    ${tarjeta(esp.total ? 'aviso' : 'bien', 'lilit', 'Te esperan', esp.total,
+      esp.total ? [esp.pruebas && `${esp.pruebas} ${esp.pruebas === 1 ? 'prueba' : 'pruebas'}`, esp.preguntas && `${esp.preguntas} ${esp.preguntas === 1 ? 'pregunta' : 'preguntas'}`].filter(Boolean).join(' · ') : 'nada pendiente')}
+    ${tarjeta(ta.falladasHoy ? 'mal' : '', 'mapa', 'Tareas abiertas', ta.abiertas,
+      `▶ ${ta.enMarcha} en marcha · ☑ ${ta.hechasHoy} hoy${ta.falladasHoy ? ` · ✕ ${ta.falladasHoy} fallaron` : ''}`)}
+    ${tarjeta(d.gasto.tope && d.gasto.semana >= d.gasto.tope ? 'aviso' : '', 'gasto', 'Gasto hoy', dinero(d.gasto.hoy),
+      `7 días ${dinero(d.gasto.semana)}${d.gasto.tope ? ` · tope ${dinero(d.gasto.tope)}` : ''}`, panelBarras(d.gasto.dias))}
+    ${tarjeta(d.exito.pct !== null && d.exito.pct < 70 ? 'aviso' : '', '', 'Éxito (7 días)', d.exito.pct === null ? '—' : `${d.exito.pct}%`,
+      d.exito.cerradas ? `${d.exito.cerradas} cerradas${d.exito.mediaMin !== null ? ` · ${d.exito.mediaMin < 120 ? `${d.exito.mediaMin} min` : `${Math.round(d.exito.mediaMin / 60)} h`} de media` : ''}` : 'aún sin tareas cerradas')}
+    ${tarjeta(cuotaClase, 'cuota', `Cuota ${escapeHtml(d.proveedor === 'codex' ? 'Codex' : 'Claude')}`, cuotaVal, cuotaSub)}
+  </div>`;
+
+  const grupo = (titulo, botones) => botones ? `<div class="pp-grupo"><span class="pp-gtit">${titulo}</span><div class="pp-botones">${botones}</div></div>` : '';
+  const skills = d.skills.map((s, k) => `<button type="button" class="pp-skill" data-skill="${k}" title="${escapeHtml(s.descripcion || s.nombre)}">✦ ${escapeHtml(s.nombre)}</button>`).join('');
+  const acciones = PANEL_ACCIONES.map((a, k) => `<button type="button" class="pp-accion" data-accion="${k}" title="${escapeHtml(a.texto)}">${escapeHtml(a.t)}</button>`).join('');
+  const ops = d.operaciones.filter((o) => PANEL_OPERACIONES[o]).map((o) =>
+    `<button type="button" class="pp-op" data-op="${escapeHtml(o)}">${escapeHtml(PANEL_OPERACIONES[o])}</button>`).join('');
+  const atajos = `<div class="pp-acciones">
+    ${grupo('Skills', skills || '<span class="muted pp-vacio">Este proyecto no tiene skills instaladas.</span>')}
+    ${grupo('Pedir a Jefe Maestro', acciones)}
+    ${grupo('Operaciones', ops)}
+  </div>`;
+  return cab + `<div class="pp-cuerpo">${indicadores}${atajos}</div>`;
+}
+
+function panelEnlazar(box, d) {
+  box.querySelector('.pp-plegar').onclick = () => {
+    panelPlegado = !panelPlegado;
+    localStorage.setItem('panelPlegado', panelPlegado ? '1' : '0');
+    box.innerHTML = panelHtml(d);
+    panelEnlazar(box, d);
+  };
+  const abrirMapa = () => { const b = $('#work-open'); if (b) b.click(); };
+  box.querySelector('.pp-mapa').onclick = abrirMapa;
+  box.querySelectorAll('.pp-ind[data-ir]').forEach((b) => {
+    b.onclick = () => {
+      const ir = b.dataset.ir;
+      if (ir === 'mapa') return abrirMapa();
+      if (ir === 'cuota') { const p = $('#btn-proveedor'); if (p) p.click(); return; }
+      const tab = document.querySelector(`.tab[data-tab="${ir === 'gasto' ? 'gasto' : 'lilit'}"]`);
+      if (tab) tab.click();
+      if (esMovil()) setView('panel');
+    };
+  });
+  box.querySelectorAll('.pp-skill').forEach((b) => {
+    b.onclick = () => panelEscribir(`Usa la skill «${d.skills[Number(b.dataset.skill)].nombre}» para `);
+  });
+  box.querySelectorAll('.pp-accion').forEach((b) => {
+    b.onclick = () => panelEscribir(PANEL_ACCIONES[Number(b.dataset.accion)].texto);
+  });
+  box.querySelectorAll('.pp-op').forEach((b) => {
+    b.onclick = () => panelEscribir(`Ejecuta la operación «${b.dataset.op}» del proyecto (project_exec) con el especialista que la tiene concedida y dime el resultado.`);
+  });
+}
+
+async function pintarPanelProyecto(forzar = false) {
+  const box = $('#panel-proyecto');
+  if (!box) return;
+  const jefe = agents.find((a) => a.id === selected && a.es_arquitecto);
+  box.hidden = !jefe || !pisoActual;
+  if (box.hidden || panelEnVuelo) return;
+  // Se refresca cada 20 s como mucho, o al abrir el chat de Jefe Maestro.
+  const mismo = panelDatos && panelDatos.projectId === pisoActual;
+  if (!forzar && mismo && Date.now() - panelPedido < 20000) return;
+  panelEnVuelo = true;
+  panelPedido = Date.now();
+  try {
+    const d = await api(`/api/panel?projectId=${encodeURIComponent(pisoActual)}`);
+    if (d.projectId !== pisoActual) return;
+    panelDatos = d;
+    box.innerHTML = panelHtml(d);
+    panelEnlazar(box, d);
+  } catch { /* se reintenta en el siguiente ciclo */ }
+  finally { panelEnVuelo = false; }
+}
 
 boot();

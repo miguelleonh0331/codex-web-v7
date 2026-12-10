@@ -19,6 +19,7 @@ const lilitGroq = require('./lilit-groq');
 const { ResumenesJefe } = require('./lilit-resumen');
 const { ParteLilit } = require('./lilit-parte');
 const { DiarioLilit } = require('./lilit-diario');
+const panelProyecto = require('./panel-proyecto');
 const actualizar = require('./actualizar');
 const iconos = require('./iconos');
 const cliVivo = require('./cli-vivo');
@@ -1079,8 +1080,7 @@ async function api(req, res, url) {
         // Para el color del avatar: si su ultimo trabajo fallo, y si lo
         // ultimo que dijo te pide permiso o te pregunta algo.
         const ult = store.db.prepare('SELECT status FROM turns WHERE agent_id = ? ORDER BY id DESC LIMIT 1').get(a.id);
-        const teEspera = a.status === 'idle' && u && u.role === 'assistant'
-          && (lilit.contiene(u.body, lilit.PIDE_APROBACION) || lilit.contiene(u.body, lilit.PREGUNTA));
+        const teEspera = teEsperaAgente(a, u || null);
         return {
           ...agentPublic(a),
           ultimo_turno: ult ? ult.status : null,
@@ -2017,6 +2017,13 @@ async function api(req, res, url) {
     return json(res, 200, { q, mensajes, tareas });
   }
 
+  // Panel del proyecto sobre el chat de Jefe Maestro: indicadores, skills y
+  // operaciones. Solo lee.
+  if (p === '/api/panel' && m === 'GET') {
+    const datos = panelProyecto.panel(store, cfg, url.searchParams.get('projectId') || '', { teEspera: (a) => teEsperaAgente(a) });
+    return datos ? json(res, 200, datos) : json(res, 404, { error: 'Proyecto no encontrado.' });
+  }
+
   // Encargos frecuentes por proyecto. Sin guardados, se ofrecen tres de ejemplo.
   if (p === '/api/atajos' && m === 'GET') {
     const projectId = url.searchParams.get('projectId') || null;
@@ -2279,6 +2286,15 @@ function escaparHtml(t) {
 // avisos y las paginas de Sistema y Orquestador.
 const NOMBRE_DEFECTO = 'codex-web-v7';
 function nombreApp() { return String(cfg.nombre || NOMBRE_DEFECTO).trim() || NOMBRE_DEFECTO; }
+
+/** Un especialista libre cuyo ultimo mensaje te pide permiso o te pregunta. */
+function teEsperaAgente(a, u) {
+  const m = u === undefined
+    ? store.db.prepare('SELECT role, body FROM messages WHERE agent_id = ? ORDER BY id DESC LIMIT 1').get(a.id)
+    : u;
+  return !!(a.status === 'idle' && m && m.role === 'assistant'
+    && (lilit.contiene(m.body, lilit.PIDE_APROBACION) || lilit.contiene(m.body, lilit.PREGUNTA)));
+}
 
 /**
  * El color de este servidor. Con varios servidores abiertos a la vez, una

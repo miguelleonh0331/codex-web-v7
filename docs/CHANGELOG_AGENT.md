@@ -1,5 +1,15 @@
 # Cambios de agentes
 
+## 2026-12-10 — Panel del proyecto en lugar del mapa de tareas
+
+- Sobre el chat de Jefe Maestro ya no sale el mapa de tareas (sigue en «Trabajo y avisos», con el botón «Ver mapa»). En su lugar, el panel del proyecto (`src/panel-proyecto.js`, `GET /api/panel?projectId`), que solo lee:
+  - Indicadores: **Te esperan** (pruebas + especialistas que preguntan o piden permiso; abre la checklist de LILIT), **Tareas abiertas** (en marcha, terminadas y falladas hoy; abre el mapa), **Gasto hoy** (7 días con barras y tope si lo hay; abre Gasto), **Éxito (7 días)** (% de tareas principales terminadas sin fallo y tiempo medio) y **Cuota** de la cuenta del proyecto (ventana más gastada y cuándo vuelve; abre Proveedor). Borde de color según estado.
+  - Atajos: **Skills** del proyecto (leídas de `<session_dir>/skills`, `<ruta>/.claude/skills`, `<ruta>/.codex/skills` y `.claude/skills` del espacio de Jefe Maestro; solo nombre y descripción del SKILL.md), **Pedir a Jefe Maestro** (revisar fallos, qué falta, resumen de hoy, revisar el servidor) y **Operaciones** del proyecto (solo las concedidas en `/etc/codex-web-v7-project-executors.json`). Los atajos no envían nada: escriben el encargo en el cuadro para completarlo y mandarlo; las operaciones se piden a Jefe Maestro y siguen pasando por la concesión de `project_exec`.
+  - Plegable a una línea con lo esencial (te esperan, abiertas, gasto, cuota); se recuerda en el navegador. En el teléfono empieza plegado. Si el chat es estrecho, los indicadores van en una fila que se desplaza.
+- `teEsperaAgente()` en el servidor: misma regla para el anillo del avatar y para el panel.
+- Service worker `v4-shell-v29`.
+- Validación: `test/panel-proyecto.test.js` (3 pruebas) y comprobación HTTP en `test/mejoras.test.js`; recorrido local en escritorio y móvil con dos skills de prueba.
+
 ## 2026-12-10 — Mejoras gráficas y de productividad
 
 Gráficas:

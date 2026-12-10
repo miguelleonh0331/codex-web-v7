@@ -192,4 +192,12 @@ test('HTTP: nombre y color del servidor, encargos, buscador, diario y avisos por
   // El estado de cada especialista lleva lo que necesita el anillo del avatar.
   const st = (await api(`/api/state?projectId=${p.id}`)).data;
   assert.ok('te_espera' in st.agents[0] && 'ultimo_turno' in st.agents[0]);
+
+  // Panel del proyecto sobre el chat de Jefe Maestro.
+  const pn = await api(`/api/panel?projectId=${p.id}`);
+  assert.equal(pn.status, 200);
+  assert.equal(pn.data.proyecto, 'Tienda');
+  assert.equal(typeof pn.data.tareas.abiertas, 'number');
+  assert.ok(Array.isArray(pn.data.skills) && Array.isArray(pn.data.operaciones));
+  assert.equal((await api('/api/panel?projectId=nada')).status, 404);
 });

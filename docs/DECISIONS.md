@@ -59,3 +59,8 @@ Peticion del usuario: el aviso de estados por proyecto, con checklist, y sin dar
 ## 2026-12-10 - Mejoras graficas y de productividad
 
 Peticion del usuario: aplicar las trece mejoras propuestas, documentadas y con commit. Decisiones: el color de cada servidor sale de cfg.colorServidor o, si no esta, de un tono derivado del nombre, para distinguir instalaciones sin configurar nada. El resumen del dia se redacta en el propio servidor con los recuentos (sin Groq): es un recuento, y asi no sale contenido del trabajo. Los avisos por proyecto se silencian por dispositivo (push_subs.silenciados) y no por usuario, porque no hay usuarios: el telefono decide lo que quiere oir. Las respuestas desde la checklist usan los caminos que ya existian (resolver el aviso de Jefe Maestro, o un mensaje normal al especialista), sin estados nuevos. El dictado usa el reconocimiento del navegador: en Chrome el audio lo transcribe Google; donde no existe, el boton no aparece. La autenticacion no se toca.
+
+
+## 2026-12-10 - Panel del proyecto en lugar del mapa en el chat
+
+El usuario vio que el mapa de tareas sobre el chat de Jefe Maestro no le servia y eligio indicadores y atajos (opcion A). El mapa no se borra: se queda en Trabajo y avisos. Los atajos escriben el encargo en el cuadro en vez de enviarlo, porque cada envio arranca un turno con coste y asi se puede completar o descartar. Las operaciones del proyecto no se ejecutan desde el boton: se le piden a Jefe Maestro, y siguen pasando por la concesion de project_exec del administrador; el panel solo muestra las concedidas. Las skills se leen de disco (nombre y descripcion) en cada consulta, sin cache ni tabla: instalar o quitar una skill se ve al momento.
