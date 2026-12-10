@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sistema · chat autónomo</title>
+<style>
+:root{color-scheme:dark;font-family:Consolas,'Cascadia Code','Courier New',monospace;background:#080d12;color:#c4d2dd;font-size:15px}
+*{box-sizing:border-box}
+body{margin:0;height:100vh;display:flex;flex-direction:column}
+button,select,input,textarea{font:inherit;color:inherit;background:#101d28;border:1px solid #354858;border-radius:0;padding:6px 10px}
+button{cursor:pointer}
+button:hover{background:#1d3443}
+button:disabled{opacity:.4;cursor:default}
+button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid #8af3c3;outline-offset:2px}
+a{color:#8af3c3}
+.titlebar{display:flex;align-items:center;gap:12px;padding:9px 14px;background:#1a2936;border-bottom:1px solid #415565;font-size:14px}
+.titlebar a{text-decoration:none;color:#9cd8ef}
+.titlebar .icono{background:#ff9294;color:#1a0b0b;padding:1px 6px;font-weight:bold}
+.titlebar .aviso{margin-left:auto;color:#f4c778;font-size:12px}
+.cuerpo{flex:1;display:flex;min-height:0}
+aside{width:270px;border-right:1px solid #2e4050;display:flex;flex-direction:column;background:#0b141e}
+aside .acciones{display:flex;gap:6px;padding:10px;border-bottom:1px solid #2e4050}
+aside .acciones button{flex:1}
+#lista{flex:1;overflow:auto}
+.chat-item{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid #1c2c38;background:none;padding:9px 12px}
+.chat-item.activo{background:#132634;border-left:3px solid #8af3c3}
+.chat-item .t{display:block;color:#c4d2dd;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chat-item .m{display:block;color:#6e8fa7;font-size:11px;margin-top:2px}
+.punto{display:inline-block;width:8px;height:8px;border-radius:50%;background:#354858;margin-right:6px}
+.punto.en_curso{background:#f4c778;box-shadow:0 0 6px #f4c778}
+.punto.ok{background:#8af3c3}
+.punto.error,.punto.sin_cuota{background:#ff9294}
+main{flex:1;display:flex;flex-direction:column;min-width:0}
+.toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:9px 14px;font-size:13px;border-bottom:1px solid #2e4050;background:#0b141e}
+.toolbar label{display:flex;align-items:center;gap:5px;color:#90a5b6}
+.toolbar .sep{flex:1}
+.toolbar select{max-width:230px}
+.cuenta-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px;padding:6px 14px;border-bottom:1px solid #2e4050;background:#0d1620;font-size:12px;color:#90a5b6;min-height:30px}
+.cuenta-bar strong{color:#c4d2dd;font-weight:normal}
+.limite{display:flex;align-items:center;gap:6px}
+.barra{width:70px;height:6px;background:#1c2c38;overflow:hidden}
+.barra span{display:block;height:100%;background:#8af3c3}
+.barra.alto span{background:#f4c778}.barra.critico span{background:#ff9294}
+.tabs{display:flex;gap:2px;padding:0 14px;border-bottom:1px solid #2e4050;background:#0b1821}
+.tab{background:none;border:0;border-bottom:2px solid transparent;color:#7798b1;padding:8px 14px;font-size:13px}
+.tab.activo{color:#8af3c3;border-bottom-color:#8af3c3}
+#flujo,#registro{flex:1;overflow:auto;padding:14px 18px}
+.vacio{color:#6e8fa7;padding:30px 0;text-align:center}
+.msg{margin:0 0 14px;max-width:1000px}
+.msg .quien{font-size:11px;color:#6e8fa7;margin-bottom:3px}
+.msg .texto{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.45}
+.msg.usuario .texto{background:#132634;border-left:3px solid #9cd8ef;padding:8px 12px}
+.msg.agente .texto{background:#0f1c16;border-left:3px solid #8af3c3;padding:8px 12px}
+.msg.sistema .texto{color:#f4c778;font-size:13px;padding:4px 12px;border-left:3px solid #6b5938}
+.accion{margin:0 0 8px 14px;max-width:1000px;font-size:13px}
+.accion summary{cursor:pointer;color:#a6bac9;overflow-wrap:anywhere;list-style:none}
+.accion summary::before{content:'▸ ';color:#6e8fa7}
+.accion[open] summary::before{content:'▾ '}
+.accion .cmd{color:#c4d2dd}
+.accion .cmd::before{content:'# ';color:#ff9294}
+.accion .cod{margin-left:8px;font-size:11px;padding:0 5px;border:1px solid #2f6b52;color:#8af3c3}
+.accion .cod.mal{border-color:#6b3b3b;color:#ff9294}
+.accion .cod.corre{border-color:#6b5938;color:#f4c778}
+.accion pre{margin:6px 0 0;padding:8px 10px;background:#060a0e;border:1px solid #1c2c38;white-space:pre-wrap;overflow-wrap:anywhere;max-height:380px;overflow:auto;font-size:12px;color:#a6bac9}
+.accion.texto .pensando{color:#7798b1;font-style:italic;white-space:pre-wrap;overflow-wrap:anywhere}
+.estado{display:flex;align-items:center;gap:12px;padding:7px 14px;border-top:1px solid #2e4050;font-size:13px;color:#90a5b6;background:#0b141e}
+.estado .trabajando{color:#f4c778}
+.estado .sep{flex:1}
+.estado button{color:#ff9294;border-color:#6b3b3b}
+.compositor{display:flex;gap:8px;padding:10px 14px;border-top:1px solid #2e4050;background:#0b141e}
+.compositor textarea{flex:1;min-height:64px;max-height:260px;resize:vertical}
+.compositor button{align-self:stretch;min-width:110px;color:#08131c;background:#8af3c3;border-color:#8af3c3}
+.compositor button:hover{background:#b5f8da}
+table{border-collapse:collapse;width:100%;font-size:12px}
+th,td{text-align:left;padding:5px 8px;border-bottom:1px solid #1c2c38;vertical-align:top;overflow-wrap:anywhere}
+th{color:#7798b1;font-weight:normal;white-space:nowrap}
+td.nw{white-space:nowrap}
+h3{font-size:13px;color:#90a5b6;font-weight:normal;margin:18px 0 8px}
+@media (max-width:760px){aside{display:none}aside.ver{display:flex;position:fixed;inset:40px 0 0 0;width:auto;z-index:20}}
+#ver-chats{display:none}
+@media (max-width:760px){#ver-chats{display:inline-block}}
+</style></head>
+<body>
+<div class="titlebar">
+  <span class="icono">#</span><strong>Sistema</strong><span id="host"></span>
+  <button id="ver-chats" title="Chats">☰</button>
+  <a href="/">← codex-web</a>
+  <span class="aviso">Agente autónomo con root: ejecuta sin pedir confirmación. Todo queda registrado.</span>
+</div>
+<div class="cuerpo">
+  <aside id="aside">
+    <div class="acciones"><button id="nuevo">+ Nuevo chat</button><button id="ver-archivados" title="Ver archivados">Archivados</button></div>
+    <div id="lista"></div>
+  </aside>
+  <main>
+    <div class="toolbar">
+      <label>Proveedor <select id="proveedor"></select></label>
+      <label>Modelo <select id="modelo"></select></label>
+      <label>Esfuerzo <select id="esfuerzo"></select></label>
+      <label>Cuenta <select id="cuenta"></select></label>
+      <label title="Si la cuenta se queda sin cuota, seguir con la siguiente del mismo proveedor"><input type="checkbox" id="auto-cuenta"> cambiar si se agota</label>
+      <span class="sep"></span>
+      <button id="renombrar">Renombrar</button>
+      <button id="archivar">Archivar</button>
+    </div>
+    <div class="cuenta-bar" id="cuenta-bar"></div>
+    <div class="tabs"><button class="tab activo" data-tab="flujo">Conversación</button><button class="tab" data-tab="registro">Registro</button></div>
+    <div id="flujo"><div class="vacio">Crea un chat para empezar.</div></div>
+    <div id="registro" hidden></div>
+    <div class="estado" id="estado"></div>
+    <div class="compositor">
+      <textarea id="texto" placeholder="Pide lo que necesites en el servidor. Ctrl+Enter para enviar."></textarea>
+      <button id="enviar">Enviar</button>
+    </div>
+  </main>
+</div>
+<script src="/sistema.js"></script>
+</body></html>

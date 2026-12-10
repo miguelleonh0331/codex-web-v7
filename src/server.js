@@ -25,10 +25,15 @@ const workflowHttp = require('./workflow-http');
 const metricasOrquestador = require('./orquestador-metricas');
 const codexUsage = require('./codex-usage');
 const cuentasPool = require('./cuentas');
+const { Sistema } = require('./sistema');
+const sistemaHttp = require('./sistema-http');
 
 const cfg = load();
 const store = new Store(cfg.dbPath);
 const orq = new Orchestrator(cfg, store);
+// Chat de sistema: agente autonomo con root, fuera de proyectos y especialistas.
+const sistema = new Sistema({ cfg, store }).iniciar();
+const sistemaApi = sistemaHttp.crear(sistema);
 
 const PUBLIC_DIR = path.join(cfg.appDir, 'public');
 // Valores que admite el CLI de Claude Code: un valor invalido tumbaria el turno entero.
@@ -804,6 +809,7 @@ async function api(req, res, url) {
   // --- a partir de aqui, API de usuario ---
   if (!authOk(req, url)) return json(res, 401, { error: 'token invalido' });
   if (await workflowHttp.user({ req, res, url, store, readBody, json })) return;
+  if (await sistemaApi({ req, res, url, readBody, json })) return;
 
   // --- llevarse el equipo de UN proyecto a otro servidor ---
   // Exportar/importar es por piso: "el equipo" dejo de significar toda la

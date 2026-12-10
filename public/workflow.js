@@ -81,6 +81,8 @@ $('#orquestador-open').onclick = () => {
   if (!pisoActual) return;
   window.open('/orquestador.html?projectId=' + encodeURIComponent(pisoActual), '_blank', 'noopener');
 };
+// Chat de sistema: agente autonomo con root, sin proyecto ni especialistas.
+$('#sistema-open').onclick = () => { window.open('/sistema.html', '_blank', 'noopener'); };
 $('#work-close').onclick = () => { $('#work-panel').hidden = true; };
 $('#work-banner').onclick = openWork;
 

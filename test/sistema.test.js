@@ -1,0 +1,300 @@
+'use strict';
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const os = require('node:os');
+const http = require('node:http');
+const { Store } = require('../src/db');
+const { Sistema, LanzadorDirecto, esLimiteDeCuota } = require('../src/sistema');
+const sistemaHttp = require('../src/sistema-http');
+
+const FAKE = path.join(__dirname, 'fake-sistema-cli.js');
+const pausa = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function esperar(cond, ms = 15000, que = 'condicion') {
+  const fin = Date.now() + ms;
+  while (Date.now() < fin) {
+    const v = await cond();
+    if (v) return v;
+    await pausa(40);
+  }
+  throw new Error('tiempo agotado esperando ' + que);
+}
+
+function entorno(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sistema-'));
+  const cfg = {
+    dataDir: dir, sessionDir: path.join(dir, 'session'), sessionDirCodex: path.join(dir, 'session-codex'),
+    zonaHoraria: 'America/Lima', claudeBin: '/no-existe', codexBin: '/no-existe'
+  };
+  const store = new Store(path.join(dir, 'v4.db'));
+  const cred = (proveedor, d, datos) => {
+    fs.mkdirSync(d, { recursive: true });
+    fs.writeFileSync(path.join(d, proveedor === 'codex' ? 'auth.json' : '.credentials.json'), JSON.stringify(datos));
+  };
+  const cuentaPool = (id, proveedor, datos) => {
+    const d = path.join(dir, 'cuentas', id);
+    store.crearCuenta({ id, proveedor, etiqueta: 'Cuenta ' + id, sessionDir: d });
+    store.updateCuenta(id, { estado: 'libre' });
+    cred(proveedor, d, { cuenta: id, ...datos });
+    return d;
+  };
+  const sistemas = [];
+  const nuevo = () => {
+    const s = new Sistema({
+      cfg, store, lanzador: new LanzadorDirecto(), intervaloMs: 40,
+      binarios: { claude: { bin: process.execPath, pre: [FAKE] }, codex: { bin: process.execPath, pre: [FAKE] } }
+    }).iniciar();
+    sistemas.push(s);
+    return s;
+  };
+  t.after(async () => {
+    for (const s of sistemas) s.parar();
+    await pausa(100);
+    store.db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  return { dir, cfg, store, cred, cuentaPool, nuevo };
+}
+
+const terminado = (s, chatId) => () => {
+  const t = s.turnos(chatId)[0];
+  return t && t.estado !== 'en_curso' && !s.turnoActivo(chatId) ? t : null;
+};
+
+test('Claude: registra comandos y herramientas, guarda sesion, coste y respuesta', async (t) => {
+  const e = entorno(t);
+  e.cred('claude', e.cfg.sessionDir, { cuenta: 'inst', modo: 'ok' });
+  const s = e.nuevo();
+  const chat = s.crearChat({ titulo: 'prueba', proveedor: 'claude', modelo: 'opus', esfuerzo: 'xhigh' });
+  assert.equal(chat.cuenta_id, 'instalacion');
+  await s.enviar(chat.id, 'quien eres?');
+  const turno = await esperar(terminado(s, chat.id), 15000, 'turno claude');
+  assert.equal(turno.estado, 'ok', turno.error);
+  assert.equal(turno.coste_usd, 0.0123);
+  assert.equal(turno.tokens_entrada, 10);
+  assert.equal(s.getChat(chat.id).sesion_claude, 'ses-inst');
+
+  const acciones = s.acciones(chat.id);
+  const cmd = acciones.find((a) => a.tipo === 'comando');
+  assert.equal(cmd.entrada, 'sudo whoami');
+  assert.equal(cmd.salida, 'root');
+  assert.ok(cmd.fin);
+  const lectura = acciones.find((a) => a.herramienta === 'Read');
+  assert.equal(lectura.salida, 'servidor');
+  assert.ok(acciones.some((a) => a.tipo === 'texto' && /comprobar/.test(a.entrada)));
+  const msgs = s.mensajes(chat.id);
+  assert.deepEqual(msgs.map((m) => m.rol), ['usuario', 'agente']);
+  assert.equal(msgs[1].texto, 'Listo: soy root.');
+
+  // Argumentos: modelo, esfuerzo, sin permisos, prompt de sistema.
+  const a1 = JSON.parse(fs.readFileSync(path.join(e.dir, 'sistema', 'chats', chat.id, 'claude', 'args-1.json'), 'utf8')).args;
+  assert.ok(a1.includes('bypassPermissions'));
+  assert.equal(a1[a1.indexOf('--model') + 1], 'opus');
+  assert.equal(a1[a1.indexOf('--effort') + 1], 'xhigh');
+  assert.match(a1[a1.indexOf('--append-system-prompt') + 1], /sudo/);
+  assert.ok(!a1.includes('--resume'));
+
+  // Segundo mensaje: reanuda la sesion.
+  await s.enviar(chat.id, 'y ahora?');
+  await esperar(() => s.turnos(chat.id).length === 2 && terminado(s, chat.id)(), 15000, 'segundo turno');
+  const a2 = JSON.parse(fs.readFileSync(path.join(e.dir, 'sistema', 'chats', chat.id, 'claude', 'args-2.json'), 'utf8')).args;
+  assert.equal(a2[a2.indexOf('--resume') + 1], 'ses-inst');
+
+  // Limite de uso guardado para la cuenta de la instalacion.
+  assert.equal(e.store.listarLimites()[0].utilizacion, 0.42);
+
+  // Registro diario con inicio, acciones y fin.
+  const reg = s.registro();
+  for (const tipo of ['chat.creado', 'turno.inicio', 'accion.inicio', 'accion.fin', 'turno.fin', 'mensaje']) {
+    assert.ok(reg.some((r) => r.tipo === tipo), 'falta en el registro: ' + tipo);
+  }
+  assert.match(s.salidaCruda(turno.id), /"type":"result"/);
+});
+
+test('Codex: esfuerzo por -c, comandos con codigo de salida y reanudacion del hilo', async (t) => {
+  const e = entorno(t);
+  e.cred('codex', e.cfg.sessionDirCodex, { cuenta: 'cx', modo: 'ok' });
+  const s = e.nuevo();
+  const chat = s.crearChat({ proveedor: 'codex', modelo: 'gpt-6.1-sol', esfuerzo: 'high' });
+  await s.enviar(chat.id, 'revisa el disco');
+  const turno = await esperar(terminado(s, chat.id), 15000, 'turno codex');
+  assert.equal(turno.estado, 'ok', turno.error);
+  assert.equal(turno.tokens_entrada, 15);
+  assert.equal(s.getChat(chat.id).sesion_codex, 'th-cx');
+  const cmds = s.acciones(chat.id).filter((a) => a.tipo === 'comando');
+  assert.equal(cmds.length, 2);
+  assert.equal(cmds[0].codigo, 0);
+  assert.equal(cmds[0].es_error, 0);
+  assert.equal(cmds[1].codigo, 1);
+  assert.equal(cmds[1].es_error, 1);
+  assert.equal(s.mensajes(chat.id).at(-1).texto, 'Listo desde codex.');
+  const a1 = JSON.parse(fs.readFileSync(path.join(e.dir, 'sistema', 'chats', chat.id, 'codex', 'args-1.json'), 'utf8')).args;
+  assert.equal(a1[0], 'exec');
+  assert.ok(a1.includes('--dangerously-bypass-approvals-and-sandbox'));
+  assert.equal(a1[a1.indexOf('-C') + 1], '/');
+  assert.equal(a1[a1.indexOf('-c') + 1], 'model_reasoning_effort="high"');
+  assert.match(a1.at(-1), /administrador autonomo/);
+
+  await s.enviar(chat.id, 'sigue');
+  await esperar(() => s.turnos(chat.id).length === 2 && terminado(s, chat.id)(), 15000, 'segundo turno codex');
+  const a2 = JSON.parse(fs.readFileSync(path.join(e.dir, 'sistema', 'chats', chat.id, 'codex', 'args-2.json'), 'utf8')).args;
+  assert.deepEqual(a2.slice(0, 3), ['exec', 'resume', 'th-cx']);
+  assert.equal(a2.at(-1), 'sigue');
+});
+
+test('Sin cuota: cambia sola a la siguiente cuenta y conserva el hilo', async (t) => {
+  const e = entorno(t);
+  e.cuentaPool('a', 'claude', { modo: 'sin_cuota' });
+  e.cuentaPool('b', 'claude', { modo: 'ok' });
+  const s = e.nuevo();
+  const ids = s.cuentas('claude').map((c) => c.id);
+  assert.deepEqual(ids, ['pool:a', 'pool:b']);
+  const chat = s.crearChat({ proveedor: 'claude', cuentaId: 'pool:a' });
+  await s.enviar(chat.id, 'haz algo');
+  await esperar(() => s.turnos(chat.id).length === 2 && terminado(s, chat.id)(), 20000, 'reintento con otra cuenta');
+  const [segundo, primero] = s.turnos(chat.id);
+  assert.equal(primero.estado, 'sin_cuota');
+  assert.equal(primero.cuenta_id, 'pool:a');
+  assert.equal(segundo.estado, 'ok');
+  assert.equal(segundo.cuenta_id, 'pool:b');
+  assert.equal(segundo.intento, 2);
+  assert.equal(s.getChat(chat.id).cuenta_id, 'pool:b');
+  assert.ok(s.mensajes(chat.id).some((m) => m.rol === 'sistema' && /Continuo con "Cuenta b"/.test(m.texto)));
+  // El reintento reanuda el hilo que dejo la cuenta agotada.
+  const a2 = JSON.parse(fs.readFileSync(path.join(e.dir, 'sistema', 'chats', chat.id, 'claude', 'args-2.json'), 'utf8')).args;
+  assert.equal(a2[a2.indexOf('--resume') + 1], 'ses-a');
+  assert.ok(s.cuentas('claude').find((c) => c.id === 'pool:a').agotada_hasta);
+  assert.equal(e.store.listarLimitesCuenta('a', 'claude')[0].estado, 'rejected');
+});
+
+test('Sin cuota y sin cambio automatico: avisa y no reintenta', async (t) => {
+  const e = entorno(t);
+  e.cuentaPool('a', 'claude', { modo: 'sin_cuota' });
+  e.cuentaPool('b', 'claude', { modo: 'ok' });
+  const s = e.nuevo();
+  const chat = s.crearChat({ proveedor: 'claude', cuentaId: 'pool:a', autoCuenta: false });
+  await s.enviar(chat.id, 'haz algo');
+  const turno = await esperar(terminado(s, chat.id), 15000, 'turno sin cuota');
+  await pausa(300);
+  assert.equal(turno.estado, 'sin_cuota');
+  assert.equal(s.turnos(chat.id).length, 1);
+  assert.ok(s.mensajes(chat.id).some((m) => /desactivado/.test(m.texto)));
+});
+
+test('Credencial: se copia al chat y la renovada vuelve a su cuenta', async (t) => {
+  const e = entorno(t);
+  const dirA = e.cuentaPool('a', 'claude', { modo: 'ok', renovar: true });
+  const s = e.nuevo();
+  const chat = s.crearChat({ proveedor: 'claude', cuentaId: 'pool:a' });
+  await s.enviar(chat.id, 'hola');
+  await esperar(terminado(s, chat.id), 15000, 'turno');
+  const enCuenta = JSON.parse(fs.readFileSync(path.join(dirA, '.credentials.json'), 'utf8'));
+  assert.equal(enCuenta.renovado, true);
+  assert.ok(s.registro().some((r) => r.tipo === 'credencial.devuelta'));
+});
+
+test('Detener corta el turno y lo deja registrado', async (t) => {
+  const e = entorno(t);
+  e.cred('claude', e.cfg.sessionDir, { cuenta: 'inst', modo: 'lento', espera: 30000 });
+  const s = e.nuevo();
+  const chat = s.crearChat({ proveedor: 'claude' });
+  await s.enviar(chat.id, 'tarda');
+  await assert.rejects(s.enviar(chat.id, 'otro'), /ya esta trabajando/);
+  await pausa(300);
+  const r = await s.detener(chat.id);
+  assert.equal(r.turno.estado, 'detenido');
+  assert.equal(s.turnoActivo(chat.id), null);
+  assert.ok(s.mensajes(chat.id).some((m) => /detenido/.test(m.texto)));
+});
+
+test('Reinicio de codex-web: otra instancia reengancha el turno vivo y lo termina', async (t) => {
+  const e = entorno(t);
+  e.cred('claude', e.cfg.sessionDir, { cuenta: 'inst', modo: 'lento', espera: 1500 });
+  const a = e.nuevo();
+  const chat = a.crearChat({ proveedor: 'claude' });
+  await a.enviar(chat.id, 'sobrevive');
+  a.parar();                       // "reinicio": la instancia vieja deja de vigilar
+  const b = e.nuevo();
+  const turno = await esperar(terminado(b, chat.id), 15000, 'turno reenganchado');
+  assert.equal(turno.estado, 'ok', turno.error);
+  assert.equal(b.mensajes(chat.id).at(-1).texto, 'Listo: soy root.');
+  assert.ok(b.registro().some((r) => r.tipo === 'turno.reenganchado'));
+});
+
+test('Sin cuenta con sesion: el turno falla con un mensaje claro', async (t) => {
+  const e = entorno(t);
+  const s = e.nuevo();
+  const chat = s.crearChat({ proveedor: 'codex' });
+  const r = await s.enviar(chat.id, 'hola');
+  assert.equal(r.turno.estado, 'error');
+  assert.match(s.mensajes(chat.id).at(-1).texto, /No hay ninguna cuenta de codex/);
+});
+
+test('Validacion de chats y cuentas de proyecto', async (t) => {
+  const e = entorno(t);
+  const s = e.nuevo();
+  assert.throws(() => s.crearChat({ proveedor: 'nada' }), /proveedor desconocido/);
+  assert.throws(() => s.crearChat({ proveedor: 'codex', esfuerzo: 'max' }), /esfuerzo no admitido/);
+  assert.throws(() => s.crearChat({ proveedor: 'claude', modelo: 'a b; rm' }), /modelo invalido/);
+  const chat = s.crearChat({ proveedor: 'claude', esfuerzo: 'max' });
+  // Al pasar a Codex, el esfuerzo de Claude no vale y se limpia.
+  const c2 = s.actualizarChat(chat.id, { proveedor: 'codex' });
+  assert.equal(c2.esfuerzo, null);
+  assert.equal(s.actualizarChat(chat.id, { archived: true }).archived, 1);
+  await assert.rejects(s.enviar(chat.id, 'x'), /archivado/);
+  assert.equal(s.listarChats().length, 0);
+  assert.equal(s.listarChats({ archivados: true }).length, 1);
+
+  // Las sesiones de los proyectos aparecen como cuentas si tienen credencial.
+  const pdir = path.join(e.dir, 'proyecto-x');
+  // createProject exige rutas absolutas de Linux; aqui basta la lista.
+  e.store.listProjects = () => [{ id: 'p1', name: 'Web', session_dir: pdir }];
+  assert.equal(s.cuentas('claude').length, 0);
+  e.cred('claude', pdir, { cuenta: 'web' });
+  assert.deepEqual(s.cuentas('claude').map((c) => c.id), ['proyecto:p1']);
+  assert.ok(!('dir' in s.opciones().proveedores.find((p) => p.nombre === 'claude').cuentas[0]));
+});
+
+test('HTTP: rutas del chat de sistema', async (t) => {
+  const e = entorno(t);
+  const s = e.nuevo();
+  const user = sistemaHttp.crear(s);
+  const json = (res, code, body) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(body)); };
+  const readBody = (req) => new Promise((resolve) => { let d = ''; req.on('data', (c) => (d += c)); req.on('end', () => resolve(d ? JSON.parse(d) : {})); });
+  const srv = http.createServer(async (req, res) => {
+    const url = new URL(req.url, 'http://x');
+    if (!(await user({ req, res, url, readBody, json }))) json(res, 418, { error: 'no es de sistema' });
+  });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  t.after(() => new Promise((r) => srv.close(r)));
+  const base = `http://127.0.0.1:${srv.address().port}`;
+  const api = async (p, method = 'GET', body) => {
+    const r = await fetch(base + p, { method, headers: { 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+    return { status: r.status, data: await r.json().catch(() => null) };
+  };
+  assert.equal((await api('/api/otra')).status, 418);
+  const op = await api('/api/sistema/opciones');
+  assert.equal(op.status, 200);
+  assert.deepEqual(op.data.proveedores.find((p) => p.nombre === 'claude').esfuerzos, ['low', 'medium', 'high', 'xhigh', 'max']);
+  const creado = await api('/api/sistema/chats', 'POST', { proveedor: 'claude', titulo: 'web' });
+  assert.equal(creado.status, 201);
+  const id = creado.data.id;
+  assert.equal((await api('/api/sistema/chats')).data.chats.length, 1);
+  assert.equal((await api(`/api/sistema/chats/${id}`, 'PATCH', { esfuerzo: 'enorme' })).status, 400);
+  assert.equal((await api(`/api/sistema/chats/${id}`, 'PATCH', { titulo: 'nuevo' })).data.titulo, 'nuevo');
+  assert.equal((await api(`/api/sistema/chats/${id}/mensaje`, 'POST', { texto: '   ' })).status, 400);
+  assert.equal((await api('/api/sistema/chats/no-existe')).status, 404);
+  const est = await api(`/api/sistema/chats/${id}`);
+  assert.equal(est.data.chat.id, id);
+  assert.deepEqual(est.data.mensajes, []);
+  assert.equal((await api('/api/sistema/registro?dia=mal')).status, 400);
+  assert.ok((await api('/api/sistema/registro')).data.entradas.length >= 1);
+});
+
+test('Deteccion de falta de cuota', () => {
+  assert.ok(esLimiteDeCuota("You've hit your 5-hour limit · resets 4:30am"));
+  assert.ok(esLimiteDeCuota('usage limit reached'));
+  assert.ok(!esLimiteDeCuota('permission denied'));
+});

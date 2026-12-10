@@ -68,3 +68,14 @@ Despliegue verificado 2026-12-08: commit de codigo 7b2bfbe; 18 archivos contrast
 ## 2026-12-08 - Autonomia operativa de WhatsApp
 
 Se incorpora project_exec con operaciones fijas y concesion por proyecto/agente/encargo, usando release revisado inmutable y helper root sin comandos libres. Jefe Maestro conserva su rol director. Reconciliacion administrativa acotada de tareas/perfiles, sin cambiar modelos ni borrar historial. Pruebas: 38 correctas en Linux, con permisos negativos e idempotencia; helper real UID 0 y preflight sin colisiones. Ver docs/WHATSAPP_AUTONOMIA.md.
+
+
+## 2026-12-10 - Chat de sistema autonomo
+
+- Boton Sistema junto a Orquestador: abre /sistema.html, un chat directo con un agente autonomo con root (sudo libre), sin proyecto ni especialistas.
+- Por chat: proveedor (Claude o Codex), modelo, esfuerzo y cuenta; se guardan y se pueden cambiar entre mensajes. Historial de chats con renombrar y archivar.
+- Cuentas: sesion de la instalacion, cuentas del pool y sesiones de proyectos. La conversacion vive en una carpeta fija del chat; la credencial se copia antes del turno y la renovada vuelve a su origen. Si una cuenta se queda sin cuota, el turno sigue con la siguiente del mismo proveedor (desactivable por chat).
+- Cada turno corre en su propia unidad systemd-run, fuera del servicio: sobrevive a un reinicio de codex-web y se reengancha al arrancar.
+- Registro: turnos (cuenta, modelo, esfuerzo, tokens, coste) y cada accion (comando, salida, codigo) en la base, JSONL diario en <dataDir>/sistema/registro y salida cruda por turno.
+- Codex recibe el esfuerzo con -c model_reasoning_effort (solo en este chat; los especialistas no cambian).
+- Pruebas: test/sistema.test.js, 11 correctas con un CLI falso (Claude y Codex, cambio de cuenta, credencial, detener, reenganche, HTTP).

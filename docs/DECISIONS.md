@@ -34,3 +34,8 @@ Despliegue verificado 2026-12-08: commit de codigo 7b2bfbe; 18 archivos contrast
 ## 2026-12-08 - Autonomia operativa de WhatsApp
 
 Se incorpora project_exec con operaciones fijas y concesion por proyecto/agente/encargo, usando release revisado inmutable y helper root sin comandos libres. Jefe Maestro conserva su rol director. Reconciliacion administrativa acotada de tareas/perfiles, sin cambiar modelos ni borrar historial. Pruebas: 38 correctas en Linux, con permisos negativos e idempotencia; helper real UID 0 y preflight sin colisiones. Ver docs/WHATSAPP_AUTONOMIA.md.
+
+
+## 2026-12-10 - Chat de sistema con root sin confirmaciones
+
+Peticion expresa del usuario: un chat fuera de proyectos y especialistas, autonomo y con control total del servidor; la autenticacion se deja como esta porque solo se entra por la red privada. El agente corre como el usuario del servicio con sudo libre, sin jaula, en una unidad systemd-run propia para no cortarse si reinicia codex-web. Todo queda registrado en la base, en un JSONL diario y en la salida cruda de cada turno; un agente con root puede borrar registros locales, asi que el registro deja constancia pero no es a prueba de manipulacion. La sesion vive en una carpeta fija por chat y la credencial de la cuenta se copia y se devuelve, para cambiar de cuenta sin perder el hilo. Ver src/sistema.js.
