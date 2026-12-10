@@ -75,7 +75,7 @@ test('Parte: lo de hoy se cuenta y solo se repite si cambia', (t) => {
   assert.equal(c.hoy.cambio, true);
 });
 
-test('Resumen del día: una vez al día por proyecto, a la hora elegida', (t) => {
+test('Resumen del día: una vez al día por proyecto, a la hora elegida', async (t) => {
   const { store, tarea } = entorno(t);
   tarea('t1', 'p1', 'Desplegar', 'done');
   tarea('t2', 'p1', 'Probar pagos', 'attention');
@@ -85,8 +85,12 @@ test('Resumen del día: una vez al día por proyecto, a la hora elegida', (t) =>
   assert.equal(diario.hora(), '08:00');
   assert.throws(() => diario.ponerHora('25:00'), /Hora no válida/);
   diario.ponerHora('00:00');
+  assert.equal(diario.tick().length, 0, 'el dia de la instalacion no genera');
+  diario._kv('diarioInicio', '2000-01-01');
   const hechos = diario.tick();
   assert.deepEqual(hechos.map((h) => h.projectId).sort(), ['p1', 'p2']);
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(avisados, ['p1'], 'al telefono solo el proyecto con actividad');
   assert.equal(diario.tick().length, 0, 'no se repite el mismo día');
   const r = diario.ultimo('p1');
   assert.match(r.texto, /Se terminó: Desplegar/);

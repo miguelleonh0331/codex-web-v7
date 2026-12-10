@@ -125,13 +125,20 @@ class DiarioLilit {
     const hora = this.hora();
     if (hora === 'off') return [];
     const { dia, hm } = this._ahora(fecha);
-    if (hm < hora) return [];
+    // El dia de la instalacion no cuenta: si no, al arrancar pasadas las
+    // 08:00 llegaria de golpe un aviso por cada proyecto.
+    const inicio = this._kv('diarioInicio') || this._kv('diarioInicio', dia);
+    if (dia <= inicio || hm < hora) return [];
     const hechos = [];
     for (const p of this._sql('SELECT id FROM projects WHERE archived = 0')) {
       if (this._sql('SELECT 1 FROM lilit_diario WHERE project_id = ? AND dia = ?', p.id, dia).length) continue;
       const r = this.generar(p.id, { fecha });
       hechos.push(r);
-      if (this.alResumir) Promise.resolve().then(() => this.alResumir(r)).catch(() => {});
+      // Al telefono solo los proyectos con algo que contar; el resto queda
+      // escrito en la pestana LILIT.
+      const d = r.datos || {};
+      const hayAlgo = (d.terminadas || []).length || (d.fallidas || []).length || (d.tuyas || []).length || d.gastoUsd > 0;
+      if (this.alResumir && hayAlgo) Promise.resolve().then(() => this.alResumir(r)).catch(() => {});
     }
     return hechos;
   }
