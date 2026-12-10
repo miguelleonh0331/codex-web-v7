@@ -139,13 +139,14 @@ function archivoCredencial(proveedor, dir) {
  * la salida a archivo. Sobrevive a un reinicio de codex-web.
  */
 class LanzadorSystemd {
-  constructor({ sudo = 'sudo', systemdRun = 'systemd-run', systemctl = 'systemctl', env = '/usr/bin/env' } = {}) {
+  constructor({ sudo = 'sudo', systemdRun = 'systemd-run', systemctl = 'systemctl', env = '/usr/bin/env', graciaMs = 8000 } = {}) {
     this.sudo = sudo; this.systemdRun = systemdRun; this.systemctl = systemctl;
     // Con SELinux, una unidad que ejecuta directamente un binario sin
     // etiqueta de programa (el claude.exe de node_modules) se queda en init_t
     // y no puede abrir conexiones: el CLI ve ECONNREFUSED. /usr/bin/env es
     // bin_t y hace la transicion al dominio normal de servicio.
     this.env = env;
+    this.graciaMs = graciaMs;
     this.nombre = 'systemd';
   }
   _exec(args, timeout = 20000) {
@@ -155,7 +156,9 @@ class LanzadorSystemd {
   async lanzar({ unidad, bin, args, env, cwd, salida, errores }) {
     const uid = typeof process.getuid === 'function' ? process.getuid() : null;
     const gid = typeof process.getgid === 'function' ? process.getgid() : null;
-    const a = [this.systemdRun, '--unit', unidad, '--collect', '--quiet', '--no-block',
+    // Sin --no-block: systemd-run vuelve cuando la unidad ya esta activa, y
+    // el vigilante no la confunde con una que ya termino.
+    const a = [this.systemdRun, '--unit', unidad, '--collect', '--quiet',
       '-p', `WorkingDirectory=${cwd}`,
       '-p', `StandardOutput=append:${salida}`,
       '-p', `StandardError=append:${errores}`];
@@ -171,7 +174,11 @@ class LanzadorSystemd {
     if (!turno.unidad) return false;
     const r = await new Promise((resolve) => execFile(this.systemctl, ['is-active', `${turno.unidad}.service`],
       { timeout: 10000 }, (err, stdout) => resolve(String(stdout || '').trim())));
-    return r === 'active' || r === 'activating' || r === 'deactivating' || r === 'reloading';
+    if (r === 'active' || r === 'activating' || r === 'deactivating' || r === 'reloading') return true;
+    // Margen al arrancar: una unidad recien pedida puede figurar aun como
+    // inactiva. Despues, inactiva o desconocida (--collect) es que termino.
+    const edad = Date.now() - Date.parse(turno.inicio || 0);
+    return r !== 'failed' && edad >= 0 && edad < this.graciaMs;
   }
   async detener(turno) {
     if (!turno.unidad) return;

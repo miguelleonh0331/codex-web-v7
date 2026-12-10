@@ -308,3 +308,13 @@ test('systemd-run: el CLI se lanza a traves de /usr/bin/env (transicion de SELin
   assert.deepEqual(visto.slice(i + 1), ['/usr/bin/env', '/usr/local/bin/claude', '-p', 'hola']);
   assert.ok(visto.includes('HOME=/home/x'));
 });
+
+test('systemd: espera a que la unidad arranque y da margen antes de darla por terminada', async () => {
+  const l = new LanzadorSystemd({ systemctl: path.join(os.tmpdir(), 'no-existe-systemctl') });
+  let visto = null;
+  l._exec = async (a) => { visto = a; return { ok: true, codigo: 0, stdout: '', stderr: '' }; };
+  await l.lanzar({ unidad: 'u2', bin: 'x', args: [], env: {}, cwd: '/', salida: '/s', errores: '/e' });
+  assert.ok(!visto.includes('--no-block'));
+  assert.equal(await l.vivo({ unidad: 'u2', inicio: new Date().toISOString() }), true);
+  assert.equal(await l.vivo({ unidad: 'u2', inicio: new Date(Date.now() - 60000).toISOString() }), false);
+});
