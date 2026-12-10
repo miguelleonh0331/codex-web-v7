@@ -6,7 +6,7 @@ const path = require('node:path');
 const os = require('node:os');
 const http = require('node:http');
 const { Store } = require('../src/db');
-const { Sistema, LanzadorDirecto, esLimiteDeCuota } = require('../src/sistema');
+const { Sistema, LanzadorSystemd, LanzadorDirecto, esLimiteDeCuota } = require('../src/sistema');
 const sistemaHttp = require('../src/sistema-http');
 
 const FAKE = path.join(__dirname, 'fake-sistema-cli.js');
@@ -297,4 +297,14 @@ test('Deteccion de falta de cuota', () => {
   assert.ok(esLimiteDeCuota("You've hit your 5-hour limit · resets 4:30am"));
   assert.ok(esLimiteDeCuota('usage limit reached'));
   assert.ok(!esLimiteDeCuota('permission denied'));
+});
+
+test('systemd-run: el CLI se lanza a traves de /usr/bin/env (transicion de SELinux)', async () => {
+  const l = new LanzadorSystemd();
+  let visto = null;
+  l._exec = async (a) => { visto = a; return { ok: true, codigo: 0, stdout: '', stderr: '' }; };
+  await l.lanzar({ unidad: 'u1', bin: '/usr/local/bin/claude', args: ['-p', 'hola'], env: { HOME: '/home/x' }, cwd: '/', salida: '/s', errores: '/e' });
+  const i = visto.indexOf('--');
+  assert.deepEqual(visto.slice(i + 1), ['/usr/bin/env', '/usr/local/bin/claude', '-p', 'hola']);
+  assert.ok(visto.includes('HOME=/home/x'));
 });

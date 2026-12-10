@@ -139,8 +139,13 @@ function archivoCredencial(proveedor, dir) {
  * la salida a archivo. Sobrevive a un reinicio de codex-web.
  */
 class LanzadorSystemd {
-  constructor({ sudo = 'sudo', systemdRun = 'systemd-run', systemctl = 'systemctl' } = {}) {
+  constructor({ sudo = 'sudo', systemdRun = 'systemd-run', systemctl = 'systemctl', env = '/usr/bin/env' } = {}) {
     this.sudo = sudo; this.systemdRun = systemdRun; this.systemctl = systemctl;
+    // Con SELinux, una unidad que ejecuta directamente un binario sin
+    // etiqueta de programa (el claude.exe de node_modules) se queda en init_t
+    // y no puede abrir conexiones: el CLI ve ECONNREFUSED. /usr/bin/env es
+    // bin_t y hace la transicion al dominio normal de servicio.
+    this.env = env;
     this.nombre = 'systemd';
   }
   _exec(args, timeout = 20000) {
@@ -157,7 +162,7 @@ class LanzadorSystemd {
     if (uid !== null) a.push('--uid', String(uid));
     if (gid !== null) a.push('--gid', String(gid));
     for (const [k, v] of Object.entries(env)) if (v !== undefined && v !== null) a.push('--setenv', `${k}=${v}`);
-    a.push('--', bin, ...args);
+    a.push('--', ...(this.env ? [this.env] : []), bin, ...args);
     const r = await this._exec(a);
     if (!r.ok) throw new Error(`systemd-run fallo (${r.codigo}): ${(r.stderr || r.stdout).trim().slice(0, 400)}`);
     return { unidad, pid: null };
