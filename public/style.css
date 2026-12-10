@@ -1038,6 +1038,11 @@ button.enlace:hover{color:var(--fg)}
 
 /* El parte de actividad de LILIT: se distingue cuando hay gente trabajando. */
 #tab-lilit .item.activo{border-left:2px solid var(--accent2)}
+/* Resumenes en sencillo de lo que responde Jefe Maestro. */
+#tab-lilit .lilit-jefe-tit{margin:.9rem 0 .4rem;font-size:.76rem;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+#tab-lilit .item.lilit-jefe .body{line-height:1.45}
+#tab-lilit .lilit-rehacer{margin-top:.45rem;font-size:.72rem;padding:.2rem .5rem}
+#tab-lilit .lilit-error{margin-top:.3rem;font-size:.7rem}
 
 /* Cargar lo anterior en una conversacion larga. */
 .cargar-antes{display:block;margin:.4rem auto .8rem;font-size:.76rem;

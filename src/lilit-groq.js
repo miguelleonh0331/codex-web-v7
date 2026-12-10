@@ -9,11 +9,15 @@
  * Tres reglas que no se negocian:
  *   - Si no hay clave, no responde o tarda, se usa el diccionario. LILIT
  *     nunca se queda muda por culpa de esto.
- *   - Nunca se le manda contenido del trabajo: solo el tipo de incidencia y
- *     el nombre del especialista. Lo que hablas con tu equipo no sale de
- *     aqui.
+ *   - Para redactar avisos nunca se le manda contenido del trabajo: solo el
+ *     tipo de incidencia y el nombre del especialista.
  *   - Tiene su propio limite de ritmo: avisar no puede costar mas que
  *     trabajar.
+ *
+ * Excepcion pedida por el usuario (2026-12-10): resumir() SI recibe la
+ * respuesta de Jefe Maestro, para explicarla en lenguaje sencillo. Antes de
+ * salir se le quitan claves, tokens y contrasenas (ocultarSecretos) y se
+ * recorta. Ver lilit-resumen.js.
  */
 const fs = require('node:fs');
 const path = require('node:path');
@@ -78,6 +82,94 @@ async function redactar(cfg, hallazgos, respaldo) {
     return texto.replace(/\s+/g, ' ');
   } catch {
     return null;   // red, tiempo agotado, clave mala: da igual, hay respaldo
+  }
+}
+
+// ------------------------------------------- resumen de Jefe Maestro
+
+const RESUMEN_MAX_TOKENS = 1200;   // gpt-oss razona antes: margen de sobra
+const RESUMEN_ESPERA_MS = 30000;
+const RESUMEN_MIN_ENTRE = 3000;    // limite propio, aparte del de redactar()
+const RESUMEN_MAX_ENTRADA = 9000;
+let ultimoResumen = 0;
+
+/**
+ * Quita de un texto lo que no debe salir del servidor: claves privadas,
+ * tokens de servicios conocidos, cabeceras Bearer, "password=..." y
+ * cadenas largas que parecen secretos. Prefiere tapar de mas.
+ */
+function ocultarSecretos(texto) {
+  return String(texto || '')
+    .replace(/-----BEGIN [A-Z0-9 ]*(PRIVATE KEY|CERTIFICATE)-----[\s\S]*?-----END [A-Z0-9 ]*(PRIVATE KEY|CERTIFICATE)-----/g, '[clave omitida]')
+    .replace(/\b(sk-[A-Za-z0-9_-]{16,}|gsk_[A-Za-z0-9]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,}|glpat-[A-Za-z0-9_-]{20,})/g, '[secreto]')
+    .replace(/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g, '[secreto]')
+    .replace(/(bearer\s+)[A-Za-z0-9._~+/=-]{12,}/gi, '$1[secreto]')
+    .replace(/((?:password|passwd|pwd|contrase(?:ñ|n)a|secret|token|api[_-]?key|access[_-]?key|clave)["']?\s*[:=]\s*)(["']?)[^\s"',;]{4,}\2/gi, '$1[secreto]')
+    .replace(/(:\/\/[^\s/:@]+:)[^\s/@]+@/g, '$1[secreto]@')
+    .replace(/\b(?=[A-Za-z0-9_+=-]{32,}\b)(?=[A-Za-z0-9_+=-]*\d)(?=[A-Za-z0-9_+=-]*[A-Za-z])[A-Za-z0-9_+=-]{32,}\b/g, '[dato largo]');
+}
+
+/** Recorta textos muy largos conservando el principio y el final (donde suele ir la conclusion). */
+function recortar(texto, max = RESUMEN_MAX_ENTRADA) {
+  if (texto.length <= max) return texto;
+  const cabeza = Math.floor(max * 0.6);
+  return `${texto.slice(0, cabeza)}\n[... recortado ...]\n${texto.slice(texto.length - (max - cabeza))}`;
+}
+
+const RESUMEN_SISTEMA =
+  'Eres LILIT. Te paso la respuesta que acaba de dar Jefe Maestro, el coordinador de un equipo de '
+  + 'agentes de IA que trabaja en el servidor del usuario. Explicasela al usuario, que no es tecnico, '
+  + 'en espanol sencillo y cercano: que se hizo o que paso, como quedo (terminado, a medias o con '
+  + 'problemas) y si necesita algo de el (aprobar, probar algo, responder una duda). '
+  + 'Maximo cuatro frases cortas, unas ochenta palabras. Sin markdown, sin listas, sin emojis. '
+  + 'No copies rutas, comandos, nombres de archivo ni codigo: di para que sirven. '
+  + 'No inventes nada que no este en el texto; si algo no queda claro, dilo asi.';
+
+/**
+ * Resume en lenguaje sencillo una respuesta de Jefe Maestro.
+ * Devuelve { texto } o { error }: nunca lanza.
+ */
+async function resumir(cfg, texto, { proyecto } = {}) {
+  const k = clave(cfg);
+  if (!k) return { error: 'sin clave' };
+  const espera = RESUMEN_MIN_ENTRE - (Date.now() - ultimoResumen);
+  if (espera > 0) await new Promise((r) => setTimeout(r, espera));
+  ultimoResumen = Date.now();
+
+  const entrada = recortar(ocultarSecretos(texto));
+  const cuerpo = {
+    model: MODELO,
+    max_tokens: RESUMEN_MAX_TOKENS,
+    temperature: 0.3,
+    reasoning_effort: 'low',
+    messages: [
+      { role: 'system', content: RESUMEN_SISTEMA },
+      { role: 'user', content: `${proyecto ? `Proyecto: ${proyecto}\n\n` : ''}Respuesta de Jefe Maestro:\n${entrada}` }
+    ]
+  };
+  const llamar = (b) => fetch(URL, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${k}`, 'content-type': 'application/json' },
+    body: JSON.stringify(b),
+    signal: AbortSignal.timeout(RESUMEN_ESPERA_MS)
+  });
+  try {
+    let r = await llamar(cuerpo);
+    // Si el servicio no acepta el ajuste de razonamiento, se intenta sin el.
+    if (r.status === 400) {
+      const sin = { ...cuerpo };
+      delete sin.reasoning_effort;
+      r = await llamar(sin);
+    }
+    if (!r.ok) return { error: `Groq respondio ${r.status}` };
+    const d = await r.json();
+    let out = ((d.choices && d.choices[0] && d.choices[0].message && d.choices[0].message.content) || '').trim();
+    out = out.replace(/[*_`#>]+/g, '').replace(/^\s*[-•]\s+/gm, '').replace(/\s+/g, ' ').trim();
+    if (!out) return { error: 'respuesta vacia' };
+    if (out.length > 900) out = `${out.slice(0, 897).replace(/\s+\S*$/, '')}...`;
+    return { texto: out };
+  } catch (e) {
+    return { error: e.name === 'TimeoutError' ? 'Groq tardo demasiado' : `sin conexion con Groq: ${e.message}` };
   }
 }
 
@@ -153,4 +245,7 @@ function borrarClave(cfg) {
   return estadoClave(cfg);
 }
 
-module.exports = { redactar, disponible, MODELO, estadoClave, guardarClave, borrarClave, probar, archivoClave };
+module.exports = {
+  redactar, resumir, ocultarSecretos, recortar, disponible, MODELO,
+  estadoClave, guardarClave, borrarClave, probar, archivoClave
+};

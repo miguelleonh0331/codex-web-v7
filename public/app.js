@@ -1088,11 +1088,62 @@ async function renderPanel() {
       <p class="muted" style="font-size:.74rem">
       Vigila el equipo y avisa por voz. ${modelo ? `Redaccion natural con ${escapeHtml(modelo)}.` : 'Sin modelo externo: frases propias.'}
       </p>`;
-    $('#tab-lilit').innerHTML = cab + (hallazgos.length ? hallazgos.map((h) => `
+    const avisos = hallazgos.length ? hallazgos.map((h) => `
       <div class="item ${h.nivel === 'urgente' ? 'blocked' : ''}">
         <div class="hdr"><span>${escapeHtml(h.tipo)}</span><span>${escapeHtml(h.nivel)}</span></div>
         <div class="body">${escapeHtml(h.texto)}</div>
-      </div>`).join('') : '<p class="muted">Todo en orden. LILIT calla cuando no hay nada que contar.</p>');
+      </div>`).join('') : '<p class="muted">Todo en orden. LILIT calla cuando no hay nada que contar.</p>';
+
+    // Lo que ha respondido Jefe Maestro, explicado en sencillo.
+    let jefe = '';
+    try {
+      const d = await api('/api/lilit/resumenes?limite=10');
+      const hora = (iso) => {
+        const f = new Date(iso);
+        return isNaN(f) ? '' : `${fechaCorta(iso)} ${f.toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit', hour12: false })}`;
+      };
+      jefe = `<h4 class="lilit-jefe-tit">Jefe Maestro, en sencillo</h4>` + (d.resumenes.length ? d.resumenes.map((r) => `
+        <div class="item lilit-jefe">
+          <div class="hdr"><span>${escapeHtml(r.proyecto || 'sin proyecto')} · ${escapeHtml(hora(r.en))}</span>
+          <span>${r.estado === 'pendiente' ? 'resumiendo…' : r.origen === 'groq' ? 'resumen Groq' : 'extracto'}</span></div>
+          <div class="body">${escapeHtml(r.resumen || 'Resumiendo la respuesta…')}</div>
+          ${r.estado === 'listo' && r.origen !== 'groq' && d.modelo
+            ? `<button type="button" class="lilit-rehacer" data-id="${r.id}">Resumir con Groq</button>` : ''}
+          ${r.error && r.origen !== 'groq' ? `<div class="muted lilit-error">Groq: ${escapeHtml(r.error)}</div>` : ''}
+        </div>`).join('')
+        : `<p class="muted">Aún no hay respuestas nuevas de Jefe Maestro. ${d.modelo
+          ? 'Cuando responda, aquí verás lo que hizo explicado en sencillo.'
+          : 'Sin clave de Groq verás un extracto de su respuesta; con clave, una explicación en sencillo.'}</p>`);
+    } catch { /* la pestana sigue sirviendo sin esto */ }
+
+    $('#tab-lilit').innerHTML = cab + jefe + '<h4 class="lilit-jefe-tit">Avisos</h4>' + avisos;
+    $('#tab-lilit').querySelectorAll('.lilit-rehacer').forEach((btn) => {
+      btn.onclick = async () => {
+        btn.disabled = true;
+        btn.textContent = 'resumiendo…';
+        try {
+          const { resumen } = await api(`/api/lilit/resumenes/${btn.dataset.id}/rehacer`, { method: 'POST' });
+          const caja = btn.closest('.item');
+          caja.querySelector('.body').textContent = resumen.resumen || '';
+          caja.querySelector('.hdr span:last-child').textContent = resumen.origen === 'groq' ? 'resumen Groq' : 'extracto';
+          const err = caja.querySelector('.lilit-error');
+          if (err) err.remove();
+          if (resumen.origen === 'groq') btn.remove();
+          else {
+            btn.disabled = false;
+            btn.textContent = 'Reintentar con Groq';
+            const e = document.createElement('div');
+            e.className = 'muted lilit-error';
+            e.textContent = `Groq: ${resumen.error || 'no respondió'}`;
+            caja.appendChild(e);
+          }
+        } catch (e) {
+          btn.disabled = false;
+          btn.textContent = 'Resumir con Groq';
+          alert(`No se pudo resumir: ${e.message}`);
+        }
+      };
+    });
   }
 
   if (active === 'gasto') {
@@ -3064,10 +3115,46 @@ let LILIT_ACTIVA = localStorage.getItem('v4-lilit') === '1';
 const lilitDichos = new Set();
 let lilitReloj = null;
 
+/**
+ * Lo que ha respondido Jefe Maestro, ya resumido en lenguaje sencillo.
+ * Se cuentan como mucho tres de viva voz; el resto queda en la pestana.
+ */
+function lilitTextoResumenes(resumenes, pendientes = 0) {
+  if (!resumenes.length) {
+    return pendientes ? `Jefe Maestro acaba de responder y lo estoy resumiendo.` : '';
+  }
+  const varios = new Set(resumenes.map((r) => r.proyecto)).size > 1;
+  const ultimos = resumenes.slice(-3);
+  const partes = [resumenes.length === 1 ? 'Novedad de Jefe Maestro.' : `Novedades de Jefe Maestro: ${resumenes.length}.`];
+  for (const r of ultimos) partes.push(`${varios && r.proyecto ? `En ${r.proyecto}: ` : ''}${r.resumen}`);
+  if (resumenes.length > ultimos.length) {
+    partes.push(`Hay ${resumenes.length - ultimos.length} más en la pestaña de LILIT.`);
+  }
+  if (pendientes) partes.push(`Me queda ${pendientes === 1 ? 'otra respuesta' : `${pendientes} respuestas`} por resumir.`);
+  return partes.join(' ');
+}
+
+async function lilitMarcarOidos(resumenes) {
+  if (!resumenes.length) return;
+  try {
+    await api('/api/lilit/resumenes/oidos', { method: 'POST', body: JSON.stringify({ ids: resumenes.map((r) => r.id) }) });
+  } catch { /* se volveran a contar: mejor eso que perderlos */ }
+}
+
 async function lilitMirar() {
   if (!LILIT_ACTIVA) return;
   let hallazgos = [];
-  try { ({ hallazgos } = await api('/api/lilit')); } catch { return; }
+  let resumenes = [];
+  try { ({ hallazgos, resumenes = [] } = await api('/api/lilit')); } catch { return; }
+
+  // Cuando Jefe Maestro responde, LILIT lo cuenta en sencillo sin esperar a
+  // que se lo pidan.
+  if (resumenes.length) {
+    VOZ.anuncia('Lilit', lilitTextoResumenes(resumenes), { completo: true, sinNombre: true });
+    await lilitMarcarOidos(resumenes);
+    const t = document.querySelector('.tab[data-tab="lilit"]');
+    if (t) t.classList.add('avisa');
+  }
 
   const nuevos = hallazgos.filter((h) => !lilitDichos.has(h.clave));
   // Lo que ya no aparece deja de estar "dicho": si vuelve a pasar, vuelve a avisar.
@@ -3105,16 +3192,20 @@ if ($('#lilit-estado')) {
     const b = $('#lilit-estado');
     b.disabled = true;
     try {
-      const { hallazgos, actividad } = await api('/api/lilit');
+      const { hallazgos, actividad, resumenes = [], resumenesPendientes = 0 } = await api('/api/lilit');
       // El parte empieza por "como vamos", que es lo que se pregunta al
       // pulsarlo. La vigilancia automatica no dice esto: anunciar quien
       // trabaja cada vez que cambia seria ruido continuo.
       const partes = [`Señor. ${actividad.texto}`];
 
+      // Lo nuevo de Jefe Maestro desde la ultima vez, explicado en sencillo.
+      const deJefe = lilitTextoResumenes(resumenes, resumenesPendientes);
+      if (deJefe) partes.push(deJefe);
+
       // Al pedirlo a mano se cuentan tambien los de nivel bajo: aqui se
       // quiere el parte completo, no solo lo urgente.
       if (!hallazgos.length) {
-        partes.push('No hay nada que reportar.');
+        partes.push(deJefe ? 'Aparte de eso, no hay nada que reportar.' : 'No hay nada que reportar.');
       } else {
         let texto = hallazgos.map((h) => h.texto).join(' ');
         if (hallazgos.length > 1) {
@@ -3130,6 +3221,7 @@ if ($('#lilit-estado')) {
         for (const h of hallazgos) lilitDichos.add(h.clave);
       }
       VOZ.anunciaSiempre('Lilit', partes.join(' '), { completo: true, sinNombre: true });
+      await lilitMarcarOidos(resumenes);
       setView('panel');
       document.querySelector('.tab[data-tab="lilit"]').click();
     } catch (e) {

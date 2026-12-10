@@ -39,3 +39,8 @@ Se incorpora project_exec con operaciones fijas y concesion por proyecto/agente/
 ## 2026-12-10 - Chat de sistema con root sin confirmaciones
 
 Peticion expresa del usuario: un chat fuera de proyectos y especialistas, autonomo y con control total del servidor; la autenticacion se deja como esta porque solo se entra por la red privada. El agente corre como el usuario del servicio con sudo libre, sin jaula, en una unidad systemd-run propia para no cortarse si reinicia codex-web. Todo queda registrado en la base, en un JSONL diario y en la salida cruda de cada turno; un agente con root puede borrar registros locales, asi que el registro deja constancia pero no es a prueba de manipulacion. La sesion vive en una carpeta fija por chat y la credencial de la cuenta se copia y se devuelve, para cambiar de cuenta sin perder el hilo. Ver src/sistema.js.
+
+
+## 2026-12-10 - LILIT envia a Groq la respuesta de Jefe Maestro
+
+LILIT tenia como regla no mandar a Groq contenido del trabajo. El usuario pidio que el boton Estado explique en lenguaje sencillo lo que responde Jefe Maestro, y eso exige enviar su texto. Se hace solo con la respuesta final de Jefe Maestro, pasada antes por ocultarSecretos (claves privadas, tokens conocidos, Bearer, password=..., credenciales en URL y cadenas largas aleatorias) y recortada a 9000 caracteres. Rutas, nombres de servidores y detalles tecnicos si salen: es lo que se resume. Sin clave LILIT sigue funcionando con un extracto. Ver src/lilit-resumen.js.

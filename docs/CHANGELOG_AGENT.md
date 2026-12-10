@@ -79,3 +79,12 @@ Se incorpora project_exec con operaciones fijas y concesion por proyecto/agente/
 - Registro: turnos (cuenta, modelo, esfuerzo, tokens, coste) y cada accion (comando, salida, codigo) en la base, JSONL diario en <dataDir>/sistema/registro y salida cruda por turno.
 - Codex recibe el esfuerzo con -c model_reasoning_effort (solo en este chat; los especialistas no cambian).
 - Pruebas: test/sistema.test.js, 11 correctas con un CLI falso (Claude y Codex, cambio de cuenta, credencial, detener, reenganche, HTTP).
+
+
+## 2026-12-10 - LILIT resume en sencillo lo que responde Jefe Maestro
+
+- Cada respuesta final de Jefe Maestro (fin de turno, no el correo a sus especialistas) se apunta en `lilit_resumenes` y se resume en segundo plano con Groq (gpt-oss-20b) en lenguaje no tecnico: que se hizo, como quedo y si necesita algo del usuario.
+- Antes de enviarla se le quitan claves, tokens y contrasenas y se recorta. Sin clave, o si Groq falla tres veces, se guarda un extracto limpio del propio texto; el boton "Resumir con Groq" lo rehace.
+- Boton Estado: tras la actividad, cuenta las respuestas nuevas de Jefe Maestro desde la ultima vez y las da por contadas. Con la voz de LILIT activa, las cuenta sola al llegar.
+- Pestana LILIT: seccion "Jefe Maestro, en sencillo" con los ultimos resumenes. Al instalar no se resume el historial.
+- Pruebas: test/lilit-resumen.test.js (6).

@@ -16,6 +16,7 @@ const guardia = require('./guardia');
 const vault = require('./vault');
 const lilit = require('./lilit');
 const lilitGroq = require('./lilit-groq');
+const { ResumenesJefe } = require('./lilit-resumen');
 const actualizar = require('./actualizar');
 const iconos = require('./iconos');
 const cliVivo = require('./cli-vivo');
@@ -34,6 +35,8 @@ const orq = new Orchestrator(cfg, store);
 // Chat de sistema: agente autonomo con root, fuera de proyectos y especialistas.
 const sistema = new Sistema({ cfg, store }).iniciar();
 const sistemaApi = sistemaHttp.crear(sistema);
+// LILIT resume en lenguaje sencillo cada respuesta de Jefe Maestro.
+const resumenesJefe = new ResumenesJefe({ cfg, store }).iniciar();
 
 const PUBLIC_DIR = path.join(cfg.appDir, 'public');
 // Valores que admite el CLI de Claude Code: un valor invalido tumbaria el turno entero.
@@ -1898,8 +1901,30 @@ async function api(req, res, url) {
       // La actividad va aparte de los hallazgos a proposito: no es un
       // problema, y la vigilancia automatica no debe anunciarla.
       actividad: { ...act, texto: lilit.decirActividad(act) },
+      modelo: lilitGroq.disponible(cfg) ? lilitGroq.MODELO : null,
+      // Lo que Jefe Maestro ha respondido y aun no se le ha contado al usuario.
+      resumenes: resumenesJefe.noOidos(10),
+      resumenesPendientes: resumenesJefe.pendientes()
+    });
+  }
+
+  // Resumenes de Jefe Maestro: historial, marcar como contados y rehacer.
+  if (p === '/api/lilit/resumenes' && m === 'GET') {
+    return json(res, 200, {
+      resumenes: resumenesJefe.listar({ limite: url.searchParams.get('limite'), projectId: url.searchParams.get('projectId') || null }),
+      pendientes: resumenesJefe.pendientes(),
       modelo: lilitGroq.disponible(cfg) ? lilitGroq.MODELO : null
     });
+  }
+  if (p === '/api/lilit/resumenes/oidos' && m === 'POST') {
+    const b = await readBody(req);
+    return json(res, 200, { ok: true, marcados: resumenesJefe.marcarOidos(b.ids) });
+  }
+  {
+    const mr = m === 'POST' && p.match(/^\/api\/lilit\/resumenes\/(\d+)\/rehacer$/);
+    if (mr) {
+      try { return json(res, 200, { resumen: await resumenesJefe.rehacer(mr[1]) }); } catch (e) { return json(res, e.http || 400, { error: e.message }); }
+    }
   }
 
   // Redaccion natural de varios avisos a la vez. Si falla, el cliente ya

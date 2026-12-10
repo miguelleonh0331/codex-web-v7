@@ -13,7 +13,8 @@
 | --- | --- | --- |
 | `src/lilit.js` | 257 | Detección por SQL: 14 tipos de hallazgo |
 | `src/lilit-frases.js` | 334 | Diccionario de ~8-10 variantes por tipo |
-| `src/lilit-groq.js` | 156 | Reescritura opcional de varios avisos en una frase |
+| `src/lilit-groq.js` | 251 | Reescritura opcional de avisos y resumen en sencillo de Jefe Maestro |
+| `src/lilit-resumen.js` | 220 | Apunta y resume cada respuesta de Jefe Maestro (tabla `lilit_resumenes`) |
 | `src/nombres-arquitecto.js` | 35 | Nombre determinista del arquitecto de cada piso |
 
 ---
@@ -164,7 +165,9 @@ Se consume al crear un piso (`POST /api/projects`), y el frontend muestra el res
   limitación temporal.
 - **Hacer que LILIT dependa de Groq para hablar.** Sin clave, con error o con timeout, el
   diccionario tiene que funcionar.
-- **Mandar a Groq contenido del trabajo del equipo.** Solo `tipo (quien) xN`.
+- **Mandar a Groq contenido del trabajo del equipo**, salvo la respuesta final de Jefe Maestro
+  para resumirla (decisión del usuario, 2026-12-10), y siempre pasada por `ocultarSecretos`.
+  Para redactar avisos, solo `tipo (quien) xN`.
 - **Quitar el límite de ritmo de 20 s.**
 - **Devolver la clave de Groq entera** por ninguna vía.
 - **Guardar una clave sin validarla antes.**
@@ -192,6 +195,13 @@ lilitGroq.redactar(cfg, hallazgos)          → string | null   ← null = usa e
 lilitGroq.estadoClave(cfg)                  → {configurada, cola, origen}   nunca la clave
 lilitGroq.guardarClave(cfg, clave)          → valida antes de persistir
 lilitGroq.borrarClave(cfg)
+lilitGroq.resumir(cfg, texto, {proyecto})  → {texto} | {error}   nunca lanza
+lilitGroq.ocultarSecretos(texto)            → texto sin claves, tokens ni contraseñas
+
+new ResumenesJefe({cfg, store}).iniciar()   → ronda cada 15 s: descubrir() + procesar()
+  .noOidos() .marcarOidos(ids) .listar() .rehacer(id) .pendientes()
+GET /api/lilit → + resumenes (no oídos), resumenesPendientes
+GET /api/lilit/resumenes · POST /api/lilit/resumenes/oidos · POST /api/lilit/resumenes/:id/rehacer
 
 nombreArquitecto(nombreProyecto, semilla)   → 'Arqui <Nombre> de <Proyecto>'
 NOMBRES                                     → 40 nombres
@@ -208,7 +218,8 @@ NOMBRES                                     → 40 nombres
 
 1. **La detección no usa modelo.** SQL y coincidencia léxica.
 2. **Groq es opcional y falla a `null`.**
-3. **A Groq no se le manda contenido del trabajo.**
+3. **A Groq solo sale contenido del trabajo en `resumir()`**: la respuesta de Jefe Maestro, sin
+   secretos y recortada. Sin clave o si falla 3 veces, LILIT da un extracto propio.
 4. **La clave nunca se devuelve entera.** Solo los 4 últimos y el origen.
 5. **`GROQ_API_KEY` del entorno manda** y bloquea la escritura del archivo.
 6. **La clave se valida antes de persistir.**
