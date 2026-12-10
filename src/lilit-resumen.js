@@ -191,13 +191,23 @@ class ResumenesJefe {
   }
 
   /** Listos y aun no contados al usuario, del mas viejo al mas nuevo. */
-  noOidos(limite = 10) {
+  noOidos(limite = 10, projectId = null) {
     return this.db.prepare(`SELECT * FROM (SELECT * FROM lilit_resumenes WHERE estado='listo' AND oido=0
-      ORDER BY id DESC LIMIT ?) ORDER BY id`).all(limite).map((r) => this._fila(r));
+      AND (? IS NULL OR project_id = ?) ORDER BY id DESC LIMIT ?) ORDER BY id`)
+      .all(projectId, projectId, limite).map((r) => this._fila(r));
   }
 
-  pendientes() {
-    return this.db.prepare("SELECT COUNT(*) c FROM lilit_resumenes WHERE estado='pendiente'").get().c;
+  /** Sin oir, por proyecto: para decir "en el otro proyecto hay N". */
+  noOidosPorProyecto() {
+    const out = {};
+    for (const r of this.db.prepare(`SELECT project_id p, COUNT(*) c FROM lilit_resumenes
+      WHERE estado='listo' AND oido=0 GROUP BY project_id`).all()) out[r.p] = r.c;
+    return out;
+  }
+
+  pendientes(projectId = null) {
+    return this.db.prepare(`SELECT COUNT(*) c FROM lilit_resumenes WHERE estado='pendiente'
+      AND (? IS NULL OR project_id = ?)`).get(projectId, projectId).c;
   }
 
   marcarOidos(ids) {

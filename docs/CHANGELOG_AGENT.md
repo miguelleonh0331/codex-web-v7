@@ -1,5 +1,13 @@
 # Cambios de agentes
 
+## 2026-12-10 — Estado por proyecto, solo novedades y checklist
+
+- `src/lilit-parte.js` (nuevo): parte del proyecto abierto frente a lo ya contado, guardado en `lilit_visto` (por proyecto, en la base). Cuenta tareas que terminan, empiezan, fallan, te esperan o son nuevas; los pasos internos no. Avisos y quién trabaja solo si cambiaron. De otros proyectos, solo cuántas novedades y solo si crecieron.
+- Checklist desde `work_tasks`: pendiente de ti (tareas que necesitan tu prueba y especialistas que piden aprobación o preguntan), en curso y hecho (últimas 15). Lo nuevo sale resaltado; tocar una fila abre la tarea o el chat.
+- `lilit.auditar` y `lilit.actividad` aceptan `projectId`; lo de toda la máquina (gasto, sesión, máquinas de fuera) sale marcado como global. Resúmenes de Jefe Maestro filtrados por proyecto.
+- API: `GET /api/lilit/parte?projectId`, `POST /api/lilit/parte/visto`; `GET /api/lilit?projectId` para la vigilancia automática.
+- Validación: `test/lilit-parte.test.js` (6 pruebas) y recorrido en navegador: primer parte con todo lo del último día, segundo «Sin novedades», tarea terminada → solo «Terminó: …».
+
 ## 2026-12-10 — Móvil a una mano y PWA
 
 - Página principal (≤900 px): barra inferior de 5 (Especialistas, Conversación, Equipo, Estado, Más); hoja «Más» con las acciones poco usadas, instalar la app y modo mano izquierda; pestañas del panel abajo; «Trabajo y avisos» a pantalla completa con Cerrar abajo; deslizar entre vistas; la barra se oculta con el teclado abierto.

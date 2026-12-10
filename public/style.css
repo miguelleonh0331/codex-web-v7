@@ -1043,6 +1043,25 @@ button.enlace:hover{color:var(--fg)}
 #tab-lilit .item.lilit-jefe .body{line-height:1.45}
 #tab-lilit .lilit-rehacer{margin-top:.45rem;font-size:.72rem;padding:.2rem .5rem}
 #tab-lilit .lilit-error{margin-top:.3rem;font-size:.7rem}
+/* Parte por proyecto: cabecera, novedades, otros proyectos y checklist. */
+#tab-lilit .lilit-proy{display:flex;align-items:center;justify-content:space-between;gap:.6rem;flex-wrap:wrap;font-size:.82rem}
+#tab-lilit .lilit-proy button{font-size:.74rem;padding:.3rem .6rem}
+#tab-lilit .lilit-novedades{margin:0;padding-left:1.1rem;font-size:.82rem;line-height:1.5}
+#tab-lilit .lilit-otros{display:flex;flex-wrap:wrap;align-items:center;gap:.35rem;margin-top:.6rem;font-size:.76rem}
+#tab-lilit .lilit-otro{font-size:.74rem;padding:.2rem .55rem}
+#tab-lilit .lilit-otro b{color:var(--accent)}
+#tab-lilit .lilit-otro.nuevo{border-color:var(--warn)}
+#tab-lilit .lilit-checklist{list-style:none;margin:0;padding:0}
+#tab-lilit .lilit-check-btn{display:flex;align-items:flex-start;gap:.55rem;width:100%;text-align:left;background:none;
+  border:0;border-bottom:1px solid var(--line);border-radius:0;padding:.5rem .2rem;color:var(--fg);font-size:.82rem}
+#tab-lilit .lilit-check-btn:hover{background:var(--bg3)}
+#tab-lilit .lilit-check .marca{flex:0 0 auto;width:1.1rem;text-align:center;color:var(--muted)}
+#tab-lilit .lilit-check .txt{flex:1;min-width:0;overflow-wrap:anywhere}
+#tab-lilit .lilit-check small{display:block;color:var(--muted);font-size:.7rem;margin-top:.1rem}
+#tab-lilit .lilit-check em{font-style:normal;font-size:.66rem;color:var(--bg);background:var(--warn);padding:0 .3rem;border-radius:3px;margin-left:.3rem}
+#tab-lilit .lilit-check.nuevo .lilit-check-btn{border-left:2px solid var(--warn);padding-left:.4rem}
+#tab-lilit .lilit-check.sub .lilit-check-btn{padding-left:1.4rem}
+@media (max-width:900px){#tab-lilit .lilit-check-btn{min-height:48px;padding:.6rem .3rem}}
 
 /* Cargar lo anterior en una conversacion larga. */
 .cargar-antes{display:block;margin:.4rem auto .8rem;font-size:.76rem;

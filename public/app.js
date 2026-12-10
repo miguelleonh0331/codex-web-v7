@@ -1077,11 +1077,60 @@ async function renderPanel() {
   }
 
   if (active === 'lilit') {
-    const { hallazgos, modelo, actividad } = await api('/api/lilit');
+    if (!pisoActual) { $('#tab-lilit').innerHTML = '<p class="muted">Abre un proyecto para ver su estado.</p>'; return; }
+    // Todo es del proyecto abierto. Este GET no marca nada como visto: solo
+    // el boton Estado (o "Marcar como visto") lo hace.
+    const parte = await api(`/api/lilit/parte?projectId=${encodeURIComponent(pisoActual)}`);
+    const { hallazgos, modelo, actividad, checklist } = parte;
     const act = actividad || {};
+    const horaCorta = (iso) => {
+      const f = new Date(iso);
+      return isNaN(f) ? '' : `${fechaCorta(iso)} ${f.toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit', hour12: false })}`;
+    };
+    const visto = parte.vistoEn ? `contado por última vez ${escapeHtml(horaCorta(parte.vistoEn))}` : 'aún no te he dado el parte de este proyecto';
+    const novedades = [...parte.novedades, ...parte.hallazgosNuevos.map((h) => h.texto)];
+    // Lo que el boton Estado acaba de contar se sigue viendo resaltado un rato.
+    const reciente = lilitRecienContado && lilitRecienContado.projectId === pisoActual && Date.now() < lilitRecienContado.hasta
+      ? lilitRecienContado.parte : null;
+    const contado = reciente ? [...reciente.novedades, ...reciente.hallazgosNuevos.map((h) => h.texto)] : [];
+    if (reciente) {
+      const ids = new Set(Object.values(reciente.checklist).flat().filter((i) => i && i.nuevo).map((i) => i.id));
+      for (const g of [checklist.tuyo, checklist.enCurso, checklist.hecho]) for (const i of g) if (ids.has(i.id)) i.nuevo = true;
+    }
+    const cabNovedades = `
+      <div class="lilit-proy">
+        <div><strong>${escapeHtml(parte.proyecto || '')}</strong><span class="muted"> · ${visto}</span></div>
+        ${parte.hayNovedades ? '<button type="button" id="lilit-visto">Marcar como visto</button>' : ''}
+      </div>
+      ${contado.length ? `<h4 class="lilit-jefe-tit">Lo que te acabo de contar</h4>
+        <ul class="lilit-novedades">${contado.map((n) => `<li>${escapeHtml(n)}</li>`).join('')}</ul>` : ''}
+      <h4 class="lilit-jefe-tit">${reciente ? 'Novedades desde entonces' : 'Novedades'}</h4>
+      ${novedades.length ? `<ul class="lilit-novedades">${novedades.map((n) => `<li>${escapeHtml(n)}</li>`).join('')}</ul>`
+        : `<p class="muted">Sin novedades${parte.vistoEn ? ' desde ' + escapeHtml(horaCorta(parte.vistoEn)) : ''}.</p>`}
+      ${parte.otros.length ? `<div class="lilit-otros"><span class="muted">Otros proyectos:</span> ${parte.otros.map((o) =>
+        `<button type="button" class="lilit-otro${o.nuevo ? ' nuevo' : ''}" data-proyecto="${escapeHtml(o.projectId)}">${escapeHtml(o.nombre)} <b>${o.n}</b></button>`).join('')}</div>` : ''}`;
+
+    // Checklist: sale de las tareas de Jefe Maestro, en tres grupos.
+    const fila = (i, marca) => `
+      <li class="lilit-check ${i.nuevo ? 'nuevo' : ''} ${i.subtarea ? 'sub' : ''}">
+        <button type="button" class="lilit-check-btn" ${i.agente ? `data-agente="${escapeHtml(i.agente)}"` : `data-tarea="${escapeHtml(i.id)}"`}>
+          <span class="marca" aria-hidden="true">${marca}</span>
+          <span class="txt">${escapeHtml(i.titulo)}${i.nuevo ? ' <em>nuevo</em>' : ''}
+            <small>${escapeHtml([i.etiqueta, i.quien].filter(Boolean).join(' · '))}</small></span>
+        </button>
+      </li>`;
+    const grupo = (titulo, items, marca, vacio, extra = '') => `
+      <h4 class="lilit-jefe-tit">${titulo} <span class="muted">${items.length}${extra}</span></h4>
+      ${items.length ? `<ul class="lilit-checklist">${items.map((i) => fila(i, marca)).join('')}</ul>` : `<p class="muted">${vacio}</p>`}`;
+    const lista = grupo('Pendiente de ti', checklist.tuyo, '☐', 'Nada espera tu respuesta.')
+      + grupo('En curso', checklist.enCurso, '◔', 'Nadie tiene tareas abiertas.')
+      + grupo('Hecho', checklist.hecho, '☑', 'Todavía no hay tareas terminadas.',
+        checklist.hechasTotal > checklist.hecho.length ? ` de ${checklist.hechasTotal}` : '');
+
     const cab = `
+      <h4 class="lilit-jefe-tit">Ahora mismo</h4>
       <div class="item ${act.trabajando && act.trabajando.length ? 'activo' : ''}">
-        <div class="hdr"><span>ahora mismo</span>
+        <div class="hdr"><span>${escapeHtml(parte.proyecto || '')}</span>
         <span>${act.inactivos ?? 0} de ${act.total ?? 0} libres</span></div>
         <div class="body">${escapeHtml(act.texto || '')}</div>
       </div>
@@ -1090,14 +1139,14 @@ async function renderPanel() {
       </p>`;
     const avisos = hallazgos.length ? hallazgos.map((h) => `
       <div class="item ${h.nivel === 'urgente' ? 'blocked' : ''}">
-        <div class="hdr"><span>${escapeHtml(h.tipo)}</span><span>${escapeHtml(h.nivel)}</span></div>
+        <div class="hdr"><span>${escapeHtml(h.tipo)}${h.global ? ' · todo el servidor' : ''}</span><span>${escapeHtml(h.nivel)}</span></div>
         <div class="body">${escapeHtml(h.texto)}</div>
       </div>`).join('') : '<p class="muted">Todo en orden. LILIT calla cuando no hay nada que contar.</p>';
 
     // Lo que ha respondido Jefe Maestro, explicado en sencillo.
     let jefe = '';
     try {
-      const d = await api('/api/lilit/resumenes?limite=10');
+      const d = await api(`/api/lilit/resumenes?limite=10&projectId=${encodeURIComponent(pisoActual)}`);
       const hora = (iso) => {
         const f = new Date(iso);
         return isNaN(f) ? '' : `${fechaCorta(iso)} ${f.toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit', hour12: false })}`;
@@ -1116,7 +1165,27 @@ async function renderPanel() {
           : 'Sin clave de Groq verás un extracto de su respuesta; con clave, una explicación en sencillo.'}</p>`);
     } catch { /* la pestana sigue sirviendo sin esto */ }
 
-    $('#tab-lilit').innerHTML = cab + jefe + '<h4 class="lilit-jefe-tit">Avisos</h4>' + avisos;
+    $('#tab-lilit').innerHTML = cabNovedades + lista + cab + jefe + '<h4 class="lilit-jefe-tit">Avisos</h4>' + avisos;
+    const btnVisto = $('#lilit-visto');
+    if (btnVisto) btnVisto.onclick = async () => {
+      btnVisto.disabled = true;
+      await lilitMarcarParte(parte);
+      renderPanel();
+    };
+    $('#tab-lilit').querySelectorAll('.lilit-check-btn').forEach((btn) => {
+      btn.onclick = () => {
+        if (btn.dataset.agente) selectAgent(btn.dataset.agente);
+        else if (typeof openWorkNotification === 'function') openWorkNotification({ proyecto: pisoActual, tarea: btn.dataset.tarea });
+      };
+    });
+    $('#tab-lilit').querySelectorAll('.lilit-otro').forEach((btn) => {
+      btn.onclick = () => {
+        const sel = $('#piso-select');
+        if (!sel) return;
+        sel.value = btn.dataset.proyecto;
+        sel.dispatchEvent(new Event('change'));
+      };
+    });
     $('#tab-lilit').querySelectorAll('.lilit-rehacer').forEach((btn) => {
       btn.onclick = async () => {
         btn.disabled = true;
@@ -3115,6 +3184,7 @@ if ($('#notas-form')) {
 let LILIT_ACTIVA = localStorage.getItem('v4-lilit') === '1';
 const lilitDichos = new Set();
 let lilitReloj = null;
+let lilitRecienContado = null;
 
 /**
  * Lo que ha respondido Jefe Maestro, ya resumido en lenguaje sencillo.
@@ -3142,11 +3212,21 @@ async function lilitMarcarOidos(resumenes) {
   } catch { /* se volveran a contar: mejor eso que perderlos */ }
 }
 
+/** Da por contado el parte: resumenes oidos y marca guardada en el servidor. */
+async function lilitMarcarParte(parte) {
+  await lilitMarcarOidos(parte.resumenes || []);
+  for (const h of parte.hallazgos || []) lilitDichos.add(h.clave);
+  try {
+    await api('/api/lilit/parte/visto', { method: 'POST', body: JSON.stringify({ projectId: parte.projectId, marca: parte.marca }) });
+  } catch { /* la proxima vez se repetira: mejor eso que perderlo */ }
+}
+
 async function lilitMirar() {
-  if (!LILIT_ACTIVA) return;
+  if (!LILIT_ACTIVA || !pisoActual) return;
   let hallazgos = [];
   let resumenes = [];
-  try { ({ hallazgos, resumenes = [] } = await api('/api/lilit')); } catch { return; }
+  // Solo el proyecto abierto: lo de los demas lo cuenta Estado como una cifra.
+  try { ({ hallazgos, resumenes = [] } = await api(`/api/lilit?projectId=${encodeURIComponent(pisoActual)}`)); } catch { return; }
 
   // Cuando Jefe Maestro responde, LILIT lo cuenta en sencillo sin esperar a
   // que se lo pidan.
@@ -3184,45 +3264,55 @@ async function lilitMirar() {
 }
 
 /**
- * Informe a peticion: LILIT cuenta como esta todo ahora, aunque no haya
- * nada nuevo. Es distinto de la vigilancia automatica, que calla cuando no
- * hay novedades.
+ * Parte a peticion, del proyecto abierto y solo con lo nuevo desde la
+ * ultima vez que se dio: tareas que terminaron, empezaron, fallaron o te
+ * esperan, respuestas de Jefe Maestro y avisos nuevos. Lo que no cambio no
+ * se repite; de los otros proyectos solo se dice cuantas novedades tienen.
  */
+function lilitTextoParte(parte, avisos) {
+  const nombre = parte.proyecto || 'este proyecto';
+  const partes = [];
+  partes.push(...parte.novedades);
+  const deJefe = lilitTextoResumenes(parte.resumenes || [], parte.resumenesPendientes || 0);
+  if (deJefe) partes.push(deJefe);
+  if (avisos) partes.push(avisos);
+  // Quien trabaja solo se dice si cambio desde la ultima vez.
+  if (parte.actividadCambio) partes.push(parte.actividad.texto);
+  const otros = (parte.otros || []).filter((o) => o.nuevo);
+  if (otros.length) {
+    const ds = otros.slice(0, 3).map((o) => `${o.nombre} ${o.n === 1 ? 'tiene una' : `tiene ${o.n}`}`);
+    partes.push(`En otros proyectos: ${ds.length === 1 ? ds[0] : `${ds.slice(0, -1).join(', ')} y ${ds[ds.length - 1]}`}.`);
+  }
+  if (!partes.length) {
+    const f = parte.vistoEn ? new Date(parte.vistoEn) : null;
+    const hora = f && !isNaN(f) ? f.toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit', hour12: false }) : '';
+    return `Señor. Sin novedades en ${nombre}${hora ? ` desde las ${hora}` : ''}.`;
+  }
+  return `Señor. En ${nombre}: ${partes.join(' ')}`;
+}
+
 if ($('#lilit-estado')) {
   $('#lilit-estado').onclick = async () => {
     const b = $('#lilit-estado');
     b.disabled = true;
     try {
-      const { hallazgos, actividad, resumenes = [], resumenesPendientes = 0 } = await api('/api/lilit');
-      // El parte empieza por "como vamos", que es lo que se pregunta al
-      // pulsarlo. La vigilancia automatica no dice esto: anunciar quien
-      // trabaja cada vez que cambia seria ruido continuo.
-      const partes = [`Señor. ${actividad.texto}`];
-
-      // Lo nuevo de Jefe Maestro desde la ultima vez, explicado en sencillo.
-      const deJefe = lilitTextoResumenes(resumenes, resumenesPendientes);
-      if (deJefe) partes.push(deJefe);
-
-      // Al pedirlo a mano se cuentan tambien los de nivel bajo: aqui se
-      // quiere el parte completo, no solo lo urgente.
-      if (!hallazgos.length) {
-        partes.push(deJefe ? 'Aparte de eso, no hay nada que reportar.' : 'No hay nada que reportar.');
-      } else {
-        let texto = hallazgos.map((h) => h.texto).join(' ');
-        if (hallazgos.length > 1) {
-          try {
-            const r = await api('/api/lilit/redactar', {
-              method: 'POST', body: JSON.stringify({ hallazgos })
-            });
-            if (r.texto) texto = r.texto;
-          } catch { /* el diccionario ya sirve */ }
-        }
-        partes.push(texto);
-        // Se dan por dichos: no tiene sentido que los repita un minuto despues.
-        for (const h of hallazgos) lilitDichos.add(h.clave);
+      if (!pisoActual) throw new Error('No hay ningún proyecto abierto.');
+      const parte = await api(`/api/lilit/parte?projectId=${encodeURIComponent(pisoActual)}`);
+      // Al pedirlo a mano se cuentan tambien los de nivel bajo, pero solo los
+      // que no se han dicho ya.
+      const nuevos = parte.hallazgosNuevos;
+      let avisos = nuevos.map((h) => h.texto).join(' ');
+      if (nuevos.length > 1) {
+        try {
+          const r = await api('/api/lilit/redactar', { method: 'POST', body: JSON.stringify({ hallazgos: nuevos }) });
+          if (r.texto) avisos = r.texto;
+        } catch { /* el diccionario ya sirve */ }
       }
-      VOZ.anunciaSiempre('Lilit', partes.join(' '), { completo: true, sinNombre: true });
-      await lilitMarcarOidos(resumenes);
+      VOZ.anunciaSiempre('Lilit', lilitTextoParte(parte, avisos), { completo: true, sinNombre: true });
+      await lilitMarcarParte(parte);
+      // La pestana sigue resaltando lo que se acaba de contar un rato, aunque
+      // ya conste como visto.
+      lilitRecienContado = { projectId: parte.projectId, parte, hasta: Date.now() + 5 * 60 * 1000 };
       setView('panel');
       document.querySelector('.tab[data-tab="lilit"]').click();
     } catch (e) {

@@ -17,6 +17,7 @@ const vault = require('./vault');
 const lilit = require('./lilit');
 const lilitGroq = require('./lilit-groq');
 const { ResumenesJefe } = require('./lilit-resumen');
+const { ParteLilit } = require('./lilit-parte');
 const actualizar = require('./actualizar');
 const iconos = require('./iconos');
 const cliVivo = require('./cli-vivo');
@@ -37,6 +38,7 @@ const sistema = new Sistema({ cfg, store }).iniciar();
 const sistemaApi = sistemaHttp.crear(sistema);
 // LILIT resume en lenguaje sencillo cada respuesta de Jefe Maestro.
 const resumenesJefe = new ResumenesJefe({ cfg, store }).iniciar();
+const parteLilit = new ParteLilit({ store, cfg, resumenes: resumenesJefe });
 
 const PUBLIC_DIR = path.join(cfg.appDir, 'public');
 // Valores que admite el CLI de Claude Code: un valor invalido tumbaria el turno entero.
@@ -1887,15 +1889,17 @@ async function api(req, res, url) {
     return json(res, 200, { dias, total, porAgente, porDia, sinMedir });
   }
 
+  const lilitExtra = () => {
+    const g = store.gastoDelDia(cfg.zonaHoraria);
+    const tope = Number(cfg.topeGastoDiario) || 0;
+    return { gasto: { ...g, tope, frenado: tope > 0 && g.total >= tope }, sesion: sesion.estado(sesion.archivoSesion(cfg)) };
+  };
+
   if (p === '/api/lilit' && m === 'GET') {
-    const gasto = (() => {
-      const g = store.gastoDelDia(cfg.zonaHoraria);
-      const tope = Number(cfg.topeGastoDiario) || 0;
-      return { ...g, tope, frenado: tope > 0 && g.total >= tope };
-    })();
-    const ses = sesion.estado(sesion.archivoSesion(cfg));
-    const hallazgos = lilit.auditar(store, cfg, { gasto, sesion: ses });
-    const act = lilit.actividad(store);
+    // Con projectId, solo lo de ese proyecto (mas lo global de la maquina).
+    const projectId = url.searchParams.get('projectId') || null;
+    const hallazgos = lilit.auditar(store, cfg, lilitExtra(), { projectId });
+    const act = lilit.actividad(store, projectId);
     return json(res, 200, {
       hallazgos: hallazgos.map((h) => ({ ...h, texto: lilit.decir(h) })),
       // La actividad va aparte de los hallazgos a proposito: no es un
@@ -1903,9 +1907,22 @@ async function api(req, res, url) {
       actividad: { ...act, texto: lilit.decirActividad(act) },
       modelo: lilitGroq.disponible(cfg) ? lilitGroq.MODELO : null,
       // Lo que Jefe Maestro ha respondido y aun no se le ha contado al usuario.
-      resumenes: resumenesJefe.noOidos(10),
-      resumenesPendientes: resumenesJefe.pendientes()
+      resumenes: resumenesJefe.noOidos(10, projectId),
+      resumenesPendientes: resumenesJefe.pendientes(projectId)
     });
+  }
+
+  // Parte por proyecto: solo lo nuevo desde la ultima vez, y la checklist.
+  if (p === '/api/lilit/parte' && m === 'GET') {
+    const projectId = url.searchParams.get('projectId');
+    if (!projectId || !store.db.prepare('SELECT 1 FROM projects WHERE id = ?').get(projectId)) {
+      return json(res, 404, { error: 'Proyecto no encontrado.' });
+    }
+    return json(res, 200, { ...parteLilit.parte(projectId, lilitExtra()), modelo: lilitGroq.disponible(cfg) ? lilitGroq.MODELO : null });
+  }
+  if (p === '/api/lilit/parte/visto' && m === 'POST') {
+    const b = await readBody(req);
+    try { return json(res, 200, { ok: true, vistoEn: parteLilit.marcarVisto(b.projectId, b.marca) }); } catch (e) { return json(res, e.http || 400, { error: e.message }); }
   }
 
   // Resumenes de Jefe Maestro: historial, marcar como contados y rehacer.
