@@ -1,5 +1,10 @@
 # Cambios de agentes
 
+## 2026-12-10 — El panel muestra las skills sincronizadas de la cuenta
+
+- En zynervox el panel salía sin skills aunque el proyecto «test» tiene las de la cuenta de Claude (docs, pdf, xlsx, deep-research, skill-creator…): el CLI las guarda en `skills/synced/<id>/<skill>/SKILL.md` y el panel solo miraba un nivel. Ahora baja hasta tres niveles y salta las carpetas ocultas del CLI (`.system`, `.bucket-*`). Las descripciones YAML entre comillas simples se leen bien (`''` → `'`).
+- Prueba ampliada en `test/panel-proyecto.test.js`.
+
 ## 2026-12-10 — Tope de especialistas por proyecto
 
 - `POST /api/internal/agents` (Jefe Maestro da de alta un especialista) contaba los especialistas de **toda la instalación** contra `cfg.maxAgents` (24). Ahora cuenta solo los del proyecto de quien lo pide: cada proyecto puede tener hasta 24 (o lo que diga `maxAgents`) y uno lleno no frena a los demás. Mensaje: «este proyecto ya tiene N especialistas y el tope por proyecto es M». Resuelve la deuda D-27.

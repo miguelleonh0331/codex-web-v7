@@ -29,7 +29,11 @@ function leerSkill(archivo) {
   const campo = (k) => {
     if (!m) return '';
     const r = m[1].match(new RegExp(`^${k}:\\s*(.*)$`, 'm'));
-    return r ? r[1].trim().replace(/^["']|["']$/g, '') : '';
+    if (!r) return '';
+    const v = r[1].trim();
+    // YAML: entre comillas simples, '' es una comilla.
+    if (/^'.*'$/.test(v)) return v.slice(1, -1).replace(/''/g, "'");
+    return v.replace(/^"|"$/g, '');
   };
   const nombre = campo('name') || path.basename(path.dirname(archivo));
   return { nombre, descripcion: campo('description').slice(0, 300) };
@@ -48,16 +52,22 @@ function skillsDe(proyecto, jefe) {
     jefe && jefe.workspace && path.join(jefe.workspace, '.claude', 'skills')
   ].filter(Boolean);
   const vistas = new Map();
-  for (const dir of carpetas) {
+  // Las sincronizadas desde la cuenta de Claude van mas hondas
+  // (skills/synced/<id>/<skill>/SKILL.md): se baja hasta 3 niveles. Las
+  // carpetas ocultas (.system, .bucket-*) son del propio CLI y no se muestran.
+  const recorrer = (dir, nivel) => {
     let entradas = [];
-    try { entradas = fs.readdirSync(dir, { withFileTypes: true }); } catch { continue; }
+    try { entradas = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
     for (const e of entradas) {
-      if (vistas.size >= SKILLS_MAX) break;
-      if (!e.isDirectory() && !e.isSymbolicLink()) continue;
-      const s = leerSkill(path.join(dir, e.name, 'SKILL.md'));
-      if (s && !vistas.has(s.nombre)) vistas.set(s.nombre, { ...s, origen: dir });
+      if (vistas.size >= SKILLS_MAX) return;
+      if (e.name.startsWith('.') || (!e.isDirectory() && !e.isSymbolicLink())) continue;
+      const sub = path.join(dir, e.name);
+      const s = leerSkill(path.join(sub, 'SKILL.md'));
+      if (s) { if (!vistas.has(s.nombre)) vistas.set(s.nombre, { ...s, origen: dir }); }
+      else if (nivel < 3) recorrer(sub, nivel + 1);
     }
-  }
+  };
+  for (const dir of carpetas) recorrer(dir, 1);
   return [...vistas.values()].sort((a, b) => a.nombre.localeCompare(b.nombre));
 }
 

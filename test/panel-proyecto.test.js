@@ -75,8 +75,13 @@ test('Skills: se leen de la sesión y del proyecto, sin duplicados', (t) => {
   skill(path.join(dir, 'ruta', '.claude', 'skills'), 'logs', '---\r\nname: revisar-logs\r\ndescription: Lee logs\r\n---\r\n');
   skill(path.join(dir, 'ruta', '.claude', 'skills'), 'repetida', '---\nname: desplegar\ndescription: otra\n---\n');
   fs.mkdirSync(path.join(sesion, 'skills', 'sin-skill-md'), { recursive: true });
+  // Sincronizadas desde la cuenta de Claude: dos niveles mas abajo.
+  skill(path.join(sesion, 'skills', 'synced', 'abc_123'), 'pdf', "---\nname: pdf\ndescription: 'Lee PDF y el ''texto'' de dentro'\n---\n");
+  // Las carpetas ocultas son del CLI.
+  skill(path.join(sesion, 'skills', '.system'), 'interna', '---\nname: interna\ndescription: no\n---\n');
   const d = panel(store, {}, 'p1');
-  assert.deepEqual(d.skills.map((s) => [s.nombre, s.descripcion]), [['desplegar', 'Publica la web'], ['revisar-logs', 'Lee logs']]);
+  assert.deepEqual(d.skills.map((s) => [s.nombre, s.descripcion]),
+    [['desplegar', 'Publica la web'], ['pdf', "Lee PDF y el 'texto' de dentro"], ['revisar-logs', 'Lee logs']]);
   assert.equal(leerSkill(path.join(dir, 'no-existe', 'SKILL.md')), null);
 });
 
