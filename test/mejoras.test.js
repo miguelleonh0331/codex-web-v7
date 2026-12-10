@@ -112,7 +112,7 @@ test('HTTP: nombre y color del servidor, encargos, buscador, diario y avisos por
   const app = path.resolve(__dirname, '..');
   const config = path.join(dir, 'config.json');
   fs.writeFileSync(config, JSON.stringify({ appDir: app, dataDir: dir, port, bindHosts: ['127.0.0.1'], claudeBin: '/no-provider',
-    requireAuth: true, authToken: 'test-auth', bridgeToken: 'test-bridge', rtkBin: null, nombre: 'zynervox', colorServidor: '#ff00aa' }));
+    requireAuth: true, authToken: 'test-auth', bridgeToken: 'test-bridge', rtkBin: null, nombre: 'zynervox', colorServidor: '#ff00aa', maxAgents: 2 }));
   let log = '';
   let db;
   const child = spawn(process.execPath, [path.join(app, 'src/server.js')], { env: { ...process.env, V4_CONFIG: config }, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -200,4 +200,18 @@ test('HTTP: nombre y color del servidor, encargos, buscador, diario y avisos por
   assert.equal(typeof pn.data.tareas.abiertas, 'number');
   assert.ok(Array.isArray(pn.data.skills) && Array.isArray(pn.data.operaciones));
   assert.equal((await api('/api/panel?projectId=nada')).status, 404);
+
+  // Tope de especialistas por proyecto (maxAgents: 2 en esta prueba): un
+  // proyecto lleno no impide crecer a otro.
+  const crear = (jefeId, name) => fetch(`${base}/api/internal/agents`, {
+    method: 'POST', headers: { 'content-type': 'application/json', 'x-v4-bridge-token': 'test-bridge' },
+    body: JSON.stringify({ createdBy: jefeId, name, instructions: 'Prueba.' })
+  }).then((r) => r.json());
+  assert.equal((await crear(p.arquitecto.id, 'Backend')).status, 'created');
+  const lleno = await crear(p.arquitecto.id, 'Frontend');
+  assert.equal(lleno.status, 'blocked');
+  assert.match(lleno.reason, /este proyecto ya tiene 2 especialistas y el tope por proyecto es 2/);
+  const blog = await api('/api/projects', { name: 'Blog', rutaPrincipal: path.join(dir, 'b') });
+  assert.equal(blog.status, 201);
+  assert.equal((await crear(blog.data.arquitecto.id, 'Redactor')).status, 'created', 'el tope de Tienda no frena a Blog');
 });

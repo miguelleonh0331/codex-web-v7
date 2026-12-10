@@ -1,5 +1,11 @@
 # Cambios de agentes
 
+## 2026-12-10 — Tope de especialistas por proyecto
+
+- `POST /api/internal/agents` (Jefe Maestro da de alta un especialista) contaba los especialistas de **toda la instalación** contra `cfg.maxAgents` (24). Ahora cuenta solo los del proyecto de quien lo pide: cada proyecto puede tener hasta 24 (o lo que diga `maxAgents`) y uno lleno no frena a los demás. Mensaje: «este proyecto ya tiene N especialistas y el tope por proyecto es M». Resuelve la deuda D-27.
+- Lo que no cambia: crear especialistas a mano desde la web sigue sin tope (lo decides tú); los turnos simultáneos ya eran por proyecto (`max_turnos` o `maxConcurrentTurnsPerProject`) con el tope global `maxConcurrentTurns` protegiendo la máquina.
+- Prueba en `test/mejoras.test.js` (con `maxAgents: 2`: el segundo alta en un proyecto se bloquea y otro proyecto sigue pudiendo crear).
+
 ## 2026-12-10 — Panel del proyecto en lugar del mapa de tareas
 
 - Sobre el chat de Jefe Maestro ya no sale el mapa de tareas (sigue en «Trabajo y avisos», con el botón «Ver mapa»). En su lugar, el panel del proyecto (`src/panel-proyecto.js`, `GET /api/panel?projectId`), que solo lee:

@@ -777,9 +777,12 @@ async function api(req, res, url) {
           reason: 'solo el arquitecto de tu proyecto puede dar de alta un especialista nuevo; pideselo a el si hace falta uno'
         });
       }
-      const total = store.listAllAgents().length;
-      if (total >= cfg.maxAgents) {
-        return json(res, 200, { status: 'blocked', reason: `ya hay ${total} especialistas y el tope configurado es ${cfg.maxAgents}` });
+      // El tope es de cada proyecto: antes se contaban los de toda la
+      // instalacion y un proyecto lleno impedia crecer a los demas (D-27).
+      const total = store.listAgents(creador.project_id).length;
+      const tope = Number(cfg.maxAgents) > 0 ? Number(cfg.maxAgents) : 24;
+      if (total >= tope) {
+        return json(res, 200, { status: 'blocked', reason: `este proyecto ya tiene ${total} especialistas y el tope por proyecto es ${tope}` });
       }
       try {
         const nuevo = createAgent({ ...body, projectId: creador.project_id, avatarSeed: body.avatarSeed || null });

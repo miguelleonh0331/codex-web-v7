@@ -348,7 +348,7 @@ adjuntos, y el workspace entra en la lista de escritura de la jaula.
 | --- | --- | --- |
 | **D-25** | `instalar-remoto.sh` hardcodea `-b main` y `paquete/main`, y el repo está en `master`: **falla tal cual** | Operación |
 | **D-26** | `projects.tope_gasto` se almacena y se puede editar, pero **no hay consulta que calcule gasto por piso**: `gastoDelDia` es global y es lo que consume el orquestador. **El tope por piso está declarado y no se aplica** | Datos · Orquestador |
-| **D-27** | `cfg.maxAgents` se compara contra `listAllAgents().length`: el tope es de la instalación aplicado como si fuera del piso. **Un piso lleno impide crecer a los demás** | Servidor |
+| **D-27** | ~~`cfg.maxAgents` se compara contra `listAllAgents().length`: el tope es de la instalación aplicado como si fuera del piso. Un piso lleno impide crecer a los demás~~ **Resuelta 2026-12-10**: se cuentan solo los especialistas del proyecto de quien los crea (`listAgents(project_id)`); prueba en `test/mejoras.test.js` | Servidor |
 | **D-28** | `POST /api/agents/:id/reset` y `POST /api/guardia/:n/visto` responden `200` para ids inexistentes: los únicos sin la guarda `if (!a) return 404` | Servidor |
 | **D-29** | `GET\|PUT /api/agents/:id/notas` usa `getAgent(mm[1])` **sin `decodeURIComponent`**, a diferencia del resto | Servidor |
 | **D-30** | `shutdown()` solo cierra el listener de `bindHosts[0]`: los de la IP de Tailscale **nunca se cierran**; el proceso sale por el `setTimeout(exit, 5000)` y corta conexiones en vuelo | Servidor |

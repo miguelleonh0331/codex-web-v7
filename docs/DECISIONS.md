@@ -64,3 +64,8 @@ Peticion del usuario: aplicar las trece mejoras propuestas, documentadas y con c
 ## 2026-12-10 - Panel del proyecto en lugar del mapa en el chat
 
 El usuario vio que el mapa de tareas sobre el chat de Jefe Maestro no le servia y eligio indicadores y atajos (opcion A). El mapa no se borra: se queda en Trabajo y avisos. Los atajos escriben el encargo en el cuadro en vez de enviarlo, porque cada envio arranca un turno con coste y asi se puede completar o descartar. Las operaciones del proyecto no se ejecutan desde el boton: se le piden a Jefe Maestro, y siguen pasando por la concesion de project_exec del administrador; el panel solo muestra las concedidas. Las skills se leen de disco (nombre y descripcion) en cada consulta, sin cache ni tabla: instalar o quitar una skill se ve al momento.
+
+
+## 2026-12-10 - El tope de especialistas es por proyecto
+
+El usuario pidio que el limite de especialistas se aplique por proyecto: se contaba en toda la instalacion (deuda D-27). Se mantiene una sola clave, maxAgents (24 por defecto), ahora con sentido por proyecto, sin tope global adicional: lo que protege la maquina es el limite de turnos simultaneos, no el numero de especialistas dados de alta. Las altas a mano desde la web siguen sin tope.
