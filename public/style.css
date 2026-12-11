@@ -1756,3 +1756,5 @@ body.con-editor{overflow:hidden}
 .em-consola-nueva,.em-consola-plegar{padding:.05rem .45rem;min-height:0;font-size:.8rem;background:transparent}.em-consola-plegar{margin-left:auto}
 .em-consolas{flex:1;min-height:0;position:relative}
 .em-term{position:absolute;inset:4px 6px;display:none}.em-term.activa{display:block}
+.uso-grupo{display:flex;flex-direction:column;gap:.45rem;padding-top:.5rem;border-top:1px solid var(--line)}
+.uso-prov{font-size:.78rem}

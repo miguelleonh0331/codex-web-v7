@@ -420,6 +420,7 @@ function renderAgents() {
 
 async function selectAgent(id) {
   selected = id;
+  refrescarUso();           // el widget de uso sigue al proveedor de este especialista
   activeConversation = 'user';
   if (typeof resetConversations === 'function') resetConversations();
   const a = agents.find((x) => x.id === id);
@@ -4556,9 +4557,11 @@ function pintarUsoWidget() {
   barra.style.width = `${pct == null ? 0 : Math.min(100, pct)}%`;
   barra.style.background = usoColor(pct);
   const cuando = usoFecha(l.reinicia_en);
+  // Con dos proveedores en el proyecto, se dice de cual es la barra.
+  const pre = usoDatos.proveedores && usoDatos.proveedores.length > 1 ? (usoDatos.proveedor === 'codex' ? 'Codex · ' : 'Claude · ') : '';
   txt.textContent = pct == null
-    ? `${l.estado === 'rejected' ? 'agotado' : 'sin %'}${cuando ? ` · reinicia ${cuando}` : ''}`
-    : `${pct}% · queda ${Math.max(0, 100 - pct)}%${cuando ? ` · ${cuando}` : ''}`;
+    ? `${pre}${l.estado === 'rejected' ? 'agotado' : 'sin %'}${cuando ? ` · reinicia ${cuando}` : ''}`
+    : `${pre}${pct}% · queda ${Math.max(0, 100 - pct)}%${cuando ? ` · ${cuando}` : ''}`;
   b.classList.toggle('agotado', l.estado === 'rejected' || (pct != null && pct >= 100));
 }
 
@@ -4566,18 +4569,25 @@ function pintarUsoCard() {
   const c = $('#uso-card');
   if (!c || c.hidden) return;
   const d = usoDatos;
-  const nombre = d ? (d.proveedor === 'codex' ? 'ChatGPT (Codex)' : 'Claude') : '';
-  const cuenta = d && d.cuenta ? `${escapeHtml(d.cuenta.etiqueta)}${d.cuenta.email ? ` · ${escapeHtml(d.cuenta.email)}` : ''}${d.cuenta.plan ? ` · ${escapeHtml(d.cuenta.plan)}` : ''}` : 'cuenta del proyecto';
-  const filas = d && d.limites.length ? d.limites.map((l) => {
-    const pct = l.usado_pct;
-    const f = usoFaltan(l);
-    return `<div class="uso-fila">
-      <div class="uso-cab"><b>${escapeHtml(l.etiqueta)}</b><span>${pct == null ? (l.estado === 'rejected' ? 'agotado' : 'sin % informado') : `${pct}% · queda ${Math.max(0, 100 - pct)}%`}</span></div>
-      <div class="uso-barra grande"><i style="width:${pct == null ? 0 : Math.min(100, pct)}%;background:${usoColor(pct)}"></i></div>
-      <div class="uso-nota">${l.reinicia_en ? `reinicia ${escapeHtml(usoFecha(l.reinicia_en))}${f != null ? ` (en ${formatoReloj(f)})` : ''}` : 'sin hora de reinicio'}${l.sobreuso ? ' · usando sobreconsumo' : ''}</div>
-    </div>`;
-  }).join('') : '<p class="muted">Todavía no hay datos de uso: llegan cuando un especialista trabaja con esta cuenta.</p>';
-  c.innerHTML = `<div class="uso-tit"><span>${nombre} · ${cuenta}</span><button type="button" class="uso-cerrar" aria-label="Cerrar">✕</button></div>${filas}`;
+  const grupos = d ? (d.proveedores || [{ proveedor: d.proveedor, cuenta: d.cuenta, limites: d.limites, especialistas: [] }]) : [];
+  // Un bloque por proveedor en uso (un proyecto puede tener especialistas de los dos).
+  const bloque = (g) => {
+    const nombre = g.proveedor === 'codex' ? 'ChatGPT (Codex)' : 'Claude';
+    const cuenta = g.cuenta ? `${escapeHtml(g.cuenta.etiqueta)}${g.cuenta.email ? ` · ${escapeHtml(g.cuenta.email)}` : ''}${g.cuenta.plan ? ` · ${escapeHtml(g.cuenta.plan)}` : ''}` : 'sesión propia del proyecto';
+    const quien = g.especialistas && g.especialistas.length ? `<div class="uso-nota">la usan: ${escapeHtml(g.especialistas.join(', '))}</div>` : '';
+    const filas = g.limites.length ? g.limites.map((l) => {
+      const pct = l.usado_pct;
+      const f = usoFaltan(l);
+      return `<div class="uso-fila">
+        <div class="uso-cab"><b>${escapeHtml(l.etiqueta)}</b><span>${pct == null ? (l.estado === 'rejected' ? 'agotado' : 'sin % (Claude solo lo da cerca del límite)') : `${pct}% · queda ${Math.max(0, 100 - pct)}%`}</span></div>
+        <div class="uso-barra grande"><i style="width:${pct == null ? 0 : Math.min(100, pct)}%;background:${usoColor(pct)}"></i></div>
+        <div class="uso-nota">${l.reinicia_en ? `reinicia ${escapeHtml(usoFecha(l.reinicia_en))}${f != null ? ` (en ${formatoReloj(f)})` : ''}` : 'sin hora de reinicio'}${l.sobreuso ? ' · usando sobreconsumo' : ''}</div>
+      </div>`;
+    }).join('') : '<p class="muted">Sin datos aún: llegan cuando un especialista trabaja con esta cuenta.</p>';
+    return `<div class="uso-grupo"><div class="uso-prov"><b>${nombre}</b> · ${cuenta}</div>${quien}${filas}</div>`;
+  };
+  c.innerHTML = `<div class="uso-tit"><span>Uso de las cuentas del proyecto</span><button type="button" class="uso-cerrar" aria-label="Cerrar">✕</button></div>`
+    + (grupos.length ? grupos.map(bloque).join('') : '<p class="muted">cargando…</p>');
   c.querySelector('.uso-cerrar').onclick = () => { c.hidden = true; };
 }
 
@@ -4597,7 +4607,7 @@ function colocarUsoCard() {
 async function refrescarUso() {
   if (!pisoActual) return;
   try {
-    usoDatos = await api(`/api/uso?projectId=${encodeURIComponent(pisoActual)}`);
+    usoDatos = await api(`/api/uso?projectId=${encodeURIComponent(pisoActual)}${selected ? `&agentId=${encodeURIComponent(selected)}` : ''}`);
     usoRecibido = Date.now();
   } catch { return; }
   pintarUsoWidget();

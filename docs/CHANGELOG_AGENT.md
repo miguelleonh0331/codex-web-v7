@@ -1,5 +1,11 @@
 # Cambios de agentes
 
+## 2026-12-11 — El widget de uso lee todos los proveedores del proyecto
+
+- En zynervox el widget decía «sin %» aunque había datos: solo miraba el proveedor por defecto del proyecto (Claude), y el Jefe Maestro de «whatsappnometa» usa Codex (5 h 0 %, 7 días 38 %). Ahora `src/uso.js` devuelve un bloque por proveedor en uso (el del proyecto y el de cada especialista) y, si hay una cuenta del baúl asignada, toma la vista más reciente entre la de la sesión del proyecto y la de la cuenta.
+- La barra sigue al especialista abierto (`/api/uso?agentId=`); sin ninguno abierto, al proveedor que tenga un % que enseñar. Con dos proveedores, el texto dice cuál («Codex · 0% · queda 100% · …»). La tarjeta muestra cada proveedor, su cuenta y quién la usa.
+- Claude sigue sin dar % lejos del límite: se indica así en la tarjeta. Validación: `test/uso.test.js` (2) y recorrido local.
+
 ## 2026-12-11 — Modo editor (PC): archivos del proyecto, Monaco y consola interactiva
 
 - **Botón «🗂 Editor»** en lugar de «📣 Equipo» en la barra lateral (PC; en el móvil sigue «Equipo»). Preguntar a todo el equipo pasa a un botón «📣 A todo el equipo» en «Pedir a Jefe Maestro».

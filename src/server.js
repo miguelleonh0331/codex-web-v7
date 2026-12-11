@@ -37,6 +37,7 @@ const { Sistema } = require('./sistema');
 const sistemaHttp = require('./sistema-http');
 const editor = require('./editor');
 const terminal = require('./terminal');
+const uso = require('./uso');
 
 const cfg = load();
 const store = new Store(cfg.dbPath);
@@ -1655,25 +1656,7 @@ async function api(req, res, url) {
   if (p === '/api/uso' && m === 'GET') {
     const proyecto = proyectoDePeticion(url.searchParams.get('projectId'));
     if (!proyecto) return json(res, 400, { error: 'indica projectId' });
-    const prov = proyecto.proveedor === 'codex' ? 'codex' : 'claude';
-    const ahora = Math.floor(Date.now() / 1000);
-    const cuenta = store.listarCuentas().find((c) => c.project_id === proyecto.id && c.proveedor === prov && c.estado === 'asignada') || null;
-    const limites = store.listarLimites(proyecto.id, prov).map((l) => ({
-      tipo: l.tipo,
-      etiqueta: l.tipo === 'five_hour' ? '5 horas' : l.tipo === 'seven_day' ? '7 días'
-        : l.tipo.startsWith('seven_day_') ? `7 días (${l.tipo.slice(10).replace(/_/g, ' ')})` : l.tipo,
-      usado_pct: l.utilizacion === null || l.utilizacion === undefined ? null : Math.round(l.utilizacion * 100),
-      reinicia_en: l.reinicia_en || null,
-      faltan_seg: l.reinicia_en ? Math.max(0, l.reinicia_en - ahora) : null,
-      estado: l.estado || null,
-      sobreuso: !!l.sobreuso,
-      visto_en: l.visto_en || null
-    }));
-    return json(res, 200, {
-      proveedor: prov,
-      cuenta: cuenta ? { etiqueta: cuenta.etiqueta, email: cuenta.cuenta_email, plan: cuenta.plan } : null,
-      limites
-    });
+    return json(res, 200, uso.delProyecto(store, proyecto, url.searchParams.get('agentId')));
   }
 
   if (p === '/api/providers' && m === 'GET') {
