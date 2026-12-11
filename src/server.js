@@ -16,6 +16,10 @@ const guardia = require('./guardia');
 const vault = require('./vault');
 const lilit = require('./lilit');
 const lilitGroq = require('./lilit-groq');
+const { ResumenesJefe } = require('./lilit-resumen');
+const { ParteLilit } = require('./lilit-parte');
+const { DiarioLilit } = require('./lilit-diario');
+const panelProyecto = require('./panel-proyecto');
 const actualizar = require('./actualizar');
 const iconos = require('./iconos');
 const cliVivo = require('./cli-vivo');
@@ -25,10 +29,43 @@ const workflowHttp = require('./workflow-http');
 const metricasOrquestador = require('./orquestador-metricas');
 const codexUsage = require('./codex-usage');
 const cuentasPool = require('./cuentas');
+const { Sistema } = require('./sistema');
+const sistemaHttp = require('./sistema-http');
 
 const cfg = load();
 const store = new Store(cfg.dbPath);
 const orq = new Orchestrator(cfg, store);
+// Chat de sistema: agente autonomo con root, fuera de proyectos y especialistas.
+const sistema = new Sistema({ cfg, store }).iniciar();
+const sistemaApi = sistemaHttp.crear(sistema);
+// LILIT resume en lenguaje sencillo cada respuesta de Jefe Maestro.
+const resumenesJefe = new ResumenesJefe({ cfg, store }).iniciar();
+const parteLilit = new ParteLilit({ store, cfg, resumenes: resumenesJefe });
+// Resumen del dia por proyecto, a la hora elegida, con aviso al telefono.
+const diarioLilit = new DiarioLilit({
+  store, cfg,
+  alResumir: (r) => avisar({ titulo: `Resumen del día · ${(store.getProject(r.projectId) || {}).name || ''}`,
+    cuerpo: r.texto.slice(0, 240), proyecto: r.projectId, etiqueta: `diario-${r.projectId}` })
+});
+setInterval(() => { try { diarioLilit.tick(); } catch (e) { console.warn('[diario]', e.message); } }, 60 * 1000).unref();
+
+// Encargos frecuentes: textos guardados para mandar con un toque.
+store.db.exec(`CREATE TABLE IF NOT EXISTS atajos (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, project_id TEXT, texto TEXT NOT NULL, creado TEXT NOT NULL)`);
+const ATAJOS_DEFECTO = [
+  'Revisa el estado del servidor y dime si hay algo raro.',
+  'Hazme un resumen de lo que se hizo hoy.',
+  '¿Qué tareas siguen abiertas y qué falta para cerrarlas?'
+];
+
+/** Un trozo del texto alrededor de lo buscado, para la lista de resultados. */
+function extracto(texto, q) {
+  const t = String(texto || '').replace(/\s+/g, ' ');
+  const i = t.toLowerCase().indexOf(q.toLowerCase());
+  if (i < 0) return t.slice(0, 160);
+  const ini = Math.max(0, i - 70);
+  return (ini > 0 ? '…' : '') + t.slice(ini, i + q.length + 90) + (i + q.length + 90 < t.length ? '…' : '');
+}
 
 const PUBLIC_DIR = path.join(cfg.appDir, 'public');
 // Valores que admite el CLI de Claude Code: un valor invalido tumbaria el turno entero.
@@ -202,8 +239,14 @@ const clavesPush = push.cargarClaves(cfg.dataDir);
  * invalida al desinstalar la aplicacion o al revocar el permiso, y
  * reintentarlas solo gasta tiempo en cada aviso posterior.
  */
+// Cada telefono puede silenciar proyectos: lista de ids en push_subs.silenciados.
+try { store.db.exec('ALTER TABLE push_subs ADD COLUMN silenciados TEXT'); } catch { /* ya existe */ }
+const silenciadosDe = (sub) => { try { const l = JSON.parse(sub.silenciados || '[]'); return Array.isArray(l) ? l : []; } catch { return []; } };
+
 async function avisar(carga) {
-  const subs = store.suscripciones();
+  // El proyecto del aviso: el que trae, o el del especialista que lo provoca.
+  const proyecto = carga.proyecto || (carga.agente ? (store.getAgent(carga.agente) || {}).project_id : null) || null;
+  const subs = store.suscripciones().filter((s) => !proyecto || !silenciadosDe(s).includes(proyecto));
   if (!subs.length) return { enviados: 0 };
   let enviados = 0;
   for (const sub of subs) {
@@ -572,6 +615,23 @@ async function api(req, res, url) {
     return json(res, 201, { ok: true, suscripciones: store.suscripciones().length });
   }
 
+  // Avisos al telefono por proyecto: cada suscripcion guarda los que silencia.
+  if (p === '/api/push/silenciados' && req.method === 'GET') {
+    const sub = store.suscripciones().find((s) => s.endpoint === url.searchParams.get('endpoint'));
+    return json(res, 200, { suscrito: !!sub, silenciados: sub ? silenciadosDe(sub) : [] });
+  }
+  if (p === '/api/push/silenciar' && req.method === 'POST') {
+    const b = await readBody(req);
+    const sub = store.suscripciones().find((s) => s.endpoint === String(b.endpoint || ''));
+    if (!sub) return json(res, 404, { error: 'Este dispositivo no tiene los avisos activados.' });
+    const pid = String(b.projectId || '');
+    if (!store.getProject(pid)) return json(res, 404, { error: 'Proyecto no encontrado.' });
+    const lista = new Set(silenciadosDe(sub));
+    if (b.silenciar) lista.add(pid); else lista.delete(pid);
+    store.db.prepare('UPDATE push_subs SET silenciados = ? WHERE endpoint = ?').run(JSON.stringify([...lista]), sub.endpoint);
+    return json(res, 200, { ok: true, silenciados: [...lista] });
+  }
+
   if (p === '/api/push/baja' && req.method === 'POST') {
     const b = await readBody(req);
     if (b.endpoint) store.borrarSuscripcion(String(b.endpoint));
@@ -580,7 +640,7 @@ async function api(req, res, url) {
 
   if (p === '/api/push/probar' && req.method === 'POST') {
     const r = await avisar({
-      titulo: cfg.nombre || 'codex-web-v4',
+      titulo: nombreApp(),
       cuerpo: 'Aviso de prueba: las notificaciones funcionan.',
       etiqueta: 'prueba'
     });
@@ -717,9 +777,12 @@ async function api(req, res, url) {
           reason: 'solo el arquitecto de tu proyecto puede dar de alta un especialista nuevo; pideselo a el si hace falta uno'
         });
       }
-      const total = store.listAllAgents().length;
-      if (total >= cfg.maxAgents) {
-        return json(res, 200, { status: 'blocked', reason: `ya hay ${total} especialistas y el tope configurado es ${cfg.maxAgents}` });
+      // El tope es de cada proyecto: antes se contaban los de toda la
+      // instalacion y un proyecto lleno impedia crecer a los demas (D-27).
+      const total = store.listAgents(creador.project_id).length;
+      const tope = Number(cfg.maxAgents) > 0 ? Number(cfg.maxAgents) : 24;
+      if (total >= tope) {
+        return json(res, 200, { status: 'blocked', reason: `este proyecto ya tiene ${total} especialistas y el tope por proyecto es ${tope}` });
       }
       try {
         const nuevo = createAgent({ ...body, projectId: creador.project_id, avatarSeed: body.avatarSeed || null });
@@ -804,6 +867,7 @@ async function api(req, res, url) {
   // --- a partir de aqui, API de usuario ---
   if (!authOk(req, url)) return json(res, 401, { error: 'token invalido' });
   if (await workflowHttp.user({ req, res, url, store, readBody, json })) return;
+  if (await sistemaApi({ req, res, url, readBody, json })) return;
 
   // --- llevarse el equipo de UN proyecto a otro servidor ---
   // Exportar/importar es por piso: "el equipo" dejo de significar toda la
@@ -815,7 +879,7 @@ async function api(req, res, url) {
     return json(res, 200, {
       version: 2,
       exportado_en: new Date().toISOString(),
-      instalacion: cfg.nombre || 'codex-web-v7',
+      instalacion: nombreApp(),
       proyecto: { nombre: proyecto.name, ruta: proyecto.ruta_principal },
       especialistas: store.listAgents(proyecto.id, true).map((a) => ({
         name: a.name,
@@ -1016,8 +1080,14 @@ async function api(req, res, url) {
       project: proyectoActivo,
       agents: equipo.map((a) => {
         const u = ultimos.get(a.id);
+        // Para el color del avatar: si su ultimo trabajo fallo, y si lo
+        // ultimo que dijo te pide permiso o te pregunta algo.
+        const ult = store.db.prepare('SELECT status FROM turns WHERE agent_id = ? ORDER BY id DESC LIMIT 1').get(a.id);
+        const teEspera = teEsperaAgente(a, u || null);
         return {
           ...agentPublic(a),
+          ultimo_turno: ult ? ult.status : null,
+          te_espera: !!teEspera,
           // El resumen va recortado: lo usa la voz para anunciar el final, y
           // no tiene sentido enviar la respuesta entera en cada sondeo.
           ultimo_mensaje: u
@@ -1034,7 +1104,7 @@ async function api(req, res, url) {
       },
       proveedores: proveedores.disponibles(cfg),
       app: {
-        nombre: cfg.nombre || 'codex-web-v4',
+        nombre: nombreApp(), color: colorServidor(),
         acceso: urlSegura(),
         // El reinicio de cuota llega en hora de Lima: el reloj se muestra en
         // la misma zona o habria que hacer la cuenta mentalmente.
@@ -1878,22 +1948,125 @@ async function api(req, res, url) {
     return json(res, 200, { dias, total, porAgente, porDia, sinMedir });
   }
 
+  const lilitExtra = () => {
+    const g = store.gastoDelDia(cfg.zonaHoraria);
+    const tope = Number(cfg.topeGastoDiario) || 0;
+    return { gasto: { ...g, tope, frenado: tope > 0 && g.total >= tope }, sesion: sesion.estado(sesion.archivoSesion(cfg)) };
+  };
+
   if (p === '/api/lilit' && m === 'GET') {
-    const gasto = (() => {
-      const g = store.gastoDelDia(cfg.zonaHoraria);
-      const tope = Number(cfg.topeGastoDiario) || 0;
-      return { ...g, tope, frenado: tope > 0 && g.total >= tope };
-    })();
-    const ses = sesion.estado(sesion.archivoSesion(cfg));
-    const hallazgos = lilit.auditar(store, cfg, { gasto, sesion: ses });
-    const act = lilit.actividad(store);
+    // Con projectId, solo lo de ese proyecto (mas lo global de la maquina).
+    const projectId = url.searchParams.get('projectId') || null;
+    const hallazgos = lilit.auditar(store, cfg, lilitExtra(), { projectId });
+    const act = lilit.actividad(store, projectId);
     return json(res, 200, {
       hallazgos: hallazgos.map((h) => ({ ...h, texto: lilit.decir(h) })),
       // La actividad va aparte de los hallazgos a proposito: no es un
       // problema, y la vigilancia automatica no debe anunciarla.
       actividad: { ...act, texto: lilit.decirActividad(act) },
+      modelo: lilitGroq.disponible(cfg) ? lilitGroq.MODELO : null,
+      // Lo que Jefe Maestro ha respondido y aun no se le ha contado al usuario.
+      resumenes: resumenesJefe.noOidos(10, projectId),
+      resumenesPendientes: resumenesJefe.pendientes(projectId)
+    });
+  }
+
+  // Parte por proyecto: solo lo nuevo desde la ultima vez, y la checklist.
+  if (p === '/api/lilit/parte' && m === 'GET') {
+    const projectId = url.searchParams.get('projectId');
+    if (!projectId || !store.db.prepare('SELECT 1 FROM projects WHERE id = ?').get(projectId)) {
+      return json(res, 404, { error: 'Proyecto no encontrado.' });
+    }
+    return json(res, 200, { ...parteLilit.parte(projectId, lilitExtra()), modelo: lilitGroq.disponible(cfg) ? lilitGroq.MODELO : null });
+  }
+  if (p === '/api/lilit/parte/visto' && m === 'POST') {
+    const b = await readBody(req);
+    try { return json(res, 200, { ok: true, vistoEn: parteLilit.marcarVisto(b.projectId, b.marca) }); } catch (e) { return json(res, e.http || 400, { error: e.message }); }
+  }
+
+  // Resumen del dia: el ultimo del proyecto, la hora y "hazlo ahora".
+  if (p === '/api/lilit/diario' && m === 'GET') {
+    const projectId = url.searchParams.get('projectId');
+    return json(res, 200, { ultimo: projectId ? diarioLilit.ultimo(projectId) : null, hora: diarioLilit.hora() });
+  }
+  if (p === '/api/lilit/diario/hora' && m === 'POST') {
+    const b = await readBody(req);
+    try { return json(res, 200, { hora: diarioLilit.ponerHora(b.hora) }); } catch (e) { return json(res, e.http || 400, { error: e.message }); }
+  }
+  if (p === '/api/lilit/diario/generar' && m === 'POST') {
+    const b = await readBody(req);
+    try { return json(res, 200, { ultimo: diarioLilit.generar(String(b.projectId || '')) }); } catch (e) { return json(res, e.http || 400, { error: e.message }); }
+  }
+
+  // Buscar en las conversaciones y tareas de un proyecto.
+  if (p === '/api/buscar' && m === 'GET') {
+    const projectId = url.searchParams.get('projectId');
+    const q = String(url.searchParams.get('q') || '').trim().slice(0, 120);
+    if (!projectId || !store.getProject(projectId)) return json(res, 404, { error: 'Proyecto no encontrado.' });
+    if (q.length < 2) return json(res, 400, { error: 'Escribe al menos dos letras.' });
+    const like = `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+    const mensajes = store.db.prepare(`SELECT m.id, m.agent_id, a.name agente, m.role, m.body, m.created_at
+      FROM messages m JOIN agents a ON a.id = m.agent_id
+      WHERE a.project_id = ? AND m.body LIKE ? ESCAPE '\\' ORDER BY m.id DESC LIMIT 30`).all(projectId, like)
+      .map((r) => ({ id: r.id, agente: r.agente, agentId: r.agent_id, rol: r.role, en: r.created_at, extracto: extracto(r.body, q) }));
+    let tareas = [];
+    try {
+      tareas = store.db.prepare(`SELECT id, title, status, updated_at, instructions, result FROM work_tasks
+        WHERE project_id = ? AND (title LIKE ? ESCAPE '\\' OR instructions LIKE ? ESCAPE '\\' OR IFNULL(result,'') LIKE ? ESCAPE '\\')
+        ORDER BY updated_at DESC LIMIT 20`).all(projectId, like, like, like)
+        .map((t) => ({ id: t.id, titulo: t.title, estado: t.status, en: t.updated_at,
+          extracto: extracto([t.title, t.instructions, t.result].filter(Boolean).join(' · '), q) }));
+    } catch { /* sin tabla de tareas */ }
+    return json(res, 200, { q, mensajes, tareas });
+  }
+
+  // Panel del proyecto sobre el chat de Jefe Maestro: indicadores, skills y
+  // operaciones. Solo lee.
+  if (p === '/api/panel' && m === 'GET') {
+    const datos = panelProyecto.panel(store, cfg, url.searchParams.get('projectId') || '', { teEspera: (a) => teEsperaAgente(a) });
+    return datos ? json(res, 200, datos) : json(res, 404, { error: 'Proyecto no encontrado.' });
+  }
+
+  // Encargos frecuentes por proyecto. Sin guardados, se ofrecen tres de ejemplo.
+  if (p === '/api/atajos' && m === 'GET') {
+    const projectId = url.searchParams.get('projectId') || null;
+    const filas = store.db.prepare('SELECT id, texto FROM atajos WHERE project_id IS ? ORDER BY id').all(projectId);
+    return json(res, 200, { atajos: filas.length ? filas : ATAJOS_DEFECTO.map((texto) => ({ id: null, texto, defecto: true })) });
+  }
+  if (p === '/api/atajos' && m === 'POST') {
+    const b = await readBody(req);
+    const texto = String(b.texto || '').trim();
+    if (!texto || texto.length > 2000) return json(res, 400, { error: 'Escribe el encargo (hasta 2000 caracteres).' });
+    const projectId = b.projectId ? String(b.projectId) : null;
+    if (projectId && !store.getProject(projectId)) return json(res, 404, { error: 'Proyecto no encontrado.' });
+    const r = store.db.prepare('INSERT INTO atajos (project_id, texto, creado) VALUES (?, ?, ?)').run(projectId, texto, new Date().toISOString());
+    return json(res, 201, { id: Number(r.lastInsertRowid), texto });
+  }
+  {
+    const ma = m === 'DELETE' && p.match(/^\/api\/atajos\/(\d+)$/);
+    if (ma) {
+      store.db.prepare('DELETE FROM atajos WHERE id = ?').run(Number(ma[1]));
+      return json(res, 200, { ok: true });
+    }
+  }
+
+  // Resumenes de Jefe Maestro: historial, marcar como contados y rehacer.
+  if (p === '/api/lilit/resumenes' && m === 'GET') {
+    return json(res, 200, {
+      resumenes: resumenesJefe.listar({ limite: url.searchParams.get('limite'), projectId: url.searchParams.get('projectId') || null }),
+      pendientes: resumenesJefe.pendientes(),
       modelo: lilitGroq.disponible(cfg) ? lilitGroq.MODELO : null
     });
+  }
+  if (p === '/api/lilit/resumenes/oidos' && m === 'POST') {
+    const b = await readBody(req);
+    return json(res, 200, { ok: true, marcados: resumenesJefe.marcarOidos(b.ids) });
+  }
+  {
+    const mr = m === 'POST' && p.match(/^\/api\/lilit\/resumenes\/(\d+)\/rehacer$/);
+    if (mr) {
+      try { return json(res, 200, { resumen: await resumenesJefe.rehacer(mr[1]) }); } catch (e) { return json(res, e.http || 400, { error: e.message }); }
+    }
   }
 
   // Redaccion natural de varios avisos a la vez. Si falla, el cliente ya
@@ -2102,7 +2275,7 @@ async function api(req, res, url) {
 // aunque tenga la anterior cacheada.
 function assetVersion() {
   try {
-    const partes = ['app.js', 'style.css', 'faces.js', 'workflow.js']
+    const partes = ['app.js', 'style.css', 'faces.js', 'workflow.js', 'movil.js']
       .map((f) => fs.statSync(path.join(PUBLIC_DIR, f)).mtimeMs);
     return String(Math.round(partes.reduce((a, b) => a + b, 0)));
   } catch { return '1'; }
@@ -2112,23 +2285,59 @@ function escaparHtml(t) {
   return String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
+// Un solo nombre para toda la instalacion: pestana, marca, app instalada,
+// avisos y las paginas de Sistema y Orquestador.
+const NOMBRE_DEFECTO = 'codex-web-v7';
+function nombreApp() { return String(cfg.nombre || NOMBRE_DEFECTO).trim() || NOMBRE_DEFECTO; }
+
+/** Un especialista libre cuyo ultimo mensaje te pide permiso o te pregunta. */
+function teEsperaAgente(a, u) {
+  const m = u === undefined
+    ? store.db.prepare('SELECT role, body FROM messages WHERE agent_id = ? ORDER BY id DESC LIMIT 1').get(a.id)
+    : u;
+  return !!(a.status === 'idle' && m && m.role === 'assistant'
+    && (lilit.contiene(m.body, lilit.PIDE_APROBACION) || lilit.contiene(m.body, lilit.PREGUNTA)));
+}
+
+/**
+ * El color de este servidor. Con varios servidores abiertos a la vez, una
+ * franja de color distinta dice en cual estas antes de leer nada. Se puede
+ * fijar con cfg.colorServidor; si no, sale del nombre, asi que cada
+ * instalacion tiene el suyo sin configurar nada y no cambia entre visitas.
+ */
+function colorServidor() {
+  const fijo = String(cfg.colorServidor || '').trim();
+  if (/^#[0-9a-f]{3,8}$/i.test(fijo) || /^hsl\(\s*\d{1,3}(deg)?[ ,]+\d{1,3}%[ ,]+\d{1,3}%\s*\)$/i.test(fijo)) return fijo;
+  let h = 0;
+  for (const c of nombreApp()) h = (h * 31 + c.codePointAt(0)) % 360;
+  return `hsl(${h} 70% 58%)`;
+}
+
+/** Nombre y color en una pagina servida: van en el documento, sin esperar a la API. */
+function conMarca(html, titulo) {
+  const nombre = escaparHtml(nombreApp());
+  html = html.replace(/<title>[^<]*<\/title>/, `<title>${titulo ? `${escaparHtml(titulo)} · ` : ''}${nombre}</title>`);
+  return html.replace('</head>', `<style>:root{--servidor:${colorServidor()}}</style>\n</head>`);
+}
+
 function renderIndex() {
   let html = fs.readFileSync(path.join(PUBLIC_DIR, 'index.html'), 'utf8');
   const v = assetVersion();
   // La pagina sabe con que version se cargo; si el servidor sirve otra, avisa.
   html = html.replace('</head>', `<script>window.V4_VERSION='${v}';</script>\n</head>`);
+  html = html.replace('</head>', `<style>:root{--servidor:${colorServidor()}}</style>\n</head>`);
 
   // El nombre de la instalacion viaja en el documento: asi la pestana y la
   // marca ya salen bien en la primera pintada, sin esperar a la API.
-  const nombre = cfg.nombre || 'codex-web-v4';
-  html = html.replace('<title>codex-web-v4 · especialistas</title>', `<title>${escaparHtml(nombre)}</title>`);
+  const nombre = nombreApp();
+  html = html.replace('<title>codex-web-v7</title>', `<title>${escaparHtml(nombre)}</title>`);
   // replaceAll: el nombre aparece en la marca y en la pantalla de acceso, y
   // sustituir solo el primero dejaba la barra lateral con el nombre viejo.
-  html = html.replaceAll('>codex-web-v4<', `>${escaparHtml(nombre)}<`);
+  html = html.replaceAll('>codex-web-v7<', `>${escaparHtml(nombre)}<`);
   // Instalada en un iPhone, el nombre bajo el icono sale de esta etiqueta.
-  html = html.replace('<meta name="apple-mobile-web-app-title" content="v4">',
+  html = html.replace('<meta name="apple-mobile-web-app-title" content="v7">',
     `<meta name="apple-mobile-web-app-title" content="${escaparHtml(nombre.slice(0, 12).trim())}">`);
-  for (const recurso of ['/app.js', '/style.css', '/faces.js', '/workflow.js']) {
+  for (const recurso of ['/app.js', '/style.css', '/faces.js', '/workflow.js', '/movil.js']) {
     html = html.replace(`"${recurso}"`, `"${recurso}?v=${v}"`);
   }
 
@@ -2156,8 +2365,8 @@ function serveStatic(req, res, url) {
   if (url.pathname === '/manifest.webmanifest') {
     try {
       const man = JSON.parse(fs.readFileSync(path.join(PUBLIC_DIR, 'manifest.webmanifest'), 'utf8'));
-      man.name = cfg.nombre || man.name;
-      man.short_name = (cfg.nombre || man.short_name).slice(0, 12).trim();
+      man.name = nombreApp();
+      man.short_name = nombreApp().slice(0, 12).trim();
       // La semilla va en la direccion: sin eso el navegador conserva el icono
       // viejo de su cache y el cambio no se ve al reinstalar.
       const sem = cfg.iconoSemilla || 'masterchief';
@@ -2204,6 +2413,15 @@ function serveStatic(req, res, url) {
     const html = renderIndex();
     res.writeHead(200, { 'content-type': MIME['.html'], 'cache-control': 'no-store, must-revalidate' });
     return res.end(html);
+  }
+  // Sistema y Orquestador llevan el mismo nombre y color que la principal.
+  const otrasPaginas = { '/sistema.html': 'Sistema', '/orquestador.html': 'Orquestador' };
+  if (otrasPaginas[url.pathname]) {
+    try {
+      const html = conMarca(fs.readFileSync(path.join(PUBLIC_DIR, url.pathname.slice(1)), 'utf8'), otrasPaginas[url.pathname]);
+      res.writeHead(200, { 'content-type': MIME['.html'], 'cache-control': 'no-store, must-revalidate' });
+      return res.end(html);
+    } catch { /* si falla, se sirve el archivo tal cual */ }
   }
 
   let rel = url.pathname;

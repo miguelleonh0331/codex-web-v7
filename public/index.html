@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<title>codex-web-v4 · especialistas</title>
+<title>codex-web-v7</title>
 <meta name="description" content="Equipo de especialistas que conversan entre si para desarrollar sobre tu sistema.">
 <meta name="theme-color" content="#080a0d">
 <link rel="manifest" href="/manifest.webmanifest">
@@ -12,7 +12,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="v4">
+<meta name="apple-mobile-web-app-title" content="v7">
 <link rel="stylesheet" href="/style.css">
 <script>
 // El tema se aplica ANTES de pintar nada. Si esperase a app.js, al entrar en
@@ -27,7 +27,7 @@ try {
 <!-- login:inicio -->
 <div id="login" class="overlay">
   <form id="login-form" class="card">
-    <h1>codex-web-v4</h1>
+    <h1>codex-web-v7</h1>
     <p class="muted">Introduce el token de acceso.</p>
     <input id="token-input" type="password" placeholder="token" autocomplete="off">
     <button type="submit">Entrar</button>
@@ -52,7 +52,7 @@ try {
     <header class="brand">
       <span class="dot"></span>
       <div class="marca-texto">
-        <strong id="app-nombre" title="Pulsa para renombrar esta instalacion">codex-web-v6</strong>
+        <strong id="app-nombre" title="Pulsa para renombrar esta instalacion">codex-web-v7</strong>
         <input id="app-nombre-edit" maxlength="60" hidden>
         <small id="project-label" class="muted" hidden></small>
       </div>
@@ -75,6 +75,7 @@ try {
     <div class="fila-iconos">
       <button id="ask-team" title="Preguntar lo mismo a todo el equipo"><span>📣</span>Equipo</button>
       <button id="lilit-estado" title="Que LILIT informe del estado ahora mismo"><span>👁</span>Estado</button>
+      <button id="buscar-open" title="Buscar en conversaciones y tareas de este proyecto"><span>🔍</span>Buscar</button>
       <button id="exportar" title="Descargar la configuracion del equipo"><span>⇩</span>Exportar</button>
       <button id="importar" title="Cargar un equipo desde un archivo"><span>⇧</span>Importar</button>
       <input type="file" id="importar-archivo" accept=".json,application/json" hidden>
@@ -161,6 +162,10 @@ try {
          abierto y tiene trabajo: entonces esta sobre el hilo, sin botones que
          buscar. Lo pinta renderWorkMap en workflow.js. -->
     <div id="chief-map" class="chief-map" hidden aria-label="Mapa de trabajo de Jefe Maestro"></div>
+    <!-- Panel del proyecto sobre el chat de Jefe Maestro: indicadores y atajos
+         (skills, acciones, operaciones). El mapa de tareas pasa a Trabajo y
+         avisos. Lo pinta pintarPanelProyecto en app.js. -->
+    <section id="panel-proyecto" class="panel-proyecto" hidden aria-label="Panel del proyecto"></section>
     <div id="messages" class="messages"></div>
     <!-- Lo que esta lanzando ahora mismo, en el hueco que deja el cuadro de
          escribir al esconderse. Solo la orden, nunca su salida. -->
@@ -179,6 +184,8 @@ try {
     </div>
     <form id="send-form" class="composer" hidden>
       <div class="composer-cuerpo">
+        <!-- Encargos frecuentes: un toque y quedan escritos, listos para enviar. -->
+        <div id="atajos" class="atajos" aria-label="Encargos frecuentes"></div>
         <div id="adjuntos-pendientes" class="adjuntos" hidden></div>
         <div class="caja-escribir">
           <textarea id="send-text" rows="3" placeholder="Escribe una tarea…  @ para mencionar · Enter envia · Mayus+Enter salta de linea"></textarea>
@@ -187,6 +194,7 @@ try {
       </div>
       <div class="composer-acciones">
         <button type="button" id="btn-adjuntar" class="icon-btn" title="Adjuntar archivos">📎</button>
+        <button type="button" id="btn-dictar" class="icon-btn" title="Dictar: habla y se escribe" aria-pressed="false" hidden>🎤</button>
         <button type="submit">Enviar</button>
       </div>
       <input type="file" id="file-input" multiple hidden>
@@ -228,8 +236,49 @@ try {
     <button data-view="agents" class="active"><span>☰</span>Especialistas</button>
     <button data-view="chat"><span>💬</span>Conversacion</button>
     <button data-view="panel"><span>⇄</span>Equipo</button>
+    <!-- En el movil, lo que antes estaba arriba o flotando baja aqui, al
+         alcance del pulgar. Estado y Mas no son vistas: no llevan data-view. -->
+    <button id="nav-estado" type="button" title="Que LILIT informe del estado ahora mismo"><span>👁</span>Estado</button>
+    <button id="nav-mas" type="button" aria-haspopup="dialog" aria-controls="hoja-mas"><span>⋯</span>Más</button>
   </nav>
 </div>
+
+<!-- Hoja inferior "Mas": las acciones que en escritorio estan en la barra
+     lateral o flotando. Cada boton pulsa el original (data-clic): la logica
+     sigue en un solo sitio. Ver movil.js. -->
+<div id="hoja-mas" class="hoja" hidden>
+  <div class="hoja-fondo" data-cerrar></div>
+  <section class="hoja-panel" role="dialog" aria-modal="true" aria-label="Más opciones">
+    <div class="hoja-asa" data-cerrar aria-hidden="true"></div>
+    <div class="hoja-grid">
+      <button type="button" data-clic="#work-open" id="mas-trabajo"><span>📋</span>Trabajo y avisos</button>
+      <button type="button" data-clic="#buscar-open"><span>🔍</span>Buscar</button>
+      <button type="button" data-clic="#sistema-open"><span>🖥️</span>Chat de sistema</button>
+      <button type="button" data-clic="#orquestador-open"><span>🧭</span>Orquestador</button>
+      <button type="button" data-clic="#new-agent"><span>＋</span>Nuevo especialista</button>
+      <button type="button" data-clic="#ask-team"><span>📣</span>Preguntar a todos</button>
+      <button type="button" data-clic="#btn-proveedor"><span>🔌</span>Proveedor y cuentas</button>
+      <button type="button" data-clic="#piso-nuevo"><span>🏢</span>Nuevo proyecto</button>
+      <button type="button" data-clic="#exportar"><span>⇩</span>Exportar equipo</button>
+      <button type="button" data-clic="#importar"><span>⇧</span>Importar equipo</button>
+    </div>
+    <div class="hoja-opciones">
+      <button type="button" id="instalar-app" class="primary" hidden>Instalar como aplicación</button>
+      <p id="instalar-ios" class="muted" hidden>Para instalarla: botón Compartir y «Añadir a pantalla de inicio».</p>
+      <label class="hoja-check"><input type="checkbox" id="mano-izquierda"> Uso con la mano izquierda</label>
+    </div>
+    <button type="button" class="hoja-cerrar" data-cerrar>Cerrar</button>
+  </section>
+</div>
+
+<!-- Buscador: conversaciones y tareas del proyecto abierto. -->
+<dialog id="buscar-dialog" class="buscar-dialog">
+  <form method="dialog" class="buscar-cab">
+    <input type="search" id="buscar-q" placeholder="Buscar en este proyecto…" autocomplete="off" enterkeyhint="search">
+    <button type="submit" value="cerrar" aria-label="Cerrar">✕</button>
+  </form>
+  <div id="buscar-res" class="buscar-res"><p class="muted">Escribe al menos dos letras.</p></div>
+</dialog>
 
 <dialog id="piso-dialog">
   <form method="dialog" id="piso-form">
@@ -470,8 +519,9 @@ try {
       <div class="fila"><span class="k">LILIT · modelo externo</span>
         <span id="lilit-clave-estado" class="muted" style="font-size:.76rem">—</span></div>
       <p class="muted" style="font-size:.74rem;margin:.2rem 0 .5rem">
-        Opcional. Solo sirve para que redacte mejor cuando hay varias cosas a la
-        vez. Sin clave usa sus propias frases y funciona igual.
+        Opcional. Con clave, LILIT explica en lenguaje sencillo cada respuesta
+        de Jefe Maestro (se le envía su texto, sin claves ni contraseñas) y
+        redacta mejor los avisos. Sin clave da un extracto y usa sus propias frases.
       </p>
       <label>Clave de Groq
         <input id="lilit-clave" type="password" placeholder="gsk_…" autocomplete="off">
@@ -605,7 +655,7 @@ try {
 
 <script src="/robot.js"></script>
 <script src="/voz.js"></script>
-<div class="work-actions"><button id="orquestador-open" class="work-open">Orquestador</button><button id="work-open" class="work-open">Trabajo y avisos</button></div>
+<div class="work-actions"><button id="sistema-open" class="work-open" title="Chat de sistema: agente autónomo con control total del servidor">Sistema</button><button id="orquestador-open" class="work-open">Orquestador</button><button id="work-open" class="work-open">Trabajo y avisos</button></div>
 <aside id="work-panel" class="work-panel" hidden aria-label="Tareas y avisos de Jefe Maestro">
   <header><h2>Trabajo y avisos</h2><button id="work-close" aria-label="Cerrar seguimiento">Cerrar</button></header>
   <p id="work-error" role="alert"></p><div id="work-notices"></div>
@@ -616,5 +666,6 @@ try {
 <script>window.WORK_NAV = Object.fromEntries(new URL(location.href).searchParams);</script>
 <script src="/app.js"></script>
 <script src="/workflow.js"></script>
+<script src="/movil.js"></script>
 </body>
 </html>

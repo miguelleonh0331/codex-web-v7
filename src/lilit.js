@@ -51,11 +51,16 @@ function contiene(texto, lista) {
  * Cada hallazgo lleva una clave estable: asi se sabe cual es nuevo y cual
  * es el mismo de hace un minuto, y no se repite el aviso.
  */
-function auditar(store, cfg, extra = {}) {
+function auditar(store, cfg, extra = {}, { projectId = null } = {}) {
   const hallazgos = [];
   const ahora = Date.now();
   const edad = (iso) => (iso ? ahora - new Date(iso).getTime() : 0);
-  const agentes = store.listAllAgents();
+  // Con proyecto, solo cuenta lo de sus especialistas. Lo que es de toda la
+  // maquina (cuota global, gasto, sesion, maquinas de fuera) sale igual,
+  // marcado como global.
+  const agentes = store.listAllAgents().filter((a) => !projectId || a.project_id === projectId);
+  const ids = new Set(agentes.map((a) => a.id));
+  const deAqui = (id) => !projectId || ids.has(id);
   const nombre = (id) => {
     const a = agentes.find((x) => x.id === id);
     return a ? a.name : 'un especialista';
@@ -80,29 +85,29 @@ function auditar(store, cfg, extra = {}) {
 
   // --- trabajo que no avanza ---
   for (const t of sql("SELECT id, agent_id, started_at FROM turns WHERE status = 'running'")) {
-    if (edad(t.started_at) > MIN_ATASCADO) {
+    if (deAqui(t.agent_id) && edad(t.started_at) > MIN_ATASCADO) {
       hallazgos.push({ clave: `atascado:${t.id}`, tipo: 'atascado', nivel: 'urgente',
         quien: nombre(t.agent_id), agente: t.agent_id,
         n: Math.round(edad(t.started_at) / 60000) });
     }
   }
-  const encolados = sql("SELECT id, created_at FROM turns WHERE status = 'pending'")
-    .filter((t) => edad(t.created_at) > MIN_ENCOLADO);
+  const encolados = sql("SELECT id, agent_id, created_at FROM turns WHERE status = 'pending'")
+    .filter((t) => deAqui(t.agent_id) && edad(t.created_at) > MIN_ENCOLADO);
   if (encolados.length) {
     hallazgos.push({ clave: `encolado:${encolados.length}`, tipo: 'atascado',
       nivel: 'normal', n: encolados.length });
   }
 
   // --- sin cuota ---
-  const esperando = sql("SELECT COUNT(*) c FROM turns WHERE status = 'esperando_cuota'")[0];
-  if (esperando && esperando.c) {
-    hallazgos.push({ clave: `cuota:${esperando.c}`, tipo: 'cuota', nivel: 'urgente', n: esperando.c });
+  const esperando = sql("SELECT agent_id FROM turns WHERE status = 'esperando_cuota'").filter((t) => deAqui(t.agent_id)).length;
+  if (esperando) {
+    hallazgos.push({ clave: `cuota:${esperando}`, tipo: 'cuota', nivel: 'urgente', n: esperando });
   }
 
   // --- fallos recientes, separando los de conexion del resto ---
   const fallos = sql(
     "SELECT agent_id, error FROM turns WHERE status IN ('error','timeout') AND ended_at > ? ORDER BY id DESC LIMIT 20",
-    new Date(ahora - 30 * 60 * 1000).toISOString());
+    new Date(ahora - 30 * 60 * 1000).toISOString()).filter((f) => deAqui(f.agent_id));
   const deRed = fallos.filter((f) => /econn|network|socket|timeout de red|connection|refused|dns|unreachable/i.test(f.error || ''));
   const otros = fallos.filter((f) => !deRed.includes(f));
   if (deRed.length) {
@@ -114,7 +119,7 @@ function auditar(store, cfg, extra = {}) {
   }
 
   // --- rutas protegidas tocadas ---
-  const inc = sql('SELECT id, agent_id, cambios FROM guardia WHERE visto = 0 ORDER BY id DESC');
+  const inc = sql('SELECT id, agent_id, cambios FROM guardia WHERE visto = 0 ORDER BY id DESC').filter((i) => deAqui(i.agent_id));
   for (const i of inc) {
     let n = 1;
     try { n = JSON.parse(i.cambios).length; } catch { /* da igual */ }
@@ -127,21 +132,21 @@ function auditar(store, cfg, extra = {}) {
     const pend = sql('SELECT COUNT(*) c FROM externo_cola WHERE externo_id = ? AND entregado = 0', e.id)[0];
     if (pend && pend.c) {
       hallazgos.push({ clave: `extpend:${e.id}:${pend.c}`, tipo: 'externo_pendiente',
-        nivel: 'normal', quien: e.nombre, n: pend.c });
+        nivel: 'normal', quien: e.nombre, n: pend.c, global: true });
     }
     const mudo = !e.ultimo_visto || edad(e.ultimo_visto) > MIN_EXTERNO_MUDO;
     // Solo se avisa de un externo callado si tiene algo esperandole: que una
     // maquina este apagada no es noticia por si sola.
     if (mudo && pend && pend.c) {
-      hallazgos.push({ clave: `extmudo:${e.id}`, tipo: 'externo_mudo', nivel: 'normal', quien: e.nombre });
+      hallazgos.push({ clave: `extmudo:${e.id}`, tipo: 'externo_mudo', nivel: 'normal', quien: e.nombre, global: true });
     }
   }
 
   // --- comunicacion interna rota ---
-  const bloq = sql("SELECT COUNT(*) c FROM mailbox WHERE status = 'blocked' AND created_at > ?",
-    new Date(ahora - 60 * 60 * 1000).toISOString())[0];
-  if (bloq && bloq.c) {
-    hallazgos.push({ clave: `correo:${bloq.c}`, tipo: 'correo_bloqueado', nivel: 'normal', n: bloq.c });
+  const bloq = sql("SELECT to_agent FROM mailbox WHERE status = 'blocked' AND created_at > ?",
+    new Date(ahora - 60 * 60 * 1000).toISOString()).filter((b) => deAqui(b.to_agent)).length;
+  if (bloq) {
+    hallazgos.push({ clave: `correo:${bloq}`, tipo: 'correo_bloqueado', nivel: 'normal', n: bloq });
   }
 
   // --- memoria llenandose ---
@@ -177,12 +182,12 @@ function auditar(store, cfg, extra = {}) {
 
   // --- presupuesto ---
   if (extra.gasto && extra.gasto.frenado) {
-    hallazgos.push({ clave: `gasto:${extra.gasto.dia}`, tipo: 'gasto', nivel: 'urgente' });
+    hallazgos.push({ clave: `gasto:${extra.gasto.dia}`, tipo: 'gasto', nivel: 'urgente', global: true });
   }
 
   // --- el proveedor no puede trabajar ---
   if (extra.sesion && extra.sesion.utilizable === false) {
-    hallazgos.push({ clave: 'sesion', tipo: 'sesion', nivel: 'urgente' });
+    hallazgos.push({ clave: 'sesion', tipo: 'sesion', nivel: 'urgente', global: true });
   }
 
   return hallazgos;
@@ -195,17 +200,19 @@ function auditar(store, cfg, extra = {}) {
  * empieza o termina seria ruido constante. Es para cuando se pide el parte
  * a mano, que es cuando la pregunta es "como vamos".
  */
-function actividad(store) {
-  const agentes = store.listAllAgents();
+function actividad(store, projectId = null) {
+  const agentes = store.listAllAgents().filter((a) => !projectId || a.project_id === projectId);
+  const ids = new Set(agentes.map((a) => a.id));
+  const deAqui = (t) => !projectId || ids.has(t.agent_id);
   const sql = (q, ...p) => { try { return store.db.prepare(q).all(...p); } catch { return []; } };
 
   const trabajando = agentes.filter((a) => a.status === 'working').map((a) => a.name);
-  const enCola = sql("SELECT COUNT(*) c FROM turns WHERE status = 'pending'")[0];
-  const esperandoCuota = sql("SELECT COUNT(*) c FROM turns WHERE status = 'esperando_cuota'")[0];
+  const enCola = { c: sql("SELECT agent_id FROM turns WHERE status = 'pending'").filter(deAqui).length };
+  const esperandoCuota = { c: sql("SELECT agent_id FROM turns WHERE status = 'esperando_cuota'").filter(deAqui).length };
 
   // Cuanto llevan los que estan en marcha: "trabajando" sin mas no dice si
   // acaba de empezar o lleva media hora.
-  const corriendo = sql("SELECT agent_id, started_at FROM turns WHERE status = 'running'");
+  const corriendo = sql("SELECT agent_id, started_at FROM turns WHERE status = 'running'").filter(deAqui);
   const masViejo = corriendo.reduce((max, t) => {
     const min = t.started_at ? Math.round((Date.now() - new Date(t.started_at).getTime()) / 60000) : 0;
     return min > max ? min : max;
@@ -230,9 +237,9 @@ function decirActividad(act) {
   if (!act.trabajando.length) {
     partes.push(act.total
       ? 'Ahora mismo no hay nadie trabajando'
-      : 'Todavia no hay especialistas');
+      : 'Todavía no hay especialistas');
   } else if (act.trabajando.length === 1) {
-    partes.push(`${act.trabajando[0]} esta trabajando`
+    partes.push(`${act.trabajando[0]} está trabajando`
       + (act.desdeHaceMin > 1 ? `, lleva ${act.desdeHaceMin} minutos` : ''));
   } else {
     // Mas de tres nombres seguidos no se retienen de oido: se dicen tres y
@@ -250,8 +257,8 @@ function decirActividad(act) {
 }
 
 /** Convierte un hallazgo en la frase que se dira en voz alta. */
-function decir(h) {
-  return frase(h.tipo, { n: h.n, quien: h.quien }, h.nivel === 'urgente');
+function decir(h, { sinTratamiento = false } = {}) {
+  return frase(h.tipo, { n: h.n, quien: h.quien }, h.nivel === 'urgente', { sinTratamiento });
 }
 
 module.exports = { auditar, decir, actividad, decirActividad, PIDE_APROBACION, PREGUNTA, contiene };

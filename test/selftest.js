@@ -1266,7 +1266,7 @@ function check(nombre, condicion, detalle) {
     const d = lilitMod.decirActividad;
     check('el parte de actividad se lee bien en todos los casos',
       d({ trabajando: [], enCola: 0, esperandoCuota: 0, total: 5, desdeHaceMin: 0 }) === 'Ahora mismo no hay nadie trabajando.' &&
-      /^Telefonia esta trabajando, lleva 7 minutos\.$/.test(d({ trabajando: ['Telefonia'], enCola: 0, esperandoCuota: 0, total: 5, desdeHaceMin: 7 })) &&
+      /^Telefonia está trabajando, lleva 7 minutos\.$/.test(d({ trabajando: ['Telefonia'], enCola: 0, esperandoCuota: 0, total: 5, desdeHaceMin: 7 })) &&
       /Hay 2 trabajando: A y B\. 3 trabajos en cola\./.test(d({ trabajando: ['A', 'B'], enCola: 3, esperandoCuota: 0, total: 5, desdeHaceMin: 1 })),
       d({ trabajando: ['A', 'B'], enCola: 3, esperandoCuota: 0, total: 5, desdeHaceMin: 1 }));
     check('con muchos trabajando no recita la lista entera',

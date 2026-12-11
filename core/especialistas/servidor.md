@@ -293,8 +293,8 @@ endpoints de usuario.
   mismo workspace comparten adjuntos.
 - **D-23** `/api/informe` ejecuta SQL crudo (`store.db.prepare(...)`) desde el handler, en vez
   de un método de `Store`.
-- **D-24** `cfg.maxAgents` se compara contra `listAllAgents().length`: el tope es de la
-  instalación, aplicado como si fuera del piso. Un piso lleno impide crecer a los demás.
+- **D-24** (resuelta 2026-12-10, ver D-27 en DEUDA.md) `cfg.maxAgents` se comparaba contra `listAllAgents().length`: el tope era de la
+  instalación, aplicado como si fuera del piso. Ahora cuenta solo los del proyecto.
 - **D-25** `authOk` compara con `.includes(cfg.authToken)`, que no es *constant-time*.
 
 ---

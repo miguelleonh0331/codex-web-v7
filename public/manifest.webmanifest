@@ -1,7 +1,8 @@
 {
-  "name": "codex-web-v4 · especialistas",
-  "short_name": "v4",
+  "name": "codex-web-v7",
+  "short_name": "v7",
   "description": "Equipo de especialistas que conversan entre si para desarrollar sobre tu sistema.",
+  "id": "/",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
@@ -42,6 +43,34 @@
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Estado",
+      "short_name": "Estado",
+      "description": "Que esta pasando ahora, en sencillo",
+      "url": "/?accion=estado",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Chat con Jefe Maestro",
+      "short_name": "Chat",
+      "url": "/?accion=chat",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Trabajo y avisos",
+      "short_name": "Trabajo",
+      "url": "/?accion=trabajo",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Sistema",
+      "short_name": "Sistema",
+      "description": "Chat autonomo con root en el servidor",
+      "url": "/sistema.html",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
     }
   ]
 }

@@ -6,7 +6,7 @@ const crypto = require('node:crypto');
 const CONFIG_PATH = process.env.V4_CONFIG || '/etc/codex-web-v4/config.json';
 
 const DEFAULTS = {
-  nombre: 'codex-web-v4',     // como se llama ESTA instalacion; se ve en la interfaz
+  nombre: 'codex-web-v7',     // como se llama ESTA instalacion; se ve en la interfaz
   port: 3212,
   bindHosts: ['127.0.0.1'],
   dataDir: '/var/lib/codex-web-v4',
@@ -48,7 +48,7 @@ const DEFAULTS = {
   // subida. Se mide EN VIVO, sin esperar a que el turno acabe. 0 = sin aviso.
   avisoContextoPorcentaje: 55,
   maxHops: 6,
-  maxAgents: 24,              // tope de especialistas que el propio equipo puede crear
+  maxAgents: 24,              // tope de especialistas POR PROYECTO que el propio equipo puede crear
   maxUploadMb: 50,            // tope por archivo adjunto
   dedupeWindowMs: 60000,
   requireAuth: false,         // la UI solo escucha en redes privadas; sin token por defecto

@@ -6,8 +6,6 @@
 #                     [--project-path RUTA] [--project-name NOMBRE]
 #                     [--bind "127.0.0.1,100.x.y.z"] [--session-from RUTA_PERFIL]
 #                     [--https-port 8445] [--no-tailscale] [--codex-bin RUTA]
-#                     [--chief-shell] [--project-exec-helper RUTA]
-#                     [--project-executors RUTA]
 #
 # Requiere Claude Code. Codex (ChatGPT) es opcional: habilita el segundo
 # proveedor y se detecta solo si esta instalado.
@@ -16,12 +14,6 @@
 # tailnet al terminar. Hace falta para instalarla en el movil y para las
 # notificaciones: el navegador las niega fuera de un origen seguro.
 # --no-tailscale lo omite; --https-port fija el puerto en vez de elegirlo.
-#
-# --chief-shell da a Jefe Maestro administracion root (server_exec) por
-# /usr/local/sbin/codex-v7-chief-shell. --project-exec-helper instala un
-# helper revisado para project_exec (ver tools/project-exec.example.py) y
-# --project-executors su concesion (ver tools/project-executors.example.json).
-# Sin ellos esas dos operaciones quedan desactivadas; el resto funciona igual.
 set -euo pipefail
 
 APP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -41,10 +33,6 @@ SESSION_FROM=""
 SESSION_DIR=""
 CLAUDE_BIN=""
 CODEX_BIN=""
-CHIEF_SHELL=0
-PROJECT_EXEC_HELPER=""
-PROJECT_EXECUTORS=""
-PROJECT_EXECUTORS_FILE="/etc/codex-web-v7-project-executors.json"
 NODE_BIN="$(command -v node || true)"
 # sudo suele limpiar el PATH, asi que buscamos node donde suele vivir.
 if [[ -z "$NODE_BIN" ]]; then
@@ -72,10 +60,7 @@ while [[ $# -gt 0 ]]; do
     --service-name) SERVICE_NAME="$2"; shift 2 ;;
     --https-port) HTTPS_PORT="$2"; shift 2 ;;
     --no-tailscale) SIN_TAILSCALE=1; shift ;;
-    --chief-shell) CHIEF_SHELL=1; shift ;;
-    --project-exec-helper) PROJECT_EXEC_HELPER="$2"; shift 2 ;;
-    --project-executors) PROJECT_EXECUTORS="$2"; shift 2 ;;
-    -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,13p' "$0"; exit 0 ;;
     *) echo "Opcion desconocida: $1" >&2; exit 1 ;;
   esac
 done
@@ -93,22 +78,6 @@ if (( NODE_MAJOR < 22 || (NODE_MAJOR == 22 && NODE_MINOR < 5) )); then
   exit 1
 fi
 id "$USER_NAME" >/dev/null 2>&1 || { echo "El usuario $USER_NAME no existe." >&2; exit 1; }
-if [[ $CHIEF_SHELL -eq 1 || -n "$PROJECT_EXEC_HELPER" ]] && ! command -v visudo >/dev/null 2>&1; then
-  echo "--chief-shell y --project-exec-helper necesitan sudo (visudo no esta)." >&2; exit 1
-fi
-if [[ -n "$PROJECT_EXEC_HELPER" ]]; then
-  [[ -f "$PROJECT_EXEC_HELPER" ]] || { echo "No existe el helper $PROJECT_EXEC_HELPER." >&2; exit 1; }
-  if grep -q '__PROJECT_ID__\|__AGENT_ID__' "$PROJECT_EXEC_HELPER"; then
-    echo "El helper $PROJECT_EXEC_HELPER conserva marcadores __...__ sin sustituir." >&2; exit 1
-  fi
-fi
-if [[ -n "$PROJECT_EXECUTORS" ]]; then
-  [[ -f "$PROJECT_EXECUTORS" ]] || { echo "No existe $PROJECT_EXECUTORS." >&2; exit 1; }
-  "$NODE_BIN" -e "const g=JSON.parse(require('fs').readFileSync(process.argv[1],'utf8'));
-    if(!Array.isArray(g)||g.some(x=>!x.projectId||!x.agentId||!x.taskId||!Array.isArray(x.operations)
-      ||JSON.stringify(x).includes('__')))process.exit(1);" "$PROJECT_EXECUTORS" \
-    || { echo "$PROJECT_EXECUTORS no es una concesion valida (ver tools/project-executors.example.json)." >&2; exit 1; }
-fi
 
 # Claude Code es el motor de los especialistas: sin el, el servicio arranca pero
 # ningun agente puede trabajar. Mejor fallar aqui que entregar algo inservible.
@@ -168,10 +137,9 @@ if systemctl list-unit-files 2>/dev/null | grep -q "^${SERVICE_NAME}.service"; t
 fi
 
 echo "==> Directorios"
-# cuentas: baul de sesiones de proveedor reasignables entre proyectos.
-mkdir -p "$DATA_DIR"/{session,agents,logs,backups,cuentas} "$CONFIG_DIR"
+mkdir -p "$DATA_DIR"/{session,agents,logs,backups} "$CONFIG_DIR"
 chown -R "$USER_NAME:$GROUP_NAME" "$DATA_DIR" "$CONFIG_DIR" "$APP_DIR"
-chmod 750 "$DATA_DIR" "$DATA_DIR/cuentas"
+chmod 750 "$DATA_DIR"
 
 echo "==> Configuracion"
 CONFIG_FILE="$CONFIG_DIR/config.json"
@@ -235,43 +203,6 @@ RESERVED="/etc/sysctl.d/90-${SERVICE_NAME}-ports.conf"
 if [[ ! -f "$RESERVED" ]]; then
   echo "net.ipv4.ip_local_reserved_ports = ${PORT}" > "$RESERVED"
   sysctl -p "$RESERVED" >/dev/null 2>&1 || true
-fi
-
-echo "==> Ayudantes root (server_exec / project_exec)"
-# Una regla de sudoers rota deja sudo inservible en toda la maquina: se valida
-# con visudo sobre un temporal y solo entonces se instala, root:root 0440.
-instalar_sudoers() {
-  local plantilla="$1" destino="$2" tmp
-  tmp="$(mktemp)"
-  sed -e "s|__USER__|${USER_NAME}|g" "$plantilla" > "$tmp"
-  chmod 0440 "$tmp"
-  if ! visudo -cf "$tmp" >/dev/null; then
-    rm -f "$tmp"; echo "    $plantilla no supera visudo; no se instala" >&2; exit 1
-  fi
-  install -o root -g root -m 0440 "$tmp" "$destino"
-  rm -f "$tmp"
-  echo "    $destino"
-}
-if [[ $CHIEF_SHELL -eq 1 ]]; then
-  install -o root -g root -m 0755 "$APP_DIR/systemd/codex-v7-chief-shell" /usr/local/sbin/codex-v7-chief-shell
-  instalar_sudoers "$APP_DIR/systemd/codex-web-v7-chief.sudoers" "/etc/sudoers.d/${SERVICE_NAME}-chief"
-  echo "    Jefe Maestro con server_exec (root) para ${USER_NAME}"
-elif [[ -f "/etc/sudoers.d/${SERVICE_NAME}-chief" ]]; then
-  echo "    server_exec ya estaba concedido (/etc/sudoers.d/${SERVICE_NAME}-chief); se conserva"
-else
-  echo "    server_exec desactivado (se activa con --chief-shell)"
-fi
-if [[ -n "$PROJECT_EXEC_HELPER" ]]; then
-  install -o root -g root -m 0755 "$PROJECT_EXEC_HELPER" /usr/local/sbin/codex-v7-project-exec
-  instalar_sudoers "$APP_DIR/tools/codex-web-project-exec.sudoers" "/etc/sudoers.d/${SERVICE_NAME}-project-exec"
-fi
-if [[ -n "$PROJECT_EXECUTORS" ]]; then
-  # Fuera del alcance de la API de agentes: solo root la modifica.
-  install -o root -g root -m 0644 "$PROJECT_EXECUTORS" "$PROJECT_EXECUTORS_FILE"
-  echo "    concesion de project_exec en $PROJECT_EXECUTORS_FILE"
-fi
-if [[ ! -x /usr/local/sbin/codex-v7-project-exec || ! -f "$PROJECT_EXECUTORS_FILE" ]]; then
-  echo "    project_exec desactivado (faltan --project-exec-helper y/o --project-executors)"
 fi
 
 echo "==> Servicio systemd"

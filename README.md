@@ -78,31 +78,6 @@ terminar imprime la URL con el token.
 
 Opciones: `--name`, `--data-dir`, `--config-dir`, `--service-name`, `--group`, `--node`.
 
-Para reproducir una instalacion v7 completa (nombres de servicio y rutas propios):
-
-```bash
-sudo ./install.sh --user codex-web --service-name codex-web-v7 \
-  --data-dir /var/lib/codex-web-v7 --config-dir /etc/codex-web-v7 \
-  --project-name proyectos --project-path /opt/projects \
-  --chief-shell
-```
-
-Opciones privilegiadas, todas opcionales e idempotentes (validan sudoers con `visudo`):
-
-| Opcion | Que instala | Sin ella |
-| --- | --- | --- |
-| `--chief-shell` | `/usr/local/sbin/codex-v7-chief-shell` y `/etc/sudoers.d/<servicio>-chief`: Jefe Maestro administra como root (`server_exec`) | `server_exec` falla con sudo denegado |
-| `--project-exec-helper RUTA` | el helper revisado de un proyecto en `/usr/local/sbin/codex-v7-project-exec` y `/etc/sudoers.d/<servicio>-project-exec` | `project_exec` desactivado |
-| `--project-executors RUTA` | la concesion en `/etc/codex-web-v7-project-executors.json` | `project_exec` desactivado |
-
-Plantillas en `tools/project-exec.example.py` y `tools/project-executors.example.json`;
-detalle en [docs/WHATSAPP_AUTONOMIA.md](docs/WHATSAPP_AUTONOMIA.md).
-
-Lo demas no necesita pasos: el **baul de cuentas** (`<data-dir>/cuentas`), las tablas
-nuevas (`cuentas`, `turn_runs`, `limites_proyecto`), el uso de Codex por cuenta y el
-**panel del orquestador** (`/orquestador.html?projectId=<id>`, Three.js servido en local)
-se crean o se sirven solos al arrancar. No hay dependencias npm.
-
 Con varios servidores conviene darle nombre propio a cada uno (`--name "Masterchief ·
 vicibox05"`): asi la pestana, la barra lateral y el icono de la aplicacion instalada
 dicen en cual estas, en vez de tres ventanas identicas.
@@ -484,8 +459,7 @@ que dos agentes no pueden quedarse dandose las gracias indefinidamente.
 | `dataDir` | base de datos, sesion, workspaces y registros |
 | `model` | modelo por defecto; cada especialista puede llevar el suyo |
 | `effort` | esfuerzo de razonamiento por defecto: low, medium, high, xhigh, max |
-| `maxConcurrentTurns` | cuantos agentes trabajan a la vez en toda la instalacion |
-| `maxConcurrentTurnsPerProject` | tope de turnos simultaneos de cada proyecto (10 por defecto) |
+| `maxConcurrentTurns` | cuantos agentes trabajan a la vez |
 | `turnTimeoutMs` | corte de un turno que se cuelga |
 | `maxHops` | tope de mensajes encadenados entre agentes |
 | `dedupeWindowMs` | ventana para descartar mensajes identicos |
@@ -514,11 +488,6 @@ src/orchestrator.js  cola de turnos, entrega del correo, limite de concurrencia
 src/runner.js        lanza Claude por turno con la sesion compartida
 src/bridge/          servidor MCP que da las herramientas de colaboracion al agente
 src/db.js            esquema SQLite y consultas
-src/cuentas.js       baul de cuentas de proveedor reasignables entre proyectos
-src/codex-usage.js   uso y limites de Codex por cuenta (solo lectura)
-src/orquestador-metricas.js  tiempo, tokens y USD equivalentes por trabajo
-src/project-exec.js  autorizacion de project_exec (operaciones fijas delegadas)
-public/orquestador.* panel del orquestador por proyecto (ver docs/ORQUESTADOR.md)
 public/              interfaz web sin dependencias (PWA: manifiesto, sw.js, iconos)
 public/faces.js      genera la cara animada de cada especialista
 tools/make-icons.py  genera los iconos PNG sin dependencias externas

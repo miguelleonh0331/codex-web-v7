@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" content="#080d12">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icons/icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Sistema · chat autónomo</title>
+<style>
+:root{color-scheme:dark;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#0f1115;color:#e6e9ef;font-size:15px}
+*{box-sizing:border-box}
+body{margin:0;height:100vh;display:flex;flex-direction:column}
+button,select,input,textarea{font:inherit;color:inherit;background:#1c2029;border:1px solid #2e3442;border-radius:8px;padding:6px 10px}
+button{cursor:pointer}
+button:hover{background:#232835}
+button:disabled{opacity:.4;cursor:default}
+button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid #2bd4a0;outline-offset:2px}
+a{color:#2bd4a0}
+.titlebar{display:flex;align-items:center;gap:12px;padding:9px 14px;background:#1c2029;border-bottom:1px solid #2e3442;font-size:14px}
+.titlebar a{text-decoration:none;color:#5b9dff}
+.titlebar .icono{background:#ff6b6b;color:#1a0b0b;padding:1px 6px;font-weight:bold}
+.titlebar .aviso{margin-left:auto;color:#ffb020;font-size:12px}
+.cuerpo{flex:1;display:flex;min-height:0}
+aside{width:270px;border-right:1px solid #262b36;display:flex;flex-direction:column;background:#151821}
+aside .acciones{display:flex;gap:6px;padding:10px;border-bottom:1px solid #262b36}
+aside .acciones button{flex:1}
+#lista{flex:1;overflow:auto}
+.chat-item{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid #262b36;background:none;padding:9px 12px}
+.chat-item.activo{background:#1c2029;border-left:3px solid #2bd4a0}
+.chat-item .t{display:block;color:#e6e9ef;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chat-item .m{display:block;color:#8b93a7;font-size:11px;margin-top:2px}
+.punto{display:inline-block;width:8px;height:8px;border-radius:50%;background:#2e3442;margin-right:6px}
+.punto.en_curso{background:#ffb020;box-shadow:0 0 6px #ffb020}
+.punto.ok{background:#2bd4a0}
+.punto.error,.punto.sin_cuota{background:#ff6b6b}
+main{flex:1;display:flex;flex-direction:column;min-width:0}
+.toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:9px 14px;font-size:13px;border-bottom:1px solid #262b36;background:#151821}
+.toolbar label{display:flex;align-items:center;gap:5px;color:#8b93a7}
+.toolbar .sep{flex:1}
+.toolbar select{max-width:230px}
+.cuenta-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px;padding:6px 14px;border-bottom:1px solid #262b36;background:#151821;font-size:12px;color:#8b93a7;min-height:30px}
+.cuenta-bar strong{color:#e6e9ef;font-weight:normal}
+.limite{display:flex;align-items:center;gap:6px}
+.barra{width:70px;height:6px;background:#262b36;overflow:hidden}
+.barra span{display:block;height:100%;background:#2bd4a0}
+.barra.alto span{background:#ffb020}.barra.critico span{background:#ff6b6b}
+.tabs{display:flex;gap:2px;padding:0 14px;border-bottom:1px solid #262b36;background:#151821}
+.tab{background:none;border:0;border-bottom:2px solid transparent;color:#8b93a7;padding:8px 14px;font-size:13px}
+.tab.activo{color:#2bd4a0;border-bottom-color:#2bd4a0}
+#flujo,#registro{flex:1;overflow:auto;padding:14px 18px}
+.vacio{color:#8b93a7;padding:30px 0;text-align:center}
+.msg{margin:0 0 14px;max-width:1000px}
+.msg .quien{font-size:11px;color:#8b93a7;margin-bottom:3px}
+.msg .texto{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.45}
+.msg.usuario .texto{background:#1c2029;border-left:3px solid #5b9dff;padding:8px 12px}
+.msg.agente .texto{background:#14211c;border-left:3px solid #2bd4a0;padding:8px 12px}
+.msg.sistema .texto{color:#ffb020;font-size:13px;padding:4px 12px;border-left:3px solid #6b5420}
+.accion{margin:0 0 8px 14px;max-width:1000px;font-size:13px}
+.accion summary{cursor:pointer;color:#aab2c3;overflow-wrap:anywhere;list-style:none}
+.accion summary::before{content:'▸ ';color:#8b93a7}
+.accion[open] summary::before{content:'▾ '}
+.accion .cmd{color:#e6e9ef}
+.accion .cmd::before{content:'# ';color:#ff6b6b}
+.accion .cod{margin-left:8px;font-size:11px;padding:0 5px;border:1px solid #1f6b55;color:#2bd4a0}
+.accion .cod.mal{border-color:#6b3030;color:#ff6b6b}
+.accion .cod.corre{border-color:#6b5420;color:#ffb020}
+.accion pre{margin:6px 0 0;padding:8px 10px;background:#0f1115;border:1px solid #262b36;white-space:pre-wrap;overflow-wrap:anywhere;max-height:380px;overflow:auto;font-size:12px;color:#aab2c3}
+.accion.texto .pensando{color:#8b93a7;font-style:italic;white-space:pre-wrap;overflow-wrap:anywhere}
+.estado{display:flex;align-items:center;gap:12px;padding:7px 14px;border-top:1px solid #262b36;font-size:13px;color:#8b93a7;background:#151821}
+.estado .trabajando{color:#ffb020}
+.estado .sep{flex:1}
+.estado button{color:#ff6b6b;border-color:#6b3030}
+.compositor{display:flex;gap:8px;padding:10px 14px;border-top:1px solid #262b36;background:#151821}
+.compositor textarea{flex:1;min-height:64px;max-height:260px;resize:vertical}
+.compositor button{align-self:stretch;min-width:110px;color:#06101f;background:#2bd4a0;border-color:#2bd4a0}
+.compositor button:hover{background:#5fe3bb}
+table{border-collapse:collapse;width:100%;font-size:12px}
+th,td{text-align:left;padding:5px 8px;border-bottom:1px solid #262b36;vertical-align:top;overflow-wrap:anywhere}
+th{color:#8b93a7;font-weight:normal;white-space:nowrap}
+td.nw{white-space:nowrap}
+h3{font-size:13px;color:#8b93a7;font-weight:normal;margin:18px 0 8px}
+#ver-chats{display:none}
+.barra-movil,.velo{display:none}
+
+/* ------------------------------------------------ movil a una mano -----
+   Lo que se toca a menudo, abajo: barra con Chats, Conversacion, Registro y
+   Ajustes; la lista de chats y los selectores suben como hojas desde abajo;
+   Detener queda justo encima del cuadro de escribir. */
+@media (max-width:900px){
+  body{height:100dvh;padding-top:env(safe-area-inset-top)}
+  .titlebar{flex-wrap:wrap;gap:4px 10px;padding:8px 12px}
+  .titlebar .aviso{flex:1 1 100%;margin-left:0;font-size:11px}
+  /* Volver, primero y grande: en la app instalada no hay boton atras. */
+  .titlebar a{order:-1;padding:8px 10px 8px 0;min-height:40px;display:inline-flex;align-items:center}
+  .tabs{display:none}
+  .cuenta-bar{padding:5px 12px;gap:6px 14px;min-height:0}
+  #flujo,#registro{padding:12px}
+  .accion{margin-left:4px}
+  .estado{padding:6px 12px}
+  .estado button{min-height:40px;padding:6px 16px}
+  .compositor{padding:8px 10px}
+  .compositor textarea{min-height:52px;max-height:34dvh;font-size:16px;resize:none}
+  .compositor button{min-width:64px;min-height:52px}
+  body.mano-izquierda .compositor{flex-direction:row-reverse}
+  table{font-size:11px}
+  /* La tabla se desplaza en horizontal antes que aplastar el detalle. */
+  #registro table{min-width:600px}
+
+  .velo{display:block;position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:30}
+  .velo[hidden]{display:none}
+  /* Lista de chats: hoja inferior, acciones abajo del todo. */
+  aside{display:none}
+  aside.ver{display:flex;position:fixed;left:0;right:0;bottom:0;top:auto;width:auto;max-height:80dvh;z-index:31;
+    border-right:0;border-top:1px solid #2e3442;padding-bottom:env(safe-area-inset-bottom)}
+  aside.ver .acciones{order:2;border-bottom:0;border-top:1px solid #262b36}
+  aside .acciones button{min-height:46px}
+  .chat-item{padding:12px 14px;min-height:52px}
+  /* Selectores del chat: hoja inferior. */
+  .toolbar{display:none}
+  .toolbar.ver{display:grid;grid-template-columns:1fr;gap:10px;position:fixed;left:0;right:0;bottom:0;z-index:31;
+    max-height:85dvh;overflow:auto;padding:14px 14px calc(14px + env(safe-area-inset-bottom));border-top:1px solid #2e3442}
+  .toolbar.ver label{flex-direction:column;align-items:stretch;gap:4px;font-size:12px}
+  .toolbar.ver label:has(input[type=checkbox]){flex-direction:row;align-items:center;min-height:44px;font-size:14px}
+  .toolbar.ver input[type=checkbox]{width:22px;height:22px}
+  .toolbar.ver select{max-width:none;min-height:44px;font-size:16px}
+  .toolbar.ver .sep{display:none}
+  .toolbar.ver button{min-height:46px}
+
+  .barra-movil{display:grid;grid-template-columns:repeat(4,1fr);border-top:1px solid #2e3442;background:#151821;
+    padding-bottom:env(safe-area-inset-bottom)}
+  .barra-movil button{border:0;background:none;min-height:56px;display:flex;flex-direction:column;align-items:center;
+    justify-content:center;gap:3px;font-size:11px;color:#8b93a7}
+  .barra-movil button span{font-size:18px;line-height:1}
+  .barra-movil button.activo{color:#2bd4a0}
+  body.escribiendo .barra-movil{display:none}
+}
+
+/* Mismo aspecto que la pagina principal: su paleta y su letra; el texto de
+   maquina (comandos, salidas, rutas) sigue en monoespaciada. */
+pre,code,.cmd,.accion summary,.accion pre,.terminal-icon,.titlebar .icono,.section-title,.dock-label,.log,.event{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.titlebar{border-top:3px solid var(--servidor,transparent)}
+</style></head>
+<body>
+<div class="titlebar">
+  <span class="icono">#</span><strong>Sistema</strong><span id="host"></span>
+  <button id="ver-chats" title="Chats">☰</button>
+  <a href="/">← codex-web</a>
+  <span class="aviso">Agente autónomo con root: ejecuta sin pedir confirmación. Todo queda registrado.</span>
+</div>
+<div class="cuerpo">
+  <aside id="aside">
+    <div class="acciones"><button id="nuevo">+ Nuevo chat</button><button id="ver-archivados" title="Ver archivados">Archivados</button></div>
+    <div id="lista"></div>
+  </aside>
+  <main>
+    <div class="toolbar">
+      <label>Proveedor <select id="proveedor"></select></label>
+      <label>Modelo <select id="modelo"></select></label>
+      <label>Esfuerzo <select id="esfuerzo"></select></label>
+      <label>Cuenta <select id="cuenta"></select></label>
+      <label title="Si la cuenta se queda sin cuota, seguir con la siguiente del mismo proveedor"><input type="checkbox" id="auto-cuenta"> cambiar si se agota</label>
+      <span class="sep"></span>
+      <button id="renombrar">Renombrar</button>
+      <button id="archivar">Archivar</button>
+    </div>
+    <div class="cuenta-bar" id="cuenta-bar"></div>
+    <div class="tabs"><button class="tab activo" data-tab="flujo">Conversación</button><button class="tab" data-tab="registro">Registro</button></div>
+    <div id="flujo"><div class="vacio">Crea un chat para empezar.</div></div>
+    <div id="registro" hidden></div>
+    <div class="estado" id="estado"></div>
+    <div class="compositor">
+      <textarea id="texto" placeholder="Pide lo que necesites en el servidor. Ctrl+Enter para enviar."></textarea>
+      <button id="enviar">Enviar</button>
+    </div>
+  </main>
+</div>
+<div id="velo" class="velo" hidden></div>
+<nav class="barra-movil" aria-label="Navegación">
+  <button type="button" data-ir="chats"><span>☰</span>Chats</button>
+  <button type="button" data-ir="flujo" class="activo"><span>💬</span>Conversación</button>
+  <button type="button" data-ir="registro"><span>📜</span>Registro</button>
+  <button type="button" data-ir="ajustes"><span>⚙</span>Ajustes</button>
+</nav>
+<script src="/sistema.js"></script>
+</body></html>

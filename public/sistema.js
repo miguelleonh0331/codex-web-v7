@@ -1,0 +1,421 @@
+'use strict';
+/*
+ * Chat de sistema: un agente autonomo con root, sin proyecto ni especialistas.
+ * Todo el texto que viene del servidor se pinta con textContent: la salida de
+ * un comando puede contener cualquier cosa.
+ */
+const $ = (s) => document.querySelector(s);
+const TOKEN = localStorage.getItem('v4token') || new URL(location.href).searchParams.get('token') || '';
+
+async function api(ruta, { method = 'GET', body } = {}) {
+  const res = await fetch(ruta, {
+    method,
+    headers: { 'content-type': 'application/json', 'x-v4-token': TOKEN },
+    body: body === undefined ? undefined : JSON.stringify(body)
+  });
+  const datos = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(datos.error || `HTTP ${res.status}`);
+  return datos;
+}
+
+function el(tag, attrs = {}, ...hijos) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === 'class') e.className = v;
+    else if (k === 'text') e.textContent = v;
+    else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+    else if (v !== undefined && v !== null && v !== false) e.setAttribute(k, v === true ? '' : v);
+  }
+  for (const h of hijos) if (h !== null && h !== undefined) e.append(h);
+  return e;
+}
+
+const estado = {
+  opciones: null,
+  chats: [],
+  archivados: false,
+  chatId: new URL(location.href).searchParams.get('chat') || localStorage.getItem('sistema.chat') || null,
+  chat: null,
+  mensajes: [],
+  acciones: [],
+  activo: null,
+  ultimoMensaje: 0,
+  ultimaAccion: 0,
+  tab: 'flujo',
+  reloj: null
+};
+
+const hora = (iso) => (iso ? new Date(iso).toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '');
+const duracion = (desde) => {
+  const s = Math.max(0, Math.floor((Date.now() - new Date(desde).getTime()) / 1000));
+  return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+};
+const prov = (nombre) => (estado.opciones ? estado.opciones.proveedores.find((p) => p.nombre === nombre) : null);
+
+function aviso(texto) {
+  estado.mensajes.push({ id: -Date.now(), rol: 'sistema', texto, created_at: new Date().toISOString() });
+  pintarFlujo();
+}
+
+// --------------------------------------------------------------- chats
+
+async function cargarChats() {
+  const { chats } = await api('/api/sistema/chats' + (estado.archivados ? '?archivados=1' : ''));
+  estado.chats = chats;
+  pintarLista();
+}
+
+function pintarLista() {
+  const lista = $('#lista');
+  lista.replaceChildren();
+  if (!estado.chats.length) {
+    lista.append(el('div', { class: 'vacio', text: estado.archivados ? 'No hay chats archivados.' : 'Sin chats todavía.' }));
+    return;
+  }
+  for (const c of estado.chats) {
+    const p = prov(c.proveedor);
+    lista.append(el('button', {
+      class: 'chat-item' + (c.id === estado.chatId ? ' activo' : ''),
+      onclick: () => abrirChat(c.id)
+    },
+    el('span', { class: 't' }, el('span', { class: 'punto ' + (c.ultimo_estado || '') }), c.titulo),
+    el('span', { class: 'm', text: `${p ? p.etiqueta : c.proveedor}${c.modelo ? ' · ' + c.modelo : ''} · ${new Date(c.updated_at).toLocaleString('es')}` })));
+  }
+}
+
+async function nuevoChat() {
+  const p = estado.opciones.proveedores.find((x) => x.instalado && x.cuentas.length) ||
+    estado.opciones.proveedores.find((x) => x.instalado) || estado.opciones.proveedores[0];
+  const cuenta = p.cuentas[0];
+  const chat = await api('/api/sistema/chats', {
+    method: 'POST',
+    body: { titulo: 'Chat de sistema ' + new Date().toLocaleString('es'), proveedor: p.nombre, modelo: p.modeloPorDefecto || null, cuentaId: cuenta ? cuenta.id : undefined }
+  });
+  estado.archivados = false;
+  await cargarChats();
+  await abrirChat(chat.id);
+  $('#texto').focus();
+}
+
+async function abrirChat(id) {
+  estado.chatId = id;
+  localStorage.setItem('sistema.chat', id);
+  estado.mensajes = []; estado.acciones = []; estado.ultimoMensaje = 0; estado.ultimaAccion = 0;
+  cerrarHojas();
+  pintarLista();
+  await refrescar(true);
+}
+
+async function cambiar(campos) {
+  if (!estado.chat) return;
+  try {
+    estado.chat = await api('/api/sistema/chats/' + estado.chat.id, { method: 'PATCH', body: campos });
+    pintarSelectores();
+    cargarChats();
+    refrescar();
+  } catch (e) { aviso('No se pudo cambiar: ' + e.message); pintarSelectores(); }
+}
+
+// ------------------------------------------------------------ selectores
+
+function opcion(valor, texto, actual) {
+  return el('option', { value: valor, selected: valor === (actual ?? '') }, texto);
+}
+
+function pintarSelectores() {
+  const c = estado.chat;
+  const hay = !!c;
+  for (const id of ['#proveedor', '#modelo', '#esfuerzo', '#cuenta', '#auto-cuenta', '#renombrar', '#archivar', '#enviar', '#texto']) $(id).disabled = !hay;
+  if (!hay) return;
+  const p = prov(c.proveedor);
+  $('#proveedor').replaceChildren(...estado.opciones.proveedores.map((x) =>
+    opcion(x.nombre, x.etiqueta + (x.instalado ? '' : ' (no instalado)'), c.proveedor)));
+  const modelos = p ? [...p.modelos] : [];
+  if (c.modelo && !modelos.includes(c.modelo)) modelos.push(c.modelo);
+  $('#modelo').replaceChildren(opcion('', `(por defecto${p && p.modeloPorDefecto ? ': ' + p.modeloPorDefecto : ''})`, c.modelo),
+    ...modelos.map((m) => opcion(m, m, c.modelo)), el('option', { value: '__otro' }, 'otro…'));
+  $('#esfuerzo').replaceChildren(opcion('', '(por defecto)', c.esfuerzo), ...(p ? p.esfuerzos : []).map((x) => opcion(x, x, c.esfuerzo)));
+  const cuentas = p ? p.cuentas : [];
+  const opts = cuentas.map((x) => opcion(x.id, `${x.etiqueta}${x.email ? ' · ' + x.email : ''}${x.agotada_hasta ? ' (sin cuota)' : ''}`, c.cuenta_id));
+  if (!cuentas.some((x) => x.id === c.cuenta_id)) opts.unshift(opcion(c.cuenta_id, `${c.cuenta_id} (sin sesión)`, c.cuenta_id));
+  $('#cuenta').replaceChildren(...opts);
+  $('#auto-cuenta').checked = !!c.auto_cuenta;
+  $('#archivar').textContent = c.archived ? 'Restaurar' : 'Archivar';
+  const trabajando = !!estado.activo;
+  $('#enviar').disabled = trabajando || !!c.archived;
+  $('#texto').disabled = !!c.archived;
+}
+
+function pintarCuenta(cuenta, limites) {
+  const bar = $('#cuenta-bar');
+  bar.replaceChildren();
+  if (!estado.chat) return;
+  if (!cuenta) {
+    bar.append(el('span', { text: 'Sin cuenta con sesión iniciada para este proveedor. Conéctala en Cuentas (Orquestador) o en el proyecto.' }));
+    return;
+  }
+  bar.append(el('span', {}, 'Cuenta ', el('strong', { text: cuenta.etiqueta })));
+  if (cuenta.email) bar.append(el('span', { text: cuenta.email }));
+  if (cuenta.plan) bar.append(el('span', { text: 'plan ' + cuenta.plan }));
+  if (cuenta.agotada_hasta) bar.append(el('span', { style: 'color:#ff9294', text: 'sin cuota hasta ' + new Date(cuenta.agotada_hasta).toLocaleString('es') }));
+  for (const l of limites || []) {
+    if (typeof l.utilizacion !== 'number') continue;
+    const pct = Math.round(l.utilizacion <= 1 ? l.utilizacion * 100 : l.utilizacion);
+    const nivel = pct >= 95 ? ' critico' : pct >= 70 ? ' alto' : '';
+    const barra = el('span', { class: 'barra' + nivel }, el('span', { style: `width:${Math.min(100, pct)}%` }));
+    const vuelve = l.reinicia_en ? ' · vuelve ' + new Date(l.reinicia_en * (l.reinicia_en < 1e12 ? 1000 : 1)).toLocaleString('es') : '';
+    bar.append(el('span', { class: 'limite', title: (l.estado || '') + vuelve }, l.tipo + ' ', barra, ` ${pct}%`));
+  }
+}
+
+// ---------------------------------------------------------------- flujo
+
+function bloqueAccion(a) {
+  if (a.tipo === 'texto') {
+    return el('div', { class: 'accion texto' }, el('div', { class: 'pensando', text: a.entrada }));
+  }
+  const corriendo = !a.fin;
+  const cod = corriendo ? el('span', { class: 'cod corre', text: 'en curso' })
+    : el('span', { class: 'cod' + (a.es_error ? ' mal' : ''), text: a.codigo !== null && a.codigo !== undefined ? `salida ${a.codigo}` : (a.es_error ? 'error' : 'ok') });
+  const titulo = a.tipo === 'comando'
+    ? el('span', { class: 'cmd', text: a.entrada })
+    : el('span', { text: `[${a.herramienta || a.tipo}] ${String(a.entrada || '').slice(0, 300)}` });
+  const det = el('details', { class: 'accion' }, el('summary', {}, titulo, cod));
+  if (a.tipo !== 'comando' && a.entrada && String(a.entrada).length > 300) det.append(el('pre', { text: a.entrada }));
+  det.append(el('pre', { text: a.salida || (corriendo ? '…' : '(sin salida)') }));
+  if (a.es_error) det.open = true;
+  return det;
+}
+
+function pintarFlujo() {
+  const flujo = $('#flujo');
+  const abajo = flujo.scrollHeight - flujo.scrollTop - flujo.clientHeight < 80;
+  const abiertos = new Set([...flujo.querySelectorAll('details[open]')].map((d) => d.dataset.id));
+  flujo.replaceChildren();
+  if (!estado.chat) { flujo.append(el('div', { class: 'vacio', text: 'Crea un chat para empezar.' })); return; }
+  const items = [
+    ...estado.mensajes.map((m) => ({ t: m.created_at, orden: 1, m })),
+    ...estado.acciones.map((a) => ({ t: a.inicio, orden: 0, a }))
+  ].sort((x, y) => (x.t < y.t ? -1 : x.t > y.t ? 1 : x.orden - y.orden));
+  if (!items.length) {
+    flujo.append(el('div', { class: 'vacio', text: 'Dile al agente qué hacer en el servidor. Trabajará solo, con root, y verás aquí cada comando que ejecute.' }));
+  }
+  for (const it of items) {
+    if (it.m) {
+      const quien = it.m.rol === 'usuario' ? 'Tú' : it.m.rol === 'agente' ? 'Agente' : 'Sistema';
+      flujo.append(el('div', { class: 'msg ' + it.m.rol },
+        el('div', { class: 'quien', text: `${quien} · ${hora(it.m.created_at)}` }),
+        el('div', { class: 'texto', text: it.m.texto })));
+    } else {
+      const b = bloqueAccion(it.a);
+      if (b.tagName === 'DETAILS') { b.dataset.id = String(it.a.id); if (abiertos.has(String(it.a.id))) b.open = true; }
+      flujo.append(b);
+    }
+  }
+  if (abajo) flujo.scrollTop = flujo.scrollHeight;
+}
+
+function pintarEstado() {
+  const barra = $('#estado');
+  barra.replaceChildren();
+  const t = estado.activo;
+  if (t) {
+    barra.append(el('span', { class: 'trabajando', text: `TRABAJANDO ${duracion(t.inicio)}` }),
+      el('span', { text: `${t.cuenta_etiqueta || ''} · ${t.modelo || 'modelo por defecto'}${t.esfuerzo ? ' · ' + t.esfuerzo : ''}${t.intento > 1 ? ' · intento ' + t.intento : ''}` }),
+      el('span', { class: 'sep' }),
+      el('button', { onclick: detener, text: 'Detener' }));
+  } else if (estado.chat) {
+    barra.append(el('span', { text: 'DISPONIBLE' }), el('span', { class: 'sep' }),
+      el('span', { text: `lanzador: ${estado.opciones.lanzador}` }));
+  }
+}
+
+async function refrescar(completo = false) {
+  if (!estado.chatId) { estado.chat = null; pintarSelectores(); pintarFlujo(); pintarEstado(); return; }
+  try {
+    const d = await api(`/api/sistema/chats/${estado.chatId}?desdeMensaje=${estado.ultimoMensaje}&desdeAccion=${estado.ultimaAccion}`);
+    estado.chat = d.chat;
+    const eraActivo = !!estado.activo;
+    estado.activo = d.activo;
+    estado.mensajes = estado.mensajes.filter((m) => m.id > 0);
+    for (const m of d.mensajes) { estado.mensajes.push(m); estado.ultimoMensaje = Math.max(estado.ultimoMensaje, m.id); }
+    // Las acciones en curso se vuelven a pedir hasta que terminan.
+    for (const a of d.acciones) {
+      const i = estado.acciones.findIndex((x) => x.id === a.id);
+      if (i >= 0) estado.acciones[i] = a; else estado.acciones.push(a);
+    }
+    const abierta = estado.acciones.filter((a) => !a.fin).map((a) => a.id);
+    estado.ultimaAccion = abierta.length ? Math.min(...abierta) - 1 : Math.max(estado.ultimaAccion, ...estado.acciones.map((a) => a.id), 0);
+    pintarSelectores();
+    pintarCuenta(d.cuenta, d.limites);
+    pintarFlujo();
+    pintarEstado();
+    if (eraActivo && !estado.activo) cargarChats();
+    if (completo && estado.tab === 'registro') pintarRegistro();
+  } catch (e) {
+    if (/no encontrado/.test(e.message)) { estado.chatId = null; localStorage.removeItem('sistema.chat'); return refrescar(); }
+    $('#estado').replaceChildren(el('span', { style: 'color:#ff9294', text: 'Sin conexión: ' + e.message }));
+  }
+  programar();
+}
+
+function programar() {
+  clearTimeout(estado.reloj);
+  estado.reloj = setTimeout(() => refrescar(), estado.activo ? 1000 : 5000);
+}
+
+async function enviar() {
+  const texto = $('#texto').value.trim();
+  if (!texto || !estado.chat) return;
+  $('#enviar').disabled = true;
+  try {
+    await api(`/api/sistema/chats/${estado.chat.id}/mensaje`, { method: 'POST', body: { texto } });
+    $('#texto').value = '';
+  } catch (e) { aviso('No se pudo enviar: ' + e.message); }
+  await refrescar();
+  cargarChats();
+}
+
+async function detener() {
+  if (!estado.chat || !confirm('¿Detener el turno en curso? Lo que ya haya hecho el agente no se deshace.')) return;
+  try { await api(`/api/sistema/chats/${estado.chat.id}/detener`, { method: 'POST' }); }
+  catch (e) { aviso('No se pudo detener: ' + e.message); }
+  refrescar();
+}
+
+// -------------------------------------------------------------- registro
+
+async function pintarRegistro() {
+  const caja = $('#registro');
+  caja.replaceChildren(el('div', { class: 'vacio', text: 'Cargando…' }));
+  try {
+    const partes = [];
+    if (estado.chat) {
+      const { turnos } = await api(`/api/sistema/chats/${estado.chat.id}/turnos`);
+      const tabla = el('table', {}, el('tr', {}, ...['#', 'Inicio', 'Estado', 'Cuenta', 'Modelo', 'Esfuerzo', 'Tokens ent/sal', 'USD', 'Salida cruda'].map((h) => el('th', { text: h }))));
+      for (const t of turnos) {
+        const enlace = el('a', { href: `/api/sistema/turnos/${t.id}/salida${TOKEN ? '?token=' + encodeURIComponent(TOKEN) : ''}`, target: '_blank', rel: 'noopener', text: 'ver' });
+        tabla.append(el('tr', {}, el('td', { text: t.id }), el('td', { class: 'nw', text: new Date(t.inicio).toLocaleString('es') }),
+          el('td', { text: t.estado + (t.error ? ': ' + t.error.slice(0, 160) : '') }), el('td', { text: t.cuenta_etiqueta || '' }),
+          el('td', { class: 'nw', text: t.modelo || '(defecto)' }), el('td', { class: 'nw', text: t.esfuerzo || '(defecto)' }),
+          el('td', { text: t.tokens_entrada !== null ? `${t.tokens_entrada} / ${t.tokens_salida}` : '' }),
+          el('td', { text: typeof t.coste_usd === 'number' ? t.coste_usd.toFixed(4) : '' }), el('td', {}, enlace)));
+      }
+      partes.push(el('h3', { text: 'Turnos de este chat' }), turnos.length ? tabla : el('div', { class: 'vacio', text: 'Sin turnos.' }));
+    }
+    const { entradas } = await api('/api/sistema/registro?limite=400');
+    const tabla = el('table', {}, el('tr', {}, ...['Hora', 'Evento', 'Chat', 'Detalle'].map((h) => el('th', { text: h }))));
+    for (const e of entradas.slice().reverse()) {
+      const { ts, tipo, chat_id, ...resto } = e;
+      tabla.append(el('tr', {}, el('td', { class: 'nw', text: hora(ts) }), el('td', { class: 'nw', text: tipo || '' }),
+        el('td', { class: 'nw', text: chat_id ? chat_id.slice(4, 12) : '' }), el('td', { text: JSON.stringify(resto).slice(0, 600) })));
+    }
+    partes.push(el('h3', { text: 'Registro de hoy (todos los chats, lo más reciente primero)' }), entradas.length ? tabla : el('div', { class: 'vacio', text: 'Sin entradas hoy.' }));
+    caja.replaceChildren(...partes);
+  } catch (e) { caja.replaceChildren(el('div', { class: 'vacio', text: 'No se pudo cargar el registro: ' + e.message })); }
+}
+
+// ---------------------------------------------------------------- eventos
+
+$('#nuevo').onclick = () => nuevoChat().catch((e) => aviso('No se pudo crear el chat: ' + e.message));
+$('#ver-archivados').onclick = async () => {
+  estado.archivados = !estado.archivados;
+  $('#ver-archivados').textContent = estado.archivados ? 'Activos' : 'Archivados';
+  await cargarChats();
+};
+// ------------------------------------------------- movil: barra inferior
+// Chats y Ajustes son hojas que suben desde abajo; Conversacion y Registro
+// pulsan las pestanas de siempre. Con el teclado abierto la barra se esconde.
+function cerrarHojas() {
+  $('#aside').classList.remove('ver');
+  document.querySelector('.toolbar').classList.remove('ver');
+  $('#velo').hidden = true;
+  marcarBarra();
+}
+function abrirHoja(el) {
+  const abierta = el.classList.contains('ver');
+  cerrarHojas();
+  if (!abierta) { el.classList.add('ver'); $('#velo').hidden = false; }
+  marcarBarra();
+}
+function marcarBarra() {
+  const hoja = $('#aside').classList.contains('ver') ? 'chats'
+    : document.querySelector('.toolbar').classList.contains('ver') ? 'ajustes' : null;
+  for (const b of document.querySelectorAll('.barra-movil button')) {
+    b.classList.toggle('activo', hoja ? b.dataset.ir === hoja : b.dataset.ir === estado.tab);
+  }
+}
+$('#ver-chats').onclick = () => abrirHoja($('#aside'));
+$('#velo').onclick = cerrarHojas;
+for (const b of document.querySelectorAll('.barra-movil button')) {
+  b.onclick = () => {
+    if (b.dataset.ir === 'chats') return abrirHoja($('#aside'));
+    if (b.dataset.ir === 'ajustes') return abrirHoja(document.querySelector('.toolbar'));
+    cerrarHojas();
+    document.querySelector(`.tab[data-tab="${b.dataset.ir}"]`).click();
+    marcarBarra();
+  };
+}
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') cerrarHojas(); });
+// La barra se esconde solo con el teclado abierto de verdad (el area visible
+// encoge): un foco puesto por codigo no siempre lo abre.
+let altoMax = 0;
+function revisarEscribiendo() {
+  const vv = window.visualViewport;
+  if (vv) altoMax = Math.max(altoMax, vv.height);
+  const teclado = !vv || vv.height < altoMax * 0.8;
+  const campo = document.activeElement && document.activeElement.matches('textarea');
+  document.body.classList.toggle('escribiendo', !!(matchMedia('(max-width: 900px)').matches && campo && teclado));
+}
+document.addEventListener('focusin', () => setTimeout(revisarEscribiendo, 250));
+document.addEventListener('focusout', () => setTimeout(revisarEscribiendo, 60));
+if (window.visualViewport) window.visualViewport.addEventListener('resize', revisarEscribiendo);
+window.addEventListener('orientationchange', () => { altoMax = 0; });
+document.body.classList.toggle('mano-izquierda', localStorage.getItem('v4-mano') === 'izquierda');
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+$('#proveedor').onchange = (e) => {
+  const p = prov(e.target.value);
+  cambiar({ proveedor: e.target.value, modelo: p && p.modeloPorDefecto ? p.modeloPorDefecto : null, esfuerzo: null, cuentaId: p && p.cuentas[0] ? p.cuentas[0].id : undefined });
+};
+$('#modelo').onchange = (e) => {
+  let v = e.target.value;
+  if (v === '__otro') {
+    v = (prompt('Nombre exacto del modelo:') || '').trim();
+    if (!v) { pintarSelectores(); return; }
+  }
+  // Se conserva el esfuerzo: los esfuerzos son del proveedor, no del modelo.
+  cambiar({ modelo: v || null });
+};
+$('#esfuerzo').onchange = (e) => cambiar({ esfuerzo: e.target.value || null });
+$('#cuenta').onchange = (e) => cambiar({ cuentaId: e.target.value });
+$('#auto-cuenta').onchange = (e) => cambiar({ autoCuenta: e.target.checked });
+$('#renombrar').onclick = () => {
+  const t = prompt('Nombre del chat:', estado.chat ? estado.chat.titulo : '');
+  if (t && t.trim()) cambiar({ titulo: t.trim() });
+};
+$('#archivar').onclick = () => cambiar({ archived: !estado.chat.archived });
+$('#enviar').onclick = enviar;
+$('#texto').addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); enviar(); } });
+for (const b of document.querySelectorAll('.tab')) {
+  b.onclick = () => {
+    estado.tab = b.dataset.tab;
+    for (const x of document.querySelectorAll('.tab')) x.classList.toggle('activo', x === b);
+    $('#flujo').hidden = estado.tab !== 'flujo';
+    $('#registro').hidden = estado.tab !== 'registro';
+    if (estado.tab === 'registro') pintarRegistro();
+  };
+}
+setInterval(() => { if (estado.activo) pintarEstado(); }, 1000);
+
+(async function arrancar() {
+  try {
+    estado.opciones = await api('/api/sistema/opciones');
+    $('#host').textContent = '· ' + estado.opciones.host;
+    await cargarChats();
+    if (estado.chatId && !estado.chats.some((c) => c.id === estado.chatId)) estado.chatId = estado.chats[0] ? estado.chats[0].id : null;
+    if (!estado.chatId && estado.chats[0]) estado.chatId = estado.chats[0].id;
+    await refrescar(true);
+  } catch (e) {
+    $('#flujo').replaceChildren(el('div', { class: 'vacio', text: 'No se pudo conectar con codex-web: ' + e.message }));
+  }
+})();
