@@ -4291,6 +4291,7 @@ function panelHtml(d) {
   const atajos = `<div class="pp-acciones">
     ${''/* «Pedir a Jefe Maestro» retirado a peticion del usuario (2026-12-11) */}
     ${grupo('Operaciones', ops)}
+    <div class="pp-grupo pp-historial" hidden></div>
   </div>`;
   return cab + `<div class="pp-cuerpo">${indicadores}${atajos}</div>`;
 }
@@ -4301,6 +4302,7 @@ function panelEnlazar(box, d) {
     localStorage.setItem('panelPlegado', panelPlegado ? '1' : '0');
     box.innerHTML = panelHtml(d);
     panelEnlazar(box, d);
+    pintarHistorial(box, d.projectId);
   };
   const abrirMapa = () => { const b = $('#work-open'); if (b) b.click(); };
   box.querySelector('.pp-mapa').onclick = abrirMapa;
@@ -4322,6 +4324,45 @@ function panelEnlazar(box, d) {
   });
 }
 
+/**
+ * Historial git del proyecto (fase 0 de docs/PLAN_PRODUCTIVIDAD.md): una
+ * linea con su estado o el boton «Activar historial». Solo se activa al
+ * pulsar; un proyecto que ya era repositorio no se toca.
+ */
+async function pintarHistorial(box, projectId) {
+  const caja = box.querySelector('.pp-historial');
+  if (!caja) return;
+  let h;
+  try { h = await api(`/api/historial?projectId=${encodeURIComponent(projectId)}`); } catch { return; }
+  if (!caja.isConnected || projectId !== pisoActual) return;
+  const linea = (html) => { caja.innerHTML = `<span class="pp-gtit">Historial</span><div class="pp-hist">${html}</div>`; caja.hidden = false; };
+  if (h.sinCarpeta) return;
+  if (h.repo) {
+    const ult = h.ultimo ? ` · último: «${escapeHtml(h.ultimo.mensaje)}» (${escapeHtml(h.ultimo.hash)})` : ' · sin commits todavía';
+    const cambios = h.cambios ? ` · <b>${h.cambios}</b> ${h.cambios === 1 ? 'cambio' : 'cambios'} sin guardar en git` : '';
+    linea(`<span class="pp-hist-ok">● Activo</span> rama <b>${escapeHtml(h.rama)}</b>${cambios}${ult}`);
+    return;
+  }
+  if (h.dentroDe) {
+    linea(`<span class="muted">Esta carpeta está dentro de otro repositorio (${escapeHtml(h.dentroDe)}); no se crea uno anidado.</span>`);
+    return;
+  }
+  if (h.error) { linea(`<span class="muted">No se pudo leer: ${escapeHtml(h.error)}</span>`); return; }
+  linea(`<span class="muted">Sin historial: no se puede volver atrás si un especialista rompe algo.</span>
+    <button type="button" class="pp-op pp-hist-activar" title="git init en ${escapeHtml(h.ruta || '')}, .gitignore y primer commit">Activar historial</button>`);
+  const btn = caja.querySelector('.pp-hist-activar');
+  btn.onclick = async () => {
+    btn.disabled = true; btn.textContent = 'Activando…';
+    const activar = (forzar) => api('/api/historial/activar', { method: 'POST', body: JSON.stringify({ projectId, forzar }) });
+    try {
+      let r = await activar(false);
+      if (!r.creado && r.grande && confirm(`La carpeta del proyecto es grande (${bytesHumanos(r.bytes)} sin contar node_modules, dist, build ni adjuntos).\n\nEl primer commit puede tardar y ocupar disco. ¿Activar igualmente?`)) r = await activar(true);
+      if (!r.creado && !r.grande) alert(`No se activó: ${r.motivo}`);
+    } catch (e) { alert(`No se pudo activar el historial: ${e.message}`); }
+    pintarHistorial(box, projectId);
+  };
+}
+
 async function pintarPanelProyecto(forzar = false) {
   const box = $('#panel-proyecto');
   if (!box) return;
@@ -4339,6 +4380,7 @@ async function pintarPanelProyecto(forzar = false) {
     panelDatos = d;
     box.innerHTML = panelHtml(d);
     panelEnlazar(box, d);
+    pintarHistorial(box, d.projectId);
   } catch { /* se reintenta en el siguiente ciclo */ }
   finally { panelEnVuelo = false; }
 }

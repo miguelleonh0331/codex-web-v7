@@ -1779,3 +1779,6 @@ body.con-editor{overflow:hidden}
 .em-guardar{padding:.3rem .7rem;font-size:.8rem;white-space:nowrap}
 .em-guardar.pendiente:not(:disabled){background:var(--accent);border-color:var(--accent);color:#fff}
 .em-guardar:disabled{opacity:.5;cursor:default}
+/* Panel: historial git del proyecto (fase 0) */
+.pp-historial .pp-hist{display:flex;flex-wrap:wrap;align-items:center;gap:.35rem .6rem;font-size:.78rem;line-height:1.4}
+.pp-hist-ok{color:var(--ok,#3fb950);font-weight:600}

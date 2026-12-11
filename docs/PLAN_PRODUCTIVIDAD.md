@@ -33,17 +33,17 @@ Tamaño: pequeño.
 
 Qué verá el usuario: en el panel del proyecto, una línea «Historial: activo» o el botón «Activar historial».
 
-- [ ] Nuevo módulo `src/git.js` con funciones pequeñas: `esRepo`, `iniciar`, `estado`, `crearPunto`, `diferencias`, `restaurar`. Todas con tiempo límite y sin shell.
-- [ ] «Activar historial» en un proyecto que no es repositorio:
+- [x] Nuevo módulo `src/git.js`: `estado`, `iniciar`, `medir`, siempre con `execFile`, tiempo límite y `safe.directory`. `crearPunto`, `diferencias` y `restaurar` pasan a la fase 1, que es donde se usan.
+- [x] «Activar historial» en un proyecto que no es repositorio:
   - `git init`;
   - un `.gitignore` razonable si no existe (`node_modules/`, `.env`, `*.log`, `dist/`, `build/`, `adjuntos/`);
   - primer commit con lo que hay.
   - Si el proyecto ya es repositorio, no se toca nada: ni su rama ni su índice.
-- [ ] Identidad de los commits: un autor fijo de la app (por ejemplo «codex-web-v7 <app@local>»), para no usar la del usuario.
-- [ ] Aviso si la carpeta es muy grande (más de ~1 GB fuera de lo ignorado) antes de activarlo.
-- [ ] Pruebas: proyecto nuevo, proyecto que ya era repositorio (queda intacto), carpeta con espacios y comillas, ruta fuera de `ruta_principal` rechazada.
+- [x] Identidad de los commits: un autor fijo de la app («codex-web-v7 <app@codex-web-v7.local>»), para no usar la del usuario.
+- [x] Aviso si la carpeta es muy grande (más de ~1 GB fuera de lo ignorado) antes de activarlo.
+- [x] Pruebas (`test/git.test.js`, 5): proyecto nuevo, proyecto que ya era repositorio (queda intacto: rama, índice y commits), carpeta dentro de otro repositorio, ruta con espacios, comillas y `$(...)`, rutas inválidas y carpeta grande. La ruta nunca viene del cliente: la API solo usa la `ruta_principal` del proyecto.
 
-Hecho cuando: los tres proyectos de prueba pueden activar el historial y nada de lo existente cambia.
+Hecho cuando: los tres proyectos de prueba pueden activar el historial y nada de lo existente cambia. **Hecho en local el 2026-12-11** (recorrido real: «Activar historial» en el proyecto de demo, commit de la app y «1 cambio sin guardar» al tocar un archivo). Falta comprobarlo en zynervox al instalar.
 
 ## Fase 1 — Punto 2: puntos de restauración automáticos
 
@@ -239,11 +239,11 @@ Tamaño: mediano. Depende de: fases 0, 3 y 7.
 | 8 | 12 · Preparación de copias | pequeño-mediano | 7 |
 | 9 | 8 · GitHub (opcional) | mediano | 0, 3, 7 |
 
-## Decisiones que necesito del usuario antes de empezar
+## Decisiones del usuario (2026-12-11: GO con las recomendadas)
 
-- [ ] **Fase 0:**
+- [x] **Fase 0:**
   - ¿activo el historial git en los proyectos existentes de zynervox (`test`, `whatsappnometa`…) o solo cuando tú pulses «Activar historial» en cada uno?
-  - Recomendado: solo al pulsar.
-- [ ] **Fase 1:** cuánto tiempo guardar los puntos de restauración. Propuesto: 14 días o 200 turnos.
-- [ ] **Fase 5:** ¿incluir el disparador por webhook (solo red privada) o dejarlo fuera? Recomendado: fuera por ahora.
-- [ ] **Instalación:** ¿instalo en zynervox al cerrar cada fase o junto varias fases? Cada instalación sigue necesitando **procede**.
+  - Decidido: solo al pulsar.
+- [x] **Fase 1:** cuánto tiempo guardar los puntos de restauración. Decidido: 14 días o 200 turnos.
+- [x] **Fase 5:** ¿incluir el disparador por webhook (solo red privada) o dejarlo fuera? Decidido: fuera por ahora.
+- [x] **Instalación:** se pregunta al cerrar cada fase; cada instalación necesita **procede**.

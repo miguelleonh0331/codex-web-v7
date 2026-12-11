@@ -1,5 +1,12 @@
 # Cambios de agentes
 
+## 2026-12-11 — Plan de productividad, fase 0: historial git por proyecto
+
+- Nuevo `src/git.js` (git siempre ejecutado por el servidor, `execFile` con argumentos en lista, tiempo límite, `safe.directory`). `GET /api/historial?projectId` da el estado de la carpeta principal del proyecto; `POST /api/historial/activar` hace `git init` (rama `main`), crea `.gitignore` si falta (node_modules, .env, logs, dist, build, adjuntos) y el primer commit con autor propio «codex-web-v7 <app@codex-web-v7.local>».
+- Un proyecto que ya era repositorio no se toca (ni rama, ni índice, ni commits), y dentro de otro repositorio no se crea uno anidado. Por encima de 1 GB fuera de lo ignorado pide confirmación. La ruta nunca viene del cliente.
+- Panel del proyecto (chat de Jefe Maestro): fila «Historial» con «● Activo · rama · cambios sin guardar · último commit», o el botón «Activar historial». Caché `v4-shell-v42`.
+- Validación: 5 pruebas en `test/git.test.js`; recorrido local con clic real en el proyecto de demo; en Windows, los mismos 22 fallos de siempre.
+
 ## 2026-12-11 — Tab escribe tu último mensaje
 
 - En el PC, con el cuadro del chat vacío, el texto gris es tu último mensaje enviado («⇥ Tab: …», en una línea). Tab lo escribe entero, con el cursor al final; al escribir otra cosa el gris desaparece. Con texto ya escrito, o con Mayús+Tab, Tab mueve el foco como siempre. Con la lista de menciones abierta, Tab sigue eligiendo la mención.

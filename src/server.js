@@ -33,6 +33,7 @@ const workflowHttp = require('./workflow-http');
 const metricasOrquestador = require('./orquestador-metricas');
 const codexUsage = require('./codex-usage');
 const claudeUsage = require('./claude-usage');
+const gitProyecto = require('./git');
 const cuentasPool = require('./cuentas');
 const { Sistema } = require('./sistema');
 const sistemaHttp = require('./sistema-http');
@@ -2155,6 +2156,27 @@ async function api(req, res, url) {
 
   // Panel del proyecto sobre el chat de Jefe Maestro: indicadores, skills y
   // operaciones. Solo lee.
+  // Historial git del proyecto (fase 0 de docs/PLAN_PRODUCTIVIDAD.md). Solo
+  // sobre la carpeta principal del proyecto: la ruta nunca viene del cliente.
+  if (p === '/api/historial' && m === 'GET') {
+    const proyecto = proyectoDePeticion(url.searchParams.get('projectId'));
+    if (!proyecto) return json(res, 400, { error: 'indica projectId' });
+    if (!proyecto.ruta_principal) return json(res, 200, { repo: false, sinCarpeta: true });
+    try { return json(res, 200, { ruta: proyecto.ruta_principal, ...(await gitProyecto.estado(proyecto.ruta_principal)) }); }
+    catch (e) { return json(res, 200, { repo: false, error: e.message }); }
+  }
+  if (p === '/api/historial/activar' && m === 'POST') {
+    const body = await readBody(req);
+    const proyecto = proyectoDePeticion(body.projectId);
+    if (!proyecto) return json(res, 400, { error: 'indica projectId' });
+    if (!proyecto.ruta_principal) return json(res, 400, { error: 'el proyecto no tiene carpeta principal' });
+    try {
+      const r = await gitProyecto.iniciar(proyecto.ruta_principal, { forzar: !!body.forzar });
+      if (r.creado) store.event('historial.activado', null, { project_id: proyecto.id, bytes: r.bytes });
+      return json(res, 200, r);
+    } catch (e) { return json(res, 500, { error: e.message }); }
+  }
+
   if (p === '/api/panel' && m === 'GET') {
     const datos = panelProyecto.panel(store, cfg, url.searchParams.get('projectId') || '', { teEspera: (a) => teEsperaAgente(a) });
     return datos ? json(res, 200, datos) : json(res, 404, { error: 'Proyecto no encontrado.' });
