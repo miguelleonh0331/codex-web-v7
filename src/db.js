@@ -399,7 +399,9 @@ const COLUMNAS_NUEVAS = [
   ['puntos', 'revisado_at', 'TEXT'],
   // Fase 4: especialista revisor por proyecto ('mano' | 'auto').
   ['projects', 'revisor_id', 'TEXT'],
-  ['projects', 'revisor_modo', 'TEXT']
+  ['projects', 'revisor_modo', 'TEXT'],
+  ['projects', 'vista_puerto', 'INTEGER'],
+  ['projects', 'vista_comando', 'TEXT']
 ];
 
 function migrar(db) {
@@ -884,7 +886,7 @@ class Store {
   }
 
   updateProject(id, fields) {
-    const allowed = ['proveedor', 'max_turnos', 'tope_gasto', 'archived', 'revisor_id', 'revisor_modo'];
+    const allowed = ['proveedor', 'max_turnos', 'tope_gasto', 'archived', 'revisor_id', 'revisor_modo', 'vista_puerto', 'vista_comando'];
     const keys = Object.keys(fields);
     const fuera = keys.filter((k) => !allowed.includes(k));
     if (fuera.length) throw new Error(`campos no permitidos en updateProject: ${fuera.join(', ')}`);

@@ -1711,6 +1711,22 @@ async function subir(archivos) {
   }
 }
 
+// Modo diseño de la vista previa (fase 6, public/vista-previa.js): a quién va
+// el elemento señalado (el especialista abierto, o Jefe Maestro) y cómo llega.
+window.destinoChat = () => (agents || []).find((a) => a.id === selected) || (agents || []).find((a) => a.es_arquitecto) || null;
+window.adjuntarAlChat = async (archivo, texto, { enviar = false } = {}) => {
+  const quien = window.destinoChat();
+  if (!quien) throw new Error('no hay ningún especialista en este proyecto');
+  if (selected !== quien.id) await selectAgent(quien.id);
+  const antes = adjuntos.length;
+  await subir([archivo]);
+  if (adjuntos.length === antes) throw new Error('no se subió el archivo');
+  const caja = $('#send-text');
+  if (texto) caja.value = caja.value.trim() ? `${caja.value.trim()}\n${texto}` : texto;
+  if (enviar) $('#send-form').requestSubmit();
+  return { nombre: quien.name, id: quien.id };
+};
+
 // pegar: lo habitual para una captura de pantalla
 $('#send-text').addEventListener('paste', (e) => {
   const archivos = [...(e.clipboardData?.files || [])];

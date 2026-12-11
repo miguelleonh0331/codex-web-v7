@@ -49,6 +49,9 @@ const { Revisor } = require('./revisor');
 const revisor = new Revisor(store, cfg);
 // Tareas programadas y disparadores (fase 5): su reloj arranca con la cola.
 const { Programadas, EVENTOS: EVENTOS_PROG } = require('./programadas');
+// Vista previa de la web del proyecto (fase 6), servida aislada bajo /vista/.
+const { Vista } = require('./vista');
+const vista = new Vista(store, cfg);
 const programadas = new Programadas(store, cfg, {
   avisar: (c) => avisar({ ...c, insignia: store.listAllAgents().filter((a) => a.status === 'idle').length })
 });
@@ -2234,6 +2237,22 @@ async function api(req, res, url) {
     } catch (e) { return json(res, 400, { error: e.message }); }
   }
 
+  // Vista previa (fase 6): puerto y comando del servidor de desarrollo del
+  // proyecto, si responde, y una marca que cambia cuando un turno termina con
+  // cambios (la vista se recarga sola al verla cambiar).
+  if (p === '/api/vista' && (m === 'GET' || m === 'POST')) {
+    const body = m === 'POST' ? await readBody(req) : {};
+    const proyecto = proyectoDePeticion(m === 'POST' ? body.projectId : url.searchParams.get('projectId'));
+    if (!proyecto) return json(res, 400, { error: 'indica projectId' });
+    try {
+      const conf = m === 'POST' ? vista.configurar(proyecto, { puerto: body.puerto, comando: body.comando }) : vista.config(proyecto);
+      const punto = store.db.prepare("SELECT MAX(id) id FROM puntos WHERE project_id=? AND tipo='turno'").get(proyecto.id).id;
+      const turno = store.db.prepare(`SELECT MAX(t.id) id FROM turns t JOIN agents a ON a.id=t.agent_id
+                                       WHERE a.project_id=? AND t.status='done' AND t.modo IS NULL`).get(proyecto.id).id;
+      return json(res, 200, { ...conf, vivo: await vista.vivo(conf.puerto), marca: punto ? `p${punto}` : `t${turno || 0}` });
+    } catch (e) { return json(res, 400, { error: e.message }); }
+  }
+
   // Tareas programadas y disparadores (fase 5). POST sin «accion» crea una;
   // con accion = ejecutar | pausar | reanudar | borrar actua sobre «id».
   if (p === '/api/programadas' && (m === 'GET' || m === 'POST')) {
@@ -2830,7 +2849,19 @@ function serveStatic(req, res, url) {
 
 function handler(req, res) {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+  // Vista previa de la web del proyecto (fase 6): por su ruta o, lo que se
+  // escapo a la reescritura, por el Referer. Va antes que la API: un
+  // fetch('/api/x') de la web del proyecto es de su servidor, no del nuestro.
+  const v = vista.reconocer(req, url);
+  if (v) {
+    if (v.error) { res.writeHead(v.error, { 'content-type': 'text/plain' }); return res.end(v.error === 403 ? 'llave de vista previa no válida' : 'no encontrado'); }
+    if (v.redirigir) { res.writeHead(302, { location: v.redirigir }); return res.end(); }
+    return vista.servir(req, res, v);
+  }
   if (url.pathname.startsWith('/api/')) {
+    // Un documento aislado (la vista previa, con su sandbox) manda «Origin: null»:
+    // nunca habla con la API de la app.
+    if (req.headers.origin === 'null') return json(res, 403, { error: 'origen no permitido' });
     api(req, res, url).catch((err) => json(res, 500, { error: err.message }));
     return;
   }

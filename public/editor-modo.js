@@ -102,10 +102,11 @@
         </aside>
         <div class="em-separador-v" title="Arrastra para cambiar el ancho"></div>
         <section class="em-principal">
-          <div class="em-pestanas" role="tablist"></div>
+          <div class="em-pestanas-fila"><button type="button" class="em-vista-btn" title="La web del proyecto, servida a través de la app. «Seleccionar elemento» manda al chat el elemento que señales">🌐 Vista previa</button><div class="em-pestanas" role="tablist"></div></div>
           <div class="em-aviso" hidden></div>
           <div class="em-editor"></div>
           <div class="em-vacio muted">Abre un archivo del árbol de la izquierda. Ctrl+S guarda.</div>
+          <div class="em-vista-hueco"></div>
           <div class="em-separador-h" title="Arrastra para cambiar la altura de la consola"></div>
           <div class="em-consola">
             <div class="em-consola-barra">
@@ -138,6 +139,9 @@
       ajustar();
     };
     if (localStorage.getItem('v4-em-consola-plegada') === '1') caja.classList.add('consola-plegada');
+    // Vista previa (fase 6, public/vista-previa.js): ocupa el sitio del editor.
+    $e('.em-vista-btn', caja).onclick = () => mostrarVista(true);
+    if (window.vistaPrevia) window.vistaPrevia.montar($e('.em-vista-hueco', caja), { consola: consolaConComando });
     arrastre($e('.em-separador-v', caja), 'x', (v) => caja.style.setProperty('--em-lateral', `${v}px`), 'v4-em-lateral', 160, 600);
     arrastre($e('.em-separador-h', caja), 'y', (v) => caja.style.setProperty('--em-consola', `${v}px`), 'v4-em-consola', 90, window.innerHeight - 160);
 
@@ -221,6 +225,7 @@
     }
     crearEditor();
     if (!consolas.length) nuevaConsola();
+    if (caja.classList.contains('con-vista')) mostrarVista(true);
     ajustar();
   }
 
@@ -228,6 +233,32 @@
     const caja = $e('#editor-modo');
     if (caja) caja.hidden = true;
     document.body.classList.remove('con-editor');
+    if (window.vistaPrevia) window.vistaPrevia.ocultar();
+  }
+
+  /** La pestaña «Vista previa» en lugar del archivo abierto. */
+  function mostrarVista(si) {
+    const caja = $e('#editor-modo');
+    if (!caja || !window.vistaPrevia) return;
+    caja.classList.toggle('con-vista', !!si);
+    $e('.em-vista-btn', caja).classList.toggle('activa', !!si);
+    if (si) {
+      window.vistaPrevia.mostrar(proyectoAbierto);
+      document.querySelectorAll('#editor-modo .em-pest.activa').forEach((x) => x.classList.remove('activa'));
+    } else window.vistaPrevia.ocultar();
+    ajustar();
+  }
+
+  /** «Arrancar» de la vista previa: una consola nueva que ejecuta el comando del proyecto. */
+  function consolaConComando(cmd) {
+    const c = nuevaConsola();
+    if (!c || !c.ws) return false;
+    const caja = $e('#editor-modo');
+    if (caja.classList.contains('consola-plegada')) { caja.classList.remove('consola-plegada'); localStorage.setItem('v4-em-consola-plegada', '0'); }
+    const enviar = () => { try { c.ws.send(JSON.stringify({ t: 'd', d: `${cmd}\r` })); } catch { /* cerrada */ } };
+    if (c.ws.readyState === 1) enviar(); else c.ws.addEventListener('open', () => setTimeout(enviar, 300), { once: true });
+    ajustar();
+    return true;
   }
 
   function ajustar() {
@@ -411,6 +442,7 @@
 
   function activar(ruta) {
     activa = ruta;
+    if ($e('#editor-modo.con-vista')) mostrarVista(false);
     const p = pestanas.get(ruta);
     const caja = $e('#editor-modo');
     const vacio = $e('.em-vacio', caja);
@@ -439,7 +471,7 @@
     const barra = $e('#editor-modo .em-pestanas');
     if (!barra) return;
     pintarBotonGuardar();
-    barra.innerHTML = [...pestanas.entries()].map(([ruta, p]) => `<div class="em-pest${ruta === activa ? ' activa' : ''}${p.aviso ? ' avisa' : ''}" data-ruta="${esc(ruta)}" title="${esc(ruta)}" role="tab">
+    barra.innerHTML = [...pestanas.entries()].map(([ruta, p]) => `<div class="em-pest${ruta === activa && !$e('#editor-modo.con-vista') ? ' activa' : ''}${p.aviso ? ' avisa' : ''}" data-ruta="${esc(ruta)}" title="${esc(ruta)}" role="tab">
       <span>${esc(ruta.split('/').pop())}</span>${p.sucio ? '<i class="em-sucio" title="Sin guardar">●</i>' : ''}<button type="button" class="em-x" aria-label="Cerrar">×</button></div>`).join('');
     barra.querySelectorAll('.em-pest').forEach((el) => {
       el.onclick = (e) => {

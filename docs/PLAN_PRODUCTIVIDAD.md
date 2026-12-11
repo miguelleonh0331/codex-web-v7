@@ -162,15 +162,15 @@ Tamaño: mediano-grande.
 
 Qué verá el usuario: en el modo editor, una pestaña «Vista previa» con la web del proyecto, y un botón «Seleccionar elemento». Haces clic en un botón de la página y el especialista recibe su HTML, sus estilos y su selector junto con tu petición: «hazlo más grande».
 
-- [ ] Cada proyecto declara su puerto de vista previa (por ejemplo `localhost:5173`), solo puertos locales.
+- [x] Cada proyecto declara su puerto de vista previa (por ejemplo `localhost:5173`), solo puertos locales.
   - El servidor lo sirve a través de sí mismo en `/vista/<proyecto>/`, con el mismo origen y la misma protección que el resto de la app.
   - Nada se expone fuera.
-- [ ] Si el servidor de desarrollo no está arrancado, botón «Arrancar» con el comando declarado del proyecto, en la consola del editor.
-- [ ] Modo diseño:
+- [x] Si el servidor de desarrollo no está arrancado, botón «Arrancar» con el comando declarado del proyecto, en la consola del editor.
+- [x] Modo diseño:
   - un pequeño script inyectado solo en la vista previa resalta el elemento bajo el ratón y, al hacer clic, toma `outerHTML` (recortado), los estilos calculados relevantes y un selector único;
   - se añade como adjunto al cuadro de texto del chat.
-- [ ] Recarga automática de la vista previa cuando un especialista termina un turno con cambios.
-- [ ] Pruebas: proxy solo a puertos locales declarados (otro puerto, rechazado); script inyectado solo en la vista previa; selección que llega al chat.
+- [x] Recarga automática de la vista previa cuando un especialista termina un turno con cambios.
+- [x] Pruebas: proxy solo a puertos locales declarados (otro puerto, rechazado); script inyectado solo en la vista previa; selección que llega al chat.
 
 Hecho cuando: puedes señalar un elemento de la web del proyecto y pedir el cambio sin explicar dónde está.
 

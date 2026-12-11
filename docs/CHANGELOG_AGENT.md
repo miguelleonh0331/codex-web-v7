@@ -1,5 +1,13 @@
 # Cambios de agentes
 
+## 2026-12-11 — Plan de productividad, fase 6: vista previa en el navegador y modo diseño
+
+- En el modo editor, pestaña «🌐 Vista previa» con la web del proyecto. Cada proyecto declara el puerto local de su servidor de desarrollo (solo localhost, 1024–65535, nunca el de la app) y el comando que lo arranca. La app lo sirve a través de sí misma en `/vista/<proyecto>/<llave>/`: nada se abre fuera.
+- Aislamiento: todo lo que sale por `/vista/` lleva `Content-Security-Policy: sandbox …` sin `allow-same-origin`, así que la web corre en un origen opaco: no ve cookies ni almacenamiento de la app, no toca su página y la API rechaza `Origin: null`. La llave de la ruta (HMAC del token) hace de credencial. No se usa el atributo `sandbox` del iframe porque el navegador integrado del escritorio bloquea esos marcos. Al servidor del proyecto no le llegan la cookie ni el token de la app, y sus `set-cookie` y `X-Frame-Options` se quitan.
+- Rutas: el HTML, el JS y el CSS se reescriben para que `/src/main.js`, `import "/x"` o `url(/x)` pasen por el prefijo; el script inyectado pone el prefijo a `fetch`, `XMLHttpRequest`, `EventSource` y `sendBeacon`, porque desde un origen opaco no hay Referer. Las respuestas de la vista llevan CORS (`*`); la API de la app, no.
+- «▶ Arrancar» abre una consola nueva del editor con el comando del proyecto. La vista se recarga sola cuando el servidor arranca y cuando un turno termina con cambios.
+- Modo diseño (`public/vista-diseno.js`, inyectado solo en la vista previa): «🎯 Seleccionar elemento» resalta lo que está bajo el ratón; el clic no llega a la página y manda su HTML (recortado), sus estilos calculados relevantes y un selector único. Va como adjunto `.md` al chat del especialista abierto (o de Jefe Maestro), con tu petición; «Enviar a …» lo manda ya.
+- Sin WebSocket de recarga en caliente (HMR) por ahora: la recarga es la de fin de turno. Rutas `/api/vista`; `src/vista.js`; columnas `projects.vista_puerto`/`vista_comando`. Pruebas en `test/vista.test.js` (la de punta a punta, solo en Linux).
 ## 2026-12-11 — Plan de productividad, fase 5: tareas programadas y disparadores
 
 - Pestaña «Programadas» en el panel derecho: encargo, especialista y cuándo (cada día a las HH:MM, cada N horas, ciertos días de la semana o «cuando pase algo»), con la última ejecución y su resultado, la próxima (en hora de Lima), «Ejecutar ahora», «Pausar»/«Reanudar», «Borrar» y las últimas ejecuciones.
