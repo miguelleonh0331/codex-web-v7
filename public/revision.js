@@ -53,6 +53,7 @@
       <div class="rv-cuerpo">
         <aside class="rv-lista"></aside>
         <section class="rv-principal">
+          <div class="rv-revisor"></div>
           <div class="rv-ayuda muted"></div>
           <div class="rv-aviso" hidden></div>
           <div class="rv-editor"></div>
@@ -108,8 +109,9 @@
     lista.innerHTML = estado.punto.archivos.map((a) => {
       const [l, txt] = LETRA[a.estado] || LETRA.M;
       const n = estado.comentarios.filter((c) => c.ruta === a.ruta).length;
+      const nh = hallazgosVivos().filter((h) => h.ruta === a.ruta).length;
       return `<button type="button" class="rv-archivo${estado.archivo === a.ruta ? ' activo' : ''}" data-ruta="${esc(a.ruta)}" title="${txt}">
-        <span class="vs-letra vs-${l}">${l}</span><span class="rv-ruta">${esc(a.ruta)}</span>${n ? `<span class="rv-n">💬${n}</span>` : ''}</button>`;
+        <span class="vs-letra vs-${l}">${l}</span><span class="rv-ruta">${esc(a.ruta)}</span>${nh ? `<span class="rv-n rv-n-hallazgo" title="Hallazgos del revisor">⚠${nh}</span>` : ''}${n ? `<span class="rv-n">💬${n}</span>` : ''}</button>`;
     }).join('') + (estado.punto.n > estado.punto.archivos.length ? `<p class="muted">… y ${estado.punto.n - estado.punto.archivos.length} sin listar</p>` : '');
     lista.querySelectorAll('.rv-archivo').forEach((b) => { b.onclick = () => abrirArchivo(b.dataset.ruta); });
     lista.hidden = sinEditor();
@@ -180,8 +182,100 @@
     const ed = diff.getModifiedEditor();
     const lineas = estado.comentarios.filter((c) => c.ruta === estado.archivo && c.lado === 'despues').map((c) => c.linea);
     const nuevas = lineas.map((l) => ({ range: new window.monaco.Range(l, 1, l, 1), options: { isWholeLine: true, glyphMarginClassName: 'rv-glifo', className: 'rv-linea-comentada' } }));
+    const total = ed.getModel() ? ed.getModel().getLineCount() : 0;
+    for (const h of hallazgosVivos()) {
+      if (h.ruta !== estado.archivo || !h.linea || h.linea > total) continue;
+      nuevas.push({ range: new window.monaco.Range(h.linea, 1, h.linea, 1), options: { isWholeLine: true, glyphMarginClassName: `rv-glifo-hallazgo rv-g-${h.gravedad}`,
+        className: `rv-linea-hallazgo rv-l-${h.gravedad}`, glyphMarginHoverMessage: { value: `Revisor (${h.gravedad}): ${h.texto}` } } });
+    }
     if (decoraciones) decoraciones.set(nuevas);
     else decoraciones = ed.createDecorationsCollection(nuevas);
+  }
+
+  // ---------------------------------------------------------------- revisor
+  // Fase 4: lo que encontro el especialista revisor en este turno.
+  const hallazgosVivos = () => ((estado && estado.revisor && estado.revisor.hallazgos) || []).filter((h) => h.estado === 'pendiente');
+  const GRAV = { alta: '🔴 alta', media: '🟠 media', baja: '🟡 baja' };
+
+  async function cargarRevisor() {
+    clearTimeout(estado.sondeo);
+    const punto = estado.punto.id;
+    let d;
+    try { d = await pedir(`/api/puntos/hallazgos?${qs()}`); } catch (e) { estado.revisor = { error: e.message, hallazgos: [] }; pintarRevisor(); return; }
+    if (!estado || estado.punto.id !== punto) return;
+    estado.revisor = d;
+    pintarRevisor(); pintarLista(); marcarLineas();
+    // Mientras revisa, se mira cada pocos segundos (solo con la revision abierta).
+    if (d.revision && d.revision.estado === 'en_cola' && !$r('#revision').hidden) estado.sondeo = setTimeout(cargarRevisor, 4000);
+  }
+
+  function pintarRevisor() {
+    const box = $r('#revision .rv-revisor');
+    const d = estado.revisor || {};
+    if (d.error) { box.innerHTML = `<div class="rv-rev-cab muted">🔍 Revisor: no se pudo leer (${esc(d.error)})</div>`; return; }
+    const cfg = d.config || {};
+    const r = d.revision;
+    const nombre = (r && r.revisor_name) || (cfg.revisor && cfg.revisor.name) || 'el revisor';
+    const ESTADO = {
+      en_cola: `⏳ ${esc(nombre)} está revisando este turno…`,
+      hecha: r && r.resumen ? esc(r.resumen) : 'Revisión hecha.',
+      mal_formada: r && esc(r.motivo),
+      error: r && esc(r.motivo),
+      sin_cupo: r && esc(r.motivo),
+      omitida: r && esc(r.motivo)
+    };
+    const linea = r ? `<span class="rv-rev-estado rv-rev-${r.estado}">${ESTADO[r.estado] || esc(r.estado)}</span>`
+      : cfg.revisor ? `<span class="muted">Este turno aún no tiene revisión de ${esc(cfg.revisor.name)}.</span>`
+        : '<span class="muted">No hay revisor en este proyecto: elígelo arriba de «Versiones».</span>';
+    const puede = cfg.revisor && !(r && r.estado === 'en_cola');
+    const pendientes = hallazgosVivos();
+    const items = (d.hallazgos || []).map((h) => `<li class="rv-hallazgo rv-h-${h.estado}" data-h="${h.id}">
+        <span class="rv-grav rv-grav-${h.gravedad}">${GRAV[h.gravedad] || esc(h.gravedad)}</span>
+        ${h.ruta ? `<button type="button" class="rv-h-ir" data-ruta="${esc(h.ruta)}" data-linea="${h.linea || 0}" title="Ver esa línea">${esc(h.ruta)}${h.linea ? `:${h.linea}` : ''}</button>` : '<span class="muted">(general)</span>'}
+        <span class="rv-h-texto">${esc(h.texto)}</span>
+        ${h.estado === 'pendiente'
+          ? `<span class="rv-h-acciones"><button type="button" data-h-enviar="${h.id}" title="Mandárselo como tarea a quien hizo el turno">Enviar al autor</button><button type="button" data-h-ignorar="${h.id}">Ignorar</button></span>`
+          : `<span class="rv-h-hecho">${h.estado === 'enviado' ? '✓ enviado al autor' : 'ignorado'}</span>`}
+      </li>`).join('');
+    box.innerHTML = `<div class="rv-rev-cab">🔍 <b>Revisor</b> ${linea}
+        <button type="button" class="rv-pedir"${puede ? '' : ' disabled'} title="${cfg.revisor ? `Que ${esc(cfg.revisor.name)} revise este turno (solo lectura)` : 'Elige un revisor arriba de «Versiones»'}">${r ? 'Pedir otra revisión' : 'Pedir revisión'}</button>
+        ${pendientes.length > 1 ? `<button type="button" class="rv-enviar-todos">Enviar los ${pendientes.length} al autor</button>` : ''}</div>
+      ${r && r.estado === 'mal_formada' && r.texto ? `<pre class="rv-crudo">${esc(r.texto)}</pre>` : ''}
+      ${items ? `<ul class="rv-hallazgos">${items}</ul>` : r && r.estado === 'hecha' ? '<div class="muted rv-sin">Sin hallazgos.</div>' : ''}`;
+    const pedirBtn = $r('.rv-pedir', box);
+    if (pedirBtn) pedirBtn.onclick = pedirRevision;
+    const todos = $r('.rv-enviar-todos', box);
+    if (todos) todos.onclick = () => accionHallazgos('enviar', pendientes.map((h) => h.id));
+    box.querySelectorAll('[data-h-enviar]').forEach((b) => { b.onclick = () => accionHallazgos('enviar', [Number(b.dataset.hEnviar)]); });
+    box.querySelectorAll('[data-h-ignorar]').forEach((b) => { b.onclick = () => accionHallazgos('ignorar', [Number(b.dataset.hIgnorar)]); });
+    box.querySelectorAll('.rv-h-ir').forEach((b) => { b.onclick = () => irALinea(b.dataset.ruta, Number(b.dataset.linea)); });
+  }
+
+  async function irALinea(ruta, linea) {
+    if (sinEditor() || !estado.punto.archivos.some((a) => a.ruta === ruta)) return;
+    if (estado.archivo !== ruta) await abrirArchivo(ruta);
+    if (!diff || !linea) return;
+    const ed = diff.getModifiedEditor();
+    ed.revealLineInCenter(linea);
+    ed.setPosition({ lineNumber: linea, column: 1 });
+  }
+
+  async function pedirRevision() {
+    try {
+      const r = await pedir('/api/puntos/pedir-revision', { projectId: estado.projectId, id: estado.punto.id });
+      if (r.estado !== 'en_cola' && r.motivo) alert(r.motivo);
+    } catch (e) { alert(`No se pudo pedir la revisión: ${e.message}`); }
+    await cargarRevisor();
+    avisarCambio();
+  }
+
+  async function accionHallazgos(accion, ids) {
+    try {
+      const r = await pedir('/api/puntos/hallazgo', { projectId: estado.projectId, id: estado.punto.id, accion, ids });
+      if (accion === 'enviar') alert(`Enviado a ${r.autor}: ${r.n} ${r.n === 1 ? 'hallazgo' : 'hallazgos'}. Le llega como una tarea nueva; la verás en «Trabajo y avisos».`);
+    } catch (e) { alert(`No se pudo: ${e.message}`); }
+    await cargarRevisor();
+    avisarCambio();
   }
 
   async function abrirArchivo(ruta) {
@@ -282,6 +376,7 @@
     if (!caja || caja.hidden) return;
     if (estado && estado.comentarios.length && !confirm(`Tienes ${estado.comentarios.length} comentario(s) sin enviar. ¿Cerrar y perderlos?`)) return;
     caja.hidden = true;
+    clearTimeout(estado && estado.sondeo);
     limpiarModelos();
     avisarCambio();
   }
@@ -292,7 +387,7 @@
     const punto = (d.puntos || []).find((x) => x.id === Number(puntoId));
     if (!punto) throw new Error('ese turno ya no está en la lista de versiones');
     const caja = construir();
-    estado = { projectId, punto, archivo: null, comentarios: [], enLinea: false, alCambiar };
+    estado = { projectId, punto, archivo: null, comentarios: [], enLinea: false, alCambiar, revisor: null, sondeo: null };
     caja.classList.toggle('rv-movil', sinEditor());
     $r('.rv-ayuda', caja).textContent = movil()
       ? 'Vista de solo lectura. Para comentar línea a línea, ábrelo en el PC.'
@@ -300,9 +395,12 @@
         ? 'Vista de solo lectura: entrando por HTTP el editor de diferencias no funciona. Para comentar línea a línea, entra por la dirección HTTPS.'
         : 'Pulsa el número de una línea para dejarle un comentario. «Enviar comentarios» se los manda todos juntos al especialista.';
     $r('.rv-unificado', caja).hidden = true;
+    $r('.rv-aviso', caja).hidden = true;
     $r('.rv-editor', caja).hidden = sinEditor();
     caja.hidden = false;
     pintarBarra(); pintarLista(); pintarComentarios();
+    $r('.rv-revisor', caja).innerHTML = '';
+    cargarRevisor();
     if (sinEditor()) return pintarUnificado();
     if (punto.archivos.length) abrirArchivo(punto.archivos[0].ruta);
   }

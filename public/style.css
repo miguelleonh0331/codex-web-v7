@@ -1855,3 +1855,29 @@ body.con-editor{overflow:hidden}
 .revision .vs-letra{display:inline-block;width:1.1rem;text-align:center;font-weight:700}
 .revision .vs-A{color:#3fb950}.revision .vs-M{color:#d29922}.revision .vs-B{color:#f85149}
 .rv-barra button:disabled{opacity:.45;cursor:not-allowed;filter:grayscale(.6)}
+/* Especialista revisor (fase 4) */
+.rv-revisor{padding:.4rem .7rem;border-bottom:1px solid var(--line);font-size:.8rem;max-height:34vh;overflow:auto}
+.rv-revisor:empty{display:none}
+.rv-rev-cab{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}
+.rv-rev-cab button{font-size:.75rem;padding:.2rem .6rem}
+.rv-rev-estado{flex:1;min-width:12rem}
+.rv-rev-en_cola{color:#79c0ff}.rv-rev-error,.rv-rev-sin_cupo{color:#ff9b9b}.rv-rev-mal_formada,.rv-rev-omitida{color:#ffb020}
+.rv-crudo{margin:.4rem 0 0;padding:.4rem .6rem;background:var(--bg2);border:1px solid var(--line);border-radius:6px;white-space:pre-wrap;word-break:break-word;font:12px/1.4 ui-monospace,monospace;max-height:20vh;overflow:auto}
+.rv-hallazgos{list-style:none;margin:.4rem 0 0;padding:0;display:flex;flex-direction:column;gap:.3rem}
+.rv-hallazgo{display:flex;align-items:baseline;gap:.5rem;flex-wrap:wrap;padding:.3rem .4rem;border:1px solid var(--line);border-radius:6px}
+.rv-h-enviado,.rv-h-ignorado{opacity:.6}
+.rv-grav{font-size:.7rem;white-space:nowrap}
+.rv-h-ir{font:12px ui-monospace,monospace;padding:0 .3rem;background:transparent;border:0;color:var(--accent);cursor:pointer;text-decoration:underline}
+.rv-h-texto{flex:1;min-width:14rem}
+.rv-h-acciones{display:flex;gap:.3rem}.rv-h-acciones button{font-size:.72rem;padding:.15rem .5rem}
+.rv-h-hecho{font-size:.72rem;color:var(--muted,#8b949e)}
+.rv-sin{margin-top:.3rem}
+.rv-n-hallazgo{color:#ffb020}
+.rv-glifo-hallazgo::before{content:"⚠";font-size:12px}
+.rv-g-alta::before{color:#ff6b6b}.rv-g-media::before{color:#ffb020}.rv-g-baja::before{color:#e3b341}
+.rv-linea-hallazgo.rv-l-alta{background:rgba(255,107,107,.13)}.rv-linea-hallazgo.rv-l-media{background:rgba(255,176,32,.10)}.rv-linea-hallazgo.rv-l-baja{background:rgba(227,179,65,.07)}
+.vs-revisor{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem .6rem;font-size:.8rem;margin:0 0 .6rem;padding:.4rem .5rem;border:1px solid var(--line);border-radius:8px}
+.vs-revisor select{font-size:.78rem}
+.vs-revisor-ayuda{font-size:.7rem;width:100%}
+.vs-rev-hallazgos{color:#ffb020;border-color:#ffb020}.vs-rev-grave{color:#ff6b6b;border-color:#ff6b6b}
+.vs-rev-r-en_cola{color:#79c0ff;border-color:#79c0ff}.vs-rev-r-error,.vs-rev-r-sin_cupo{color:#ff9b9b}

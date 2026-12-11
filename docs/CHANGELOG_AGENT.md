@@ -1,5 +1,12 @@
 # Cambios de agentes
 
+## 2026-12-11 — Plan de productividad, fase 4: especialista revisor
+
+- Arriba de «Versiones» se elige quién revisa y si lo hace «a mano» (botón «Pedir revisión» en la revisión del turno) o «automático» (tras cada turno con cambios). Conviene un especialista con otro modelo que el autor.
+- La revisión es un turno de modo `revision`: la misma jaula de solo lectura que el modo plan, Claude con `--permission-mode plan` / Codex en `read-only`, y el puente cerrado. Recibe solo el diff del turno (hasta 60 KB) y la lista de archivos tocados, y responde con un JSON fijo `{resumen, hallazgos:[{gravedad, archivo, linea, explicacion}]}`. Si no es ese JSON, se guarda y se enseña como texto.
+- Los hallazgos salen en la revisión del turno (gravedad, archivo:línea que lleva a la línea, explicación) con «Enviar al autor» (una tarea para quien hizo el turno), «Ignorar» y «Enviar los N al autor»; marcados con ⚠ en la lista de archivos y en el editor. En «Versiones» y en el botón del chat, «⚠ N hallazgos» antes de que lo abras. Jefe Maestro recibe un aviso al terminar cada revisión.
+- Sin bucles: la corrección que sale de unos hallazgos no se vuelve a revisar sola; un especialista no se revisa a sí mismo. Antes de lanzar, respeta el tope de gasto diario y el del proyecto y la ventana de uso del proveedor; si no hay cupo, no revisa y lo dice.
+- Tablas `revisiones` y `hallazgos`, columnas `projects.revisor_id`/`revisor_modo`; rutas `/api/revisor`, `/api/puntos/pedir-revision`, `/api/puntos/hallazgos`, `/api/puntos/hallazgo`. Pruebas en `test/revisor.test.js` (la de punta a punta, con la jaula, solo en Linux).
 ## 2026-12-11 — Plan de productividad, fase 3: revisar los cambios de cada especialista
 
 - Cada turno que cambió archivos tiene «🔍 Revisar cambios (N)» en «Versiones» y debajo de su respuesta en el chat. Se abre un editor de diferencias (Monaco, dos columnas o en línea) con la lista de archivos (A/M/B; binarios y grandes solo con tamaño).

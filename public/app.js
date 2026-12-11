@@ -4529,13 +4529,62 @@ function filaPunto(p, ocupado, todos = []) {
     <div class="vs-cab"><span class="caritas">${caraDe(p.agent_id, p.agent_name || '?')} <b>${escapeHtml(p.agent_name || 'Especialista')}</b></span>
       <span class="muted">#${p.id} · ${fechaCorta(p.created_at)}</span></div>
     <div class="vs-n">${p.n} ${p.n === 1 ? 'archivo cambiado' : 'archivos cambiados'}
-      <span class="vs-rev vs-rev-${p.revision || 'pendiente'}">${{ aprobado: '✓ revisado', descartado: '✕ descartado' }[p.revision] || 'sin revisar'}</span></div>${lista}${simult}
+      <span class="vs-rev vs-rev-${p.revision || 'pendiente'}">${{ aprobado: '✓ revisado', descartado: '✕ descartado' }[p.revision] || 'sin revisar'}</span>${chipRevisor(p.revisor)}</div>${lista}${simult}
     <div class="vs-botones">
       <button type="button" class="vs-revisar" data-vs-revisar="${p.id}" title="Ver qué cambió, comentar líneas, aprobar o descartar este turno">🔍 Revisar cambios (${p.n})</button>
       <button type="button" data-vs-volver="${p.id}" data-vs-cual="antes"${dis} title="Dejar TODO el proyecto como estaba antes de este turno (también deshace lo posterior)">↶ Volver a antes de este turno</button>
       <button type="button" data-vs-volver="${p.id}" data-vs-cual="despues"${dis} title="Dejar TODO el proyecto como quedó al terminar este turno">Volver a como quedó</button>
     </div>
   </div>`;
+}
+
+// Especialista revisor (fase 4): estado de su revision en cada turno.
+function chipRevisor(r) {
+  if (!r) return '';
+  if (r.pendientes) return ` <span class="vs-rev vs-rev-hallazgos${r.altas ? ' vs-rev-grave' : ''}" title="Hallazgos del revisor sin decidir">⚠ ${r.pendientes} ${r.pendientes === 1 ? 'hallazgo' : 'hallazgos'}</span>`;
+  const TXT = { en_cola: '🔍 revisando…', hecha: '🔍 revisor: sin pendientes', mal_formada: '🔍 respuesta sin formato', error: '🔍 revisión fallida', sin_cupo: '🔍 sin cupo', omitida: '🔍 sin revisar (autor)' };
+  return TXT[r.estado] ? ` <span class="vs-rev vs-rev-r-${r.estado}">${TXT[r.estado]}</span>` : '';
+}
+
+// Arriba de «Versiones»: quien revisa y si lo hace solo tras cada turno.
+let revisorEspecialistas = { proyecto: null, lista: [] };
+function barraRevisor(cfg) {
+  if (!cfg) return '';
+  const lista = revisorEspecialistas.proyecto === pisoActual ? revisorEspecialistas.lista : (cfg.revisor ? [cfg.revisor] : []);
+  const opciones = ['<option value="">— nadie —</option>']
+    .concat(lista.map((a) => `<option value="${escapeHtml(a.id)}"${a.id === cfg.revisorId ? ' selected' : ''}>${escapeHtml(a.name)}${a.modelo ? ` · ${escapeHtml(a.modelo)}` : a.proveedor ? ` · ${escapeHtml(a.proveedor)}` : ''}</option>`));
+  return `<div class="vs-revisor">
+    <label>🔍 Revisor <select data-vs-revisor title="Quién revisa los turnos de los demás (solo lectura)">${opciones.join('')}</select></label>
+    <label><select data-vs-revisor-modo title="«a mano»: botón «Pedir revisión»; «automático»: tras cada turno con cambios">
+      <option value="mano"${cfg.modo !== 'auto' ? ' selected' : ''}>a mano</option>
+      <option value="auto"${cfg.modo === 'auto' ? ' selected' : ''}>automático</option></select></label>
+    <span class="muted vs-revisor-ayuda">Mejor uno con otro modelo que el autor (créalo con «+ Nuevo especialista»).</span>
+  </div>`;
+}
+
+function enlazarBarraRevisor(box) {
+  const sel = box.querySelector('[data-vs-revisor]');
+  const modo = box.querySelector('[data-vs-revisor-modo]');
+  if (!sel || !modo) return;
+  const projectId = pisoActual;
+  // La lista completa de especialistas se pide aparte (una vez por proyecto).
+  if (revisorEspecialistas.proyecto !== projectId) {
+    api(`/api/revisor?projectId=${encodeURIComponent(projectId)}`).then((d) => {
+      revisorEspecialistas = { proyecto: projectId, lista: d.especialistas || [] };
+      if (pisoActual === projectId && sel.isConnected) sel.outerHTML = barraRevisor(d).match(/<select data-vs-revisor [^>]*>[\s\S]*?<\/select>/)[0];
+      const nuevo = box.querySelector('[data-vs-revisor]');
+      if (nuevo) nuevo.onchange = guardar;
+    }).catch(() => { /* se queda con lo que hay */ });
+  }
+  async function guardar() {
+    const s = box.querySelector('[data-vs-revisor]');
+    try {
+      await api('/api/revisor', { method: 'POST', body: JSON.stringify({ projectId, revisorId: s.value || null, modo: modo.value }) });
+    } catch (e) { alert(`No se pudo guardar el revisor: ${e.message}`); }
+    pintarVersiones(true);
+  }
+  sel.onchange = guardar;
+  modo.onchange = guardar;
 }
 
 async function pintarVersiones(forzar = false) {
@@ -4554,10 +4603,11 @@ async function pintarVersiones(forzar = false) {
   }
   const aviso = (d.ocupado ? `<div class="vs-aviso">${escapeHtml(d.ocupado)} está trabajando: para volver atrás, espera a que termine.</div>` : '')
     + (d.sinRevisar ? `<div class="vs-sin-revisar">🔍 <b>${d.sinRevisar}</b> ${d.sinRevisar === 1 ? 'turno sin revisar' : 'turnos sin revisar'}</div>` : '');
-  box.innerHTML = aviso + (d.puntos.length
+  box.innerHTML = barraRevisor(d.revisor) + aviso + (d.puntos.length
     ? d.puntos.map((p) => filaPunto(p, !!d.ocupado, d.puntos)).join('')
     : '<p class="muted">Historial activo. Todavía ningún turno ha cambiado archivos del proyecto: cuando pase, aparecerá aquí.</p>')
     + '<p class="muted vs-pie">Se guardan los puntos de los últimos 14 días o los 200 más recientes. Lo que ignora git (.env, node_modules…) nunca se toca.</p>';
+  enlazarBarraRevisor(box);
   box.querySelectorAll('[data-vs-volver]').forEach((b) => { b.onclick = () => volverAPunto(Number(b.dataset.vsVolver), b.dataset.vsCual); });
   box.querySelectorAll('[data-vs-revisar]').forEach((b) => { b.onclick = () => revisarTurno(Number(b.dataset.vsRevisar)); });
 }
@@ -4594,7 +4644,7 @@ async function actualizarBotonesRevision(forzar) {
       fila.appendChild(b);
     }
     const marca = { aprobado: ' · ✓ revisado', descartado: ' · ✕ descartado' }[punto.revision] || '';
-    b.textContent = `🔍 Revisar cambios (${punto.n} ${punto.n === 1 ? 'archivo' : 'archivos'})${marca}`;
+    b.textContent = `🔍 Revisar cambios (${punto.n} ${punto.n === 1 ? 'archivo' : 'archivos'})${marca}${punto.revisor && punto.revisor.pendientes ? ` · ⚠ ${punto.revisor.pendientes} del revisor` : punto.revisor && punto.revisor.estado === 'en_cola' ? ' · revisando…' : ''}`;
     b.onclick = () => revisarTurno(punto.id);
   }
 }

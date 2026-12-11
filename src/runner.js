@@ -287,16 +287,16 @@ function runTurn(cfg, agent, turn, rutaLog, onEvento, onProceso) {
     // escribir lo que el propio CLI necesita para vivir (su espacio, su HOME,
     // la sesion y su /tmp). Sin jaula no se lanza: un plan que «no deberia
     // escribir» pero podria no es un modo plan.
-    if (turn.modo === 'plan') {
+    if (turn.modo === 'plan' || turn.modo === 'revision') {
       if (!agent.project || !jaula.disponible()) {
-        return resolve({ ok: false, error: 'El modo plan necesita la jaula de solo lectura y aquí no está disponible: no se lanza el turno para no arriesgar cambios.' });
+        return resolve({ ok: false, error: `El ${turn.modo === 'revision' ? 'revisor' : 'modo plan'} necesita la jaula de solo lectura y aquí no está disponible: no se lanza el turno para no arriesgar cambios.` });
       }
       const tmpTurno = path.join(agent.workspace, '.tmp');
       try { fs.rmSync(tmpTurno, { recursive: true, force: true }); fs.mkdirSync(tmpTurno, { recursive: true }); } catch { /* lo dira el propio CLI */ }
       const proyecto = [agent.project.ruta_principal, ...(agent.projectPaths || []).map((r) => r.ruta)];
       comando = jaula.encerrar([agent.workspace, agent.home, agent.project.session_dir], bin, plan.args,
         { tmpDir: tmpTurno, soloLectura: proyecto });
-      if (rutaLog) { try { fs.appendFileSync(rutaLog, '\n==== MODO PLAN: turno de solo lectura ====\n'); } catch { /* no tumba el turno */ } }
+      if (rutaLog) { try { fs.appendFileSync(rutaLog, `\n==== ${turn.modo === 'revision' ? 'REVISION' : 'MODO PLAN'}: turno de solo lectura ====\n`); } catch { /* no tumba el turno */ } }
     } else if (agent.project && !agent.esArquitecto) {
       if (!jaula.disponible()) {
         // No se miente: si la jaula no se puede montar, se avisa y se deja

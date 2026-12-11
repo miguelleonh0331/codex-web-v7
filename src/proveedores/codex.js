@@ -115,7 +115,7 @@ module.exports = {
       // Modo plan: segunda capa sobre la jaula. «exec resume» no admite -s,
       // pero si -c; probado en zynervox (codex-cli 0.166): dentro de la jaula
       // el sandbox de Codex lee el proyecto y niega toda escritura.
-      ...(turn.modo === 'plan'
+      ...(turn.modo === 'plan' || turn.modo === 'revision'
         ? ['-c', 'sandbox_mode="read-only"', '-c', 'approval_policy="never"']
         : ['--dangerously-bypass-approvals-and-sandbox']),
       '--skip-git-repo-check',

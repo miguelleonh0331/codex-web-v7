@@ -293,6 +293,37 @@ CREATE TABLE IF NOT EXISTS puntos (
 );
 CREATE INDEX IF NOT EXISTS idx_puntos_proyecto ON puntos(project_id, id);
 
+-- Fase 4: revisiones del especialista revisor y sus hallazgos.
+CREATE TABLE IF NOT EXISTS revisiones (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  project_id  TEXT NOT NULL,
+  punto_id    INTEGER NOT NULL,
+  revisor_id  TEXT,
+  turn_id     INTEGER,
+  automatica  INTEGER NOT NULL DEFAULT 0,
+  estado      TEXT NOT NULL,             -- en_cola | hecha | mal_formada | error | sin_cupo
+  resumen     TEXT,
+  texto       TEXT,                      -- respuesta tal cual (si no era JSON valido)
+  motivo      TEXT,
+  created_at  TEXT NOT NULL,
+  ended_at    TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_revisiones_punto ON revisiones(punto_id, id);
+CREATE TABLE IF NOT EXISTS hallazgos (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  revision_id  INTEGER NOT NULL,
+  punto_id     INTEGER NOT NULL,
+  gravedad     TEXT NOT NULL,            -- alta | media | baja
+  ruta         TEXT,
+  linea        INTEGER,
+  texto        TEXT NOT NULL,
+  estado       TEXT NOT NULL DEFAULT 'pendiente', -- pendiente | enviado | ignorado
+  task_id      TEXT,
+  created_at   TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_hallazgos_punto ON hallazgos(punto_id, id);
+CREATE INDEX IF NOT EXISTS idx_hallazgos_tarea ON hallazgos(task_id);
+
 CREATE INDEX IF NOT EXISTS idx_agents_project ON agents(project_id, archived);
 CREATE INDEX IF NOT EXISTS idx_paths_project ON project_paths(project_id);
 CREATE INDEX IF NOT EXISTS idx_services_project ON project_services(project_id);
@@ -328,7 +359,10 @@ const COLUMNAS_NUEVAS = [
   ['turns', 'modelo', 'TEXT'],
   // Revision de un turno (fase 3): null = sin revisar | 'aprobado' | 'descartado'.
   ['puntos', 'revision', 'TEXT'],
-  ['puntos', 'revisado_at', 'TEXT']
+  ['puntos', 'revisado_at', 'TEXT'],
+  // Fase 4: especialista revisor por proyecto ('mano' | 'auto').
+  ['projects', 'revisor_id', 'TEXT'],
+  ['projects', 'revisor_modo', 'TEXT']
 ];
 
 function migrar(db) {
@@ -813,7 +847,7 @@ class Store {
   }
 
   updateProject(id, fields) {
-    const allowed = ['proveedor', 'max_turnos', 'tope_gasto', 'archived'];
+    const allowed = ['proveedor', 'max_turnos', 'tope_gasto', 'archived', 'revisor_id', 'revisor_modo'];
     const keys = Object.keys(fields);
     const fuera = keys.filter((k) => !allowed.includes(k));
     if (fuera.length) throw new Error(`campos no permitidos en updateProject: ${fuera.join(', ')}`);
@@ -1108,7 +1142,7 @@ class Store {
       .run(agentId, prompt, origin, mailboxId, chainId, hop, now());
     const id = Number(info.lastInsertRowid);
     const channel = conversationId || this.workflow.channel(agentId, mailboxId ? { mailbox_id: mailboxId } : null, origin === 'peer' ? 'peer' : 'user');
-    this.db.prepare('UPDATE turns SET conversation_id=?,task_id=?,modo=? WHERE id=?').run(channel, taskId, modo === 'plan' ? 'plan' : null, id);
+    this.db.prepare('UPDATE turns SET conversation_id=?,task_id=?,modo=? WHERE id=?').run(channel, taskId, modo === 'plan' || modo === 'revision' ? modo : null, id);
     this.event('turn.queued', agentId, { turn_id: id, origin });
     return id;
   }
@@ -1210,6 +1244,11 @@ class Store {
         (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0) || null,
         proveedor || null, modelo || null, now(), id);
     if (turn) this.workflow.finish(turn, status, result, error);
+    // Turno del especialista revisor (fase 4): sus hallazgos se guardan aqui,
+    // el unico sitio por el que pasan todos los finales (bien, error, parado).
+    if (turn && turn.modo === 'revision' && this.revisor) {
+      try { this.revisor.alTerminar(turn, status, result, error); } catch (e) { this.event('revisor.error', turn.agent_id, { turn_id: id, error: e.message }); }
+    }
   }
 
   /**

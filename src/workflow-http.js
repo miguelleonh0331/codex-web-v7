@@ -13,6 +13,7 @@ async function internal({ req, res, url, store, readBody, json }) {
     // Modo plan: solo se puede mirar la lista de tareas. Lo demas tiene efectos
     // (delegar, cerrar, ejecutar como root) y espera a que el usuario apruebe.
     if (turn.modo === 'plan' && body.operation !== 'task_list') throw new Error('Modo plan: este turno es de solo lectura. Escribe el plan; se ejecutará cuando el usuario lo apruebe.');
+    if (turn.modo === 'revision') throw new Error('Revisión: este turno es de solo lectura. Responde solo con el JSON de hallazgos.');
     const wf = store.workflow;
     let out;
     if (body.operation === 'task_list') out = wf.list(actor.project_id);

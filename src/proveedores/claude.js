@@ -76,7 +76,7 @@ module.exports = {
       // que es la unica forma de saber cuando se reinicia la ventana.
       '--output-format', 'stream-json', '--verbose',
       // Modo plan: segunda capa sobre la jaula (el CLI tampoco intenta editar).
-      '--permission-mode', turn.modo === 'plan' ? 'plan' : 'bypassPermissions',
+      '--permission-mode', turn.modo === 'plan' || turn.modo === 'revision' ? 'plan' : 'bypassPermissions',
       '--mcp-config', mcpFile,
       '--append-system-prompt', systemPrompt
     ];

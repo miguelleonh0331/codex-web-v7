@@ -17,6 +17,28 @@ async function main() {
     const r = await fetch(config.V4_API + path, { method:'POST',headers:{'content-type':'application/json','x-v4-bridge-token':config.V4_BRIDGE_TOKEN},body:JSON.stringify(body) });
     if (!r.ok) throw new Error(await r.text()); return r.json();
   }
+  // Revisor (test/revisor.test.js): intenta escribir el archivo revisado (debe
+  // fallar: solo lectura) y responde con el JSON de hallazgos. «REVISOR_MAL»
+  // en las diferencias hace que responda texto sin formato.
+  if (/FORMATO DE RESPUESTA DEL REVISOR/.test(prompt)) {
+    const raiz = (prompt.match(/en la carpeta (.+)\.\nArchivos tocados/) || [])[1];
+    const ruta = (prompt.match(/Archivos tocados \(\d+\):\n- (\S+)/) || [])[1];
+    let escritura = 'sin probar';
+    if (raiz && ruta) {
+      try { fs.appendFileSync(require('node:path').join(raiz, ruta), 'escrito por el revisor\n'); escritura = 'ESCRIBIO'; }
+      catch (e) { escritura = e.code || e.message; }
+    }
+    let salida;
+    if (/REVISOR_MAL/.test(prompt)) salida = 'No he podido revisarlo bien, lo siento.';
+    else {
+      const hallazgos = /FALLO_EVIDENTE/.test(prompt)
+        ? [{ gravedad: 'alta', archivo: ruta, linea: 1, explicacion: `FALLO_EVIDENTE en la línea 1. PUNTO_TEST:${require('node:path').join(raiz, ruta)}=corregido` }]
+        : [];
+      salida = 'Aquí va mi revisión:\n```json\n' + JSON.stringify({ resumen: `Revisión de prueba (escritura: ${escritura}; permission-mode: ${args[args.indexOf('--permission-mode') + 1] || 'sin'})`, hallazgos }) + '\n```';
+    }
+    console.log(JSON.stringify({ type: 'result', result: salida, session_id: 'fixture-session' }));
+    return;
+  }
   // Modo plan (test/plan.test.js): intenta escribir, delegar y escribir a
   // otro agente; todo debe fallar. Devuelve como plan lo que ocurrio.
   const destino = (prompt.match(/PLAN_TEST_ESCRIBE:(\S+)/) || [])[1];

@@ -416,7 +416,7 @@ class Orchestrator {
     if (ev.type === 'assistant') {
       for (const b of ev.message?.content || []) {
         if (b.type === 'tool_use') this.store.workflow.output(agent.id, turn.id, 'command', `${b.name}\n${JSON.stringify(b.input || {})}`);
-        if (b.type === 'tool_use' && b.name === 'ExitPlanMode' && turn.modo === 'plan' && b.input && b.input.plan) this.planes.set(turn.id, String(b.input.plan));
+        if (b.type === 'tool_use' && b.name === 'ExitPlanMode' && (turn.modo === 'plan' || turn.modo === 'revision') && b.input && b.input.plan) this.planes.set(turn.id, String(b.input.plan));
       }
     } else if (ev.type === 'user') {
       for (const b of ev.message?.content || []) {
@@ -638,7 +638,9 @@ class Orchestrator {
     const raizProyecto = agent.project && agent.project.ruta_principal;
     let puntoAntes = null;
     const simultaneos = new Set();
-    if (raizProyecto) {
+    // Los turnos de solo lectura (plan, revision) no cambian nada: si algo
+    // cambiara mientras, seria de otro especialista y no se les atribuye.
+    if (raizProyecto && turn.modo !== 'plan' && turn.modo !== 'revision') {
       try {
         if (await gitProyecto.esRepo(raizProyecto)) {
           puntoAntes = await gitProyecto.foto(raizProyecto, `antes del turno ${turn.id} (${agent.name})`);
@@ -716,6 +718,11 @@ class Orchestrator {
           });
           await gitProyecto.fijarPunto(raizProyecto, id, puntoAntes.commit, despues.commit);
           this.store.event('punto.creado', agent.id, { turn_id: turn.id, punto: id, n: archivos.length });
+          // Revision automatica (fase 4), sin esperar: el turno termina igual.
+          if (this.store.revisor) {
+            this.store.revisor.alCrearPunto(id, turn)
+              .catch((e) => this.store.event('revisor.error', agent.id, { punto: id, error: e.message }));
+          }
         }
       } catch (e) {
         this.store.event('puntos.error', agent.id, { turn_id: turn.id, fase: 'despues', error: e.message });
@@ -807,7 +814,7 @@ class Orchestrator {
       if (out.sessionId) this.store.updateAgent(agent.id, { session_id: out.sessionId });
       // Turno de plan: si Claude entrego el plan con su herramienta de plan
       // (ExitPlanMode), ese es el plan; si no, el texto final.
-      const textoTurno = turn.modo === 'plan' ? (this.planes.get(turn.id) || out.text) : out.text;
+      const textoTurno = turn.modo === 'plan' || turn.modo === 'revision' ? (this.planes.get(turn.id) || out.text) : out.text;
       this.planes.delete(turn.id);
       this.store.addMessage(agent.id, 'assistant', textoTurno || '(sin texto)', {
         turn_id: turn.id, cost: out.cost, num_turns: out.numTurns,

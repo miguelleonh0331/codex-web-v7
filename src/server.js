@@ -45,6 +45,8 @@ const uso = require('./uso');
 const cfg = load();
 const store = new Store(cfg.dbPath);
 const orq = new Orchestrator(cfg, store);
+const { Revisor } = require('./revisor');
+const revisor = new Revisor(store, cfg);
 avance.iniciar(cfg);
 
 // Las sesiones conectadas desde la ventana de un proyecto tambien son
@@ -723,7 +725,7 @@ async function api(req, res, url) {
       let b = {};
       try { b = await readBody(req); } catch { /* la ruta respondera el error */ }
       const quien = b.agentId || b.from || b.createdBy || b.arquitectoId;
-      if (quien && store.db.prepare("SELECT 1 FROM turns WHERE agent_id=? AND status='running' AND modo='plan' LIMIT 1").get(String(quien))) {
+      if (quien && store.db.prepare("SELECT 1 FROM turns WHERE agent_id=? AND status='running' AND modo IN ('plan','revision') LIMIT 1").get(String(quien))) {
         return json(res, 200, { status: 'blocked', reason: 'modo plan: este turno es de solo lectura; se hará cuando el usuario apruebe el plan', error: 'modo plan: solo lectura' });
       }
     }
@@ -2205,12 +2207,30 @@ async function api(req, res, url) {
     const proyecto = proyectoDePeticion(url.searchParams.get('projectId'));
     if (!proyecto) return json(res, 400, { error: 'indica projectId' });
     const historial = !!proyecto.ruta_principal && await gitProyecto.esRepo(proyecto.ruta_principal);
-    return json(res, 200, { historial, ocupado: orq.proyectoOcupado(proyecto.id), sinRevisar: store.puntosSinRevisar(proyecto.id), puntos: store.listarPuntos(proyecto.id, 100) });
+    const rev = revisor.resumen(proyecto.id);
+    const puntos = store.listarPuntos(proyecto.id, 100).map((x) => ({ ...x, revisor: rev.get(x.id) || null }));
+    return json(res, 200, { historial, ocupado: orq.proyectoOcupado(proyecto.id), sinRevisar: store.puntosSinRevisar(proyecto.id), revisor: revisor.config(proyecto.id), puntos });
   }
 
   // Revision de un turno (fase 3): diferencias, aprobar, descartar solo ese
   // turno y devolver comentarios por linea al especialista que lo hizo.
-  if (p.startsWith('/api/puntos/') && ['/api/puntos/archivo', '/api/puntos/unificado', '/api/puntos/revisar', '/api/puntos/descartar', '/api/puntos/comentarios'].includes(p)) {
+  // Especialista revisor (fase 4): quien revisa y si lo hace solo.
+  if (p === '/api/revisor' && (m === 'GET' || m === 'POST')) {
+    const body = m === 'POST' ? await readBody(req) : {};
+    const proyecto = proyectoDePeticion(m === 'POST' ? body.projectId : url.searchParams.get('projectId'));
+    if (!proyecto) return json(res, 400, { error: 'indica projectId' });
+    try {
+      const conf = m === 'POST'
+        ? revisor.configurar(proyecto.id, { revisorId: body.revisorId, modo: body.modo })
+        : revisor.config(proyecto.id);
+      const especialistas = store.listAgents(proyecto.id).filter((a) => !a.archived)
+        .map((a) => ({ id: a.id, name: a.name, proveedor: a.proveedor || proyecto.proveedor, modelo: a.model || null }));
+      return json(res, 200, { ...conf, especialistas });
+    } catch (e) { return json(res, 400, { error: e.message }); }
+  }
+
+  if (p.startsWith('/api/puntos/') && ['/api/puntos/archivo', '/api/puntos/unificado', '/api/puntos/revisar', '/api/puntos/descartar', '/api/puntos/comentarios',
+    '/api/puntos/pedir-revision', '/api/puntos/hallazgos', '/api/puntos/hallazgo'].includes(p)) {
     const body = m === 'POST' ? await readBody(req) : {};
     const q = (k) => (m === 'POST' ? body[k] : url.searchParams.get(k));
     const proyecto = proyectoDePeticion(q('projectId'));
@@ -2226,6 +2246,21 @@ async function api(req, res, url) {
       }
       if (p === '/api/puntos/unificado' && m === 'GET') {
         return json(res, 200, await gitProyecto.diffUnificado(raiz, punto.antes, punto.despues));
+      }
+      if (p === '/api/puntos/hallazgos' && m === 'GET') {
+        return json(res, 200, { ...revisor.estadoDe(punto.id), config: revisor.config(proyecto.id) });
+      }
+      if (p === '/api/puntos/pedir-revision' && m === 'POST') {
+        try { return json(res, 200, await revisor.pedir(proyecto.id, punto.id)); }
+        catch (e) { return json(res, 400, { error: e.message }); }
+      }
+      if (p === '/api/puntos/hallazgo' && m === 'POST') {
+        const ids = (Array.isArray(body.ids) ? body.ids : [body.ids]).filter((x) => revisor.hallazgosDe(proyecto.id, x).some((h) => h.punto_id === punto.id));
+        try {
+          if (body.accion === 'enviar') return json(res, 200, { ok: true, ...revisor.enviar(proyecto.id, ids) });
+          if (body.accion === 'ignorar') return json(res, 200, { ok: true, ...revisor.ignorar(proyecto.id, ids) });
+          return json(res, 400, { error: 'accion: «enviar» o «ignorar»' });
+        } catch (e) { return json(res, 400, { error: e.message }); }
       }
       if (p === '/api/puntos/revisar' && m === 'POST') {
         store.revisarPunto(punto.id, body.accion === 'reabrir' ? null : 'aprobado');

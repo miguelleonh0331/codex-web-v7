@@ -117,15 +117,15 @@ Tamaño: mediano. Depende de: fase 3.
 
 Qué verá el usuario: en la revisión de un turno aparecen, además de los tuyos, los hallazgos del revisor (gravedad, archivo, línea, explicación), con «Enviar al autor» o «Ignorar».
 
-- [ ] Nuevo papel «Revisor» por proyecto: se elige qué especialista hace de revisor, o uno nuevo con un modelo distinto al del autor.
-- [ ] Modos:
+- [x] Nuevo papel «Revisor» por proyecto: se elige qué especialista hace de revisor, o uno nuevo con un modelo distinto al del autor.
+- [x] Modos:
   - «a mano»: botón «Pedir revisión»;
   - «automático»: después de cada turno con cambios.
   - Se elige por proyecto.
-- [ ] El revisor corre en modo de solo lectura (la misma jaula de la fase 2) y recibe solo las diferencias y los archivos tocados. Responde en un formato fijo (JSON) para poder pintar los hallazgos.
-- [ ] Sin bucles infinitos: como mucho una ronda automática de revisión y corrección por turno. Lo demás lo decides tú.
-- [ ] Cuenta en el uso y respeta los límites del proyecto. Si no queda cupo, no revisa y lo dice.
-- [ ] Pruebas con proveedor falso: hallazgos bien pintados; «Enviar al autor» genera su turno; respuesta mal formada mostrada como texto sin romper nada.
+- [x] El revisor corre en modo de solo lectura (la misma jaula de la fase 2) y recibe solo las diferencias y los archivos tocados. Responde en un formato fijo (JSON) para poder pintar los hallazgos.
+- [x] Sin bucles infinitos: como mucho una ronda automática de revisión y corrección por turno. Lo demás lo decides tú.
+- [x] Cuenta en el uso y respeta los límites del proyecto. Si no queda cupo, no revisa y lo dice.
+- [x] Pruebas con proveedor falso: hallazgos bien pintados; «Enviar al autor» genera su turno; respuesta mal formada mostrada como texto sin romper nada.
 
 Hecho cuando: un cambio con un error evidente sale marcado por el revisor antes de que tú lo veas.
 
