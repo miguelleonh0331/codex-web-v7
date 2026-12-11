@@ -14,6 +14,7 @@
 | `src/auth.js` | 175 | Login OAuth de Claude Code (pegar un código) |
 | `src/auth-codex.js` | 171 | Login *device code* de Codex CLI |
 | `src/session.js` | 65 | Lee/recupera `.credentials.json` — **propiedad compartida con Datos** |
+| `src/cuentas-backup.js` | 191 | Backup cifrado de una sesión del baúl: exportar/importar (C-20) |
 
 ---
 
@@ -117,6 +118,31 @@ Esta función la llama **el orquestador**, en la rama 2 de salida de `execute`, 
 
 ---
 
+## `cuentas-backup.js` — backup y migración de una sesión del baúl
+
+Lógica pura (sin base ni rutas), probada en `test/cuentas-backup.test.js`.
+
+| Función | Qué hace |
+| --- | --- |
+| `exportar({proveedor, archivos, meta}, frase)` | async; valida frase (≥ 12), proveedor y que `archivos` sea exactamente el archivo de credencial de ese proveedor con JSON dentro; cifra `{archivos}` con AES-256-GCM, clave scrypt (N=2^15, r=8, p=1), salt 16 B e IV 12 B aleatorios; metadatos en claro como AAD. Tope 256 KB |
+| `importar(json, frase)` | async; acepta texto u objeto; valida tamaño, formato, versión, proveedor, parámetros scrypt (≤ 64 MiB de memoria), base64; descifra. Frase mala o archivo tocado → `ERROR_DESCIFRAR`, el mismo mensaje en ambos casos |
+| `nombreDescarga(proveedor, etiqueta)` | `sesion-<proveedor>-<etiqueta limpia>-<AAAA-MM-DD>.json` |
+
+Rutas (detrás de `authOk`, como todo `/api/cuentas`; formato y reglas en **C-20**):
+
+- `POST /api/cuentas/:id/exportar` `{frase}` → el JSON cifrado con `Content-Disposition:
+  attachment`. Si la cuenta está `asignada`, lee la credencial del `session_dir` del proyecto
+  (`cuentas.dirCredencialVigente`); si no hay credencial, 400.
+- `POST /api/cuentas/importar` `{archivo, frase}` → 201 `{cuenta, conectada, aviso}`. Cuenta
+  nueva siempre; escribe con `cuentas.escribirCredencial` (tmp + 0600 + rename).
+
+UI: «Descargar backup» en cada cuenta libre o asignada y «Importar backup» junto a «Crear
+sesión» (`public/orquestador.js`). Avisa siempre de no usar la sesión en dos servidores a la
+vez y de que el archivo es una credencial; si la página no va por HTTPS, también de que viaja
+sin cifrar por la red.
+
+---
+
 ## Contrato — PUEDO
 
 - Añadir flujos de login para un proveedor nuevo, siguiendo el patrón de estos dos.
@@ -138,6 +164,8 @@ Esta función la llama **el orquestador**, en la rama 2 de salida de `execute`, 
 - **Loguear, devolver por API o persistir el `id_token` de Codex.**
 - **Verificar la firma del JWT y usarlo para autorizar algo.** Se decodifica solo para
   mostrar; si algún día hace falta autorizar con él, es un diseño nuevo, no un ajuste.
+- **Exportar una credencial sin cifrar**, poner la frase en la URL o registrarla, o
+  importar sobre una cuenta existente (C-20).
 - **Mover la sesión de Codex al home del agente.** `CODEX_HOME` es compartido por piso a
   propósito: una sola sesión para todos sus especialistas.
 

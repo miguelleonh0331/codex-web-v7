@@ -41,6 +41,31 @@ function copiarCredencial(proveedor, origenDir, destinoDir) {
   return { ok: true };
 }
 
+/** Escribe una credencial recibida (importar un backup): tmp + chmod 0600 + rename, como copiarCredencial. */
+function escribirCredencial(nombre, destinoDir, contenido) {
+  fs.mkdirSync(destinoDir, { recursive: true });
+  const destino = path.join(destinoDir, path.basename(nombre));
+  const tmp = destino + '.nuevo';
+  fs.writeFileSync(tmp, contenido, { mode: 0o600 });
+  fs.chmodSync(tmp, 0o600);
+  fs.renameSync(tmp, destino);
+}
+
+/**
+ * Carpeta con la credencial MAS RECIENTE de la cuenta: si esta asignada, la
+ * del proyecto (alli se renueva el token mientras trabaja; mismo criterio
+ * que liberar); si no, la carpeta propia de la cuenta.
+ */
+function dirCredencialVigente(store, cuenta) {
+  if (cuenta.estado === 'asignada' && cuenta.project_id) {
+    const proyecto = store.getProject(cuenta.project_id);
+    if (proyecto && fs.existsSync(archivoCredencial(cuenta.proveedor, proyecto.session_dir))) {
+      return { dir: proyecto.session_dir, origen: 'proyecto' };
+    }
+  }
+  return { dir: cuenta.session_dir, origen: 'baul' };
+}
+
 /** Datos minimos (email, plan) segun el estado que ya saben dar auth.js/auth-codex.js. */
 async function datosDeCuenta(cfg, cuenta) {
   const cfgC = cfgDeCuenta(cfg, cuenta);
@@ -96,4 +121,4 @@ function liberar(store, cuenta) {
   return { ok: true };
 }
 
-module.exports = { cfgDeCuenta, datosDeCuenta, asignar, liberar, archivoCredencial };
+module.exports = { cfgDeCuenta, datosDeCuenta, asignar, liberar, archivoCredencial, escribirCredencial, dirCredencialVigente };
