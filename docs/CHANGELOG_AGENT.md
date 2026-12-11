@@ -1,5 +1,10 @@
 # Cambios de agentes
 
+## 2026-12-11 — Gráfico de gasto de 7 días más grande
+
+- En la tarjeta «Gasto hoy», las barras de los 7 días ocupaban 46×16 px en la esquina. Ahora ocupan la parte derecha de la tarjeta de arriba abajo (38 % del ancho, máx. 150 px), con barras más anchas y el SVG estirado al hueco (`preserveAspectRatio="none"`). El título y «7 días $…» se limitan al 61 % para no pisarlas. Caché `v4-shell-v36`.
+- Validación: recorrido local a 1280×760 con los importes del usuario ($2.92 hoy, $10.57 en 7 días): sin texto cortado.
+
 ## 2026-12-11 — Las sesiones conectadas desde un proyecto entran en el baúl
 
 - Antes, conectar Claude o Codex desde la ventana «Proveedor de modelo» de un proyecto solo dejaba la credencial en la carpeta de sesión del proyecto: no aparecía en el baúl, no se podía reasignar ni exportar y el widget no veía su cuenta. Ahora `cuentas.registrarDelProyecto` la da de alta en el baúl, asignada a ese proyecto, con copia de la credencial en `<dataDir>/cuentas/<id>/session`. Nombre por defecto: el correo de la cuenta.

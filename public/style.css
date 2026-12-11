@@ -1762,3 +1762,7 @@ body.con-editor{overflow:hidden}
 .panel-asa b{font-size:1rem;line-height:1}
 .panel-asa:hover{padding-right:.7rem;filter:brightness(1.15)}
 @media (min-width:901px){body.sin-panel:not(.con-editor) .panel-asa{display:flex}}
+/* Grafico de 7 dias de gasto: ocupa la mitad derecha de la tarjeta, de arriba abajo */
+.pp-barras{top:.55rem;right:.6rem;bottom:auto;width:38%;max-width:150px;height:calc(100% - 1.1rem)}
+.pp-barras rect{opacity:.55}
+.pp-ind:has(.pp-barras) .pp-sub,.pp-ind:has(.pp-barras) .pp-tit{max-width:61%}

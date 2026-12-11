@@ -4184,11 +4184,11 @@ function panelEscribir(texto, { final = true } = {}) {
 
 function panelBarras(dias) {
   const max = Math.max(...dias.map((d) => d.usd), 0.01);
-  const w = 8;
-  const h = 22;
-  return `<svg class="pp-barras" viewBox="0 0 ${dias.length * (w + 2)} ${h}" aria-hidden="true">${dias.map((d, k) => {
-    const alto = Math.max(1.5, (d.usd / max) * h);
-    return `<rect x="${k * (w + 2)}" y="${h - alto}" width="${w}" height="${alto}" rx="1.5" class="${k === dias.length - 1 ? 'hoy' : ''}"><title>${escapeHtml(d.dia)}: $${d.usd.toFixed(2)}</title></rect>`;
+  const w = 10;           // se estira al hueco de la tarjeta (preserveAspectRatio none)
+  const h = 40;
+  return `<svg class="pp-barras" viewBox="0 0 ${dias.length * (w + 3) - 3} ${h}" preserveAspectRatio="none" aria-hidden="true">${dias.map((d, k) => {
+    const alto = Math.max(2.5, (d.usd / max) * (h - 1));
+    return `<rect x="${k * (w + 3)}" y="${h - alto}" width="${w}" height="${alto}" rx="1" class="${k === dias.length - 1 ? 'hoy' : ''}"><title>${escapeHtml(d.dia)}: $${d.usd.toFixed(2)}</title></rect>`;
   }).join('')}</svg>`;
 }
 
