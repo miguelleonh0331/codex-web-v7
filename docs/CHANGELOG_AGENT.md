@@ -7,6 +7,7 @@
 - «Aprobar» marca el turno como revisado. «Descartar este turno» devuelve solo sus archivos a como estaban (`restaurar` con `solo`). Si algo posterior cambió alguno de esos archivos, no toca nada y dice cuáles. Antes guarda el estado actual, así que también se deshace desde «Versiones».
 - «N turnos sin revisar» en la fila «Historial» del panel del proyecto y arriba de «Versiones». En el móvil, la revisión es el diff en línea de solo lectura, con Aprobar y Descartar.
 - API: `GET /api/puntos/archivo`, `GET /api/puntos/unificado`, `POST /api/puntos/revisar`, `/descartar` y `/comentarios`; columnas `puntos.revision` y `revisado_at`. Pruebas en `test/revision.test.js`.
+- Tras probarla en zynervox: entrando por HTTP (sin contexto seguro) Monaco pinta mal el diff, así que ahí se usa la vista en línea con un aviso; «Cargando el editor de diferencias…» mientras llega Monaco; los botones desactivados se ven apagados; textos en singular («su archivo», «se cambió uno de sus archivos»).
 ## 2026-12-11 — Plan de productividad, fase 2: modo plan
 
 - Botón 📝 «Planear primero» en el compositor (se queda puesto; «Enviar» pasa a decir «Planear»). La tarea sale con un turno de **solo lectura** que termina en un plan; en el chat aparece con una tarjeta «Aprobar y ejecutar», «Pedir cambios» (con comentario) y «Cancelar». También llega como aviso a «Trabajo y avisos» y a LILIT; cerrarlo a mano desde el panel lo cancela.

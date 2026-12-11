@@ -2267,7 +2267,7 @@ async function api(req, res, url) {
           }
           if (conflictos.length) {
             return json(res, 409, { error: 'conflicto', conflictos,
-              mensaje: `Después de este turno se cambiaron ${conflictos.length} de sus archivos. Descartarlo borraría también esos cambios, así que no se ha tocado nada.` });
+              mensaje: `Después de este turno ${conflictos.length === 1 ? 'se cambió uno de sus archivos. Descartarlo borraría también ese cambio' : `se cambiaron ${conflictos.length} de sus archivos. Descartarlo borraría también esos cambios`}, así que no se ha tocado nada.` });
           }
           const rutas = delTurno.map((c) => c.ruta);
           const r = await gitProyecto.restaurar(raiz, punto.antes, { actual: ahora.commit, solo: rutas });

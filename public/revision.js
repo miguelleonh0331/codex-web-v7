@@ -28,6 +28,9 @@
   }
   const qs = (extra = {}) => new URLSearchParams({ projectId: estado.projectId, id: String(estado.punto.id), ...extra }).toString();
   const movil = () => (typeof esMovil === 'function' ? esMovil() : window.innerWidth < 800);
+  // Entrando por HTTP (sin contexto seguro) Monaco pinta mal el diff: sin
+  // numeros de linea ni colores. Ahi se usa la vista en linea, como en el movil.
+  const sinEditor = () => movil() || !window.isSecureContext;
 
   function construir() {
     let caja = $r('#revision');
@@ -88,13 +91,13 @@
     const e = $r('.rv-estado', caja);
     e.textContent = ESTADOS[p.revision] || 'Sin revisar';
     e.className = `rv-estado rv-${p.revision || 'pendiente'}`;
-    $r('.rv-modo', caja).hidden = movil();
+    $r('.rv-modo', caja).hidden = sinEditor();
     $r('.rv-modo', caja).textContent = estado.enLinea ? '⇆ Dos columnas' : '⇆ En línea';
     $r('.rv-aprobar', caja).disabled = p.revision === 'aprobado' || p.revision === 'descartado';
     $r('.rv-descartar', caja).disabled = p.revision === 'descartado';
     const n = estado.comentarios.length;
     const enviar = $r('.rv-enviar', caja);
-    enviar.hidden = movil();
+    enviar.hidden = sinEditor();
     enviar.disabled = !n;
     enviar.textContent = `Enviar comentarios (${n})`;
   }
@@ -109,7 +112,7 @@
         <span class="vs-letra vs-${l}">${l}</span><span class="rv-ruta">${esc(a.ruta)}</span>${n ? `<span class="rv-n">💬${n}</span>` : ''}</button>`;
     }).join('') + (estado.punto.n > estado.punto.archivos.length ? `<p class="muted">… y ${estado.punto.n - estado.punto.archivos.length} sin listar</p>` : '');
     lista.querySelectorAll('.rv-archivo').forEach((b) => { b.onclick = () => abrirArchivo(b.dataset.ruta); });
-    lista.hidden = movil();
+    lista.hidden = sinEditor();
   }
 
   function pintarComentarios() {
@@ -201,7 +204,10 @@
     }
     editor.hidden = false;
     let ed;
+    // La primera vez Monaco tarda unos segundos en llegar: que no parezca vacio.
+    if (!diff) { aviso.textContent = 'Cargando el editor de diferencias…'; aviso.hidden = false; }
     try { ed = await asegurarEditor(); } catch (e) { aviso.textContent = `No se pudo abrir el editor: ${e.message}`; aviso.hidden = false; return; }
+    aviso.hidden = true;
     if (estado.archivo !== ruta) return;
     limpiarModelos();
     decoraciones = null;
@@ -243,13 +249,13 @@
     const p = estado.punto;
     const QUE = { A: 'se borra', M: 'vuelve a como estaba', T: 'vuelve a como estaba', D: 'se recupera' };
     const lineas = p.archivos.slice(0, 15).map((a) => `  ${QUE[a.estado] || 'vuelve a como estaba'}: ${a.ruta}`).join('\n');
-    if (!confirm(`Descartar el turno #${p.turn_id || p.id} de ${p.agent_name || 'este especialista'}.\n\nSolo se tocan sus ${p.n} ${p.n === 1 ? 'archivo' : 'archivos'}:\n${lineas}${p.n > 15 ? `\n  … y ${p.n - 15} más` : ''}\n\nEl resto del proyecto se queda como está. Antes se guarda el estado actual: se puede deshacer desde «Versiones».`)) return;
+    if (!confirm(`Descartar el turno #${p.turn_id || p.id} de ${p.agent_name || 'este especialista'}.\n\n${p.n === 1 ? 'Solo se toca su archivo' : `Solo se tocan sus ${p.n} archivos`}:\n${lineas}${p.n > 15 ? `\n  … y ${p.n - 15} más` : ''}\n\nEl resto del proyecto se queda como está. Antes se guarda el estado actual: se puede deshacer desde «Versiones».`)) return;
     try {
       const r = await pedir('/api/puntos/descartar', { projectId: estado.projectId, id: p.id });
       p.revision = 'descartado';
       pintarBarra();
       avisarCambio();
-      alert(`Turno descartado: ${r.escritos} ${r.escritos === 1 ? 'archivo devuelto' : 'archivos devueltos'} a como estaban, ${r.borrados} ${r.borrados === 1 ? 'borrado' : 'borrados'}.`);
+      alert(`Turno descartado: ${r.escritos === 1 ? '1 archivo devuelto a como estaba' : `${r.escritos} archivos devueltos a como estaban`}, ${r.borrados} ${r.borrados === 1 ? 'borrado' : 'borrados'}.`);
     } catch (e) {
       const c = e.datos && e.datos.conflictos;
       if (c) alert(`${e.message}\n\n${c.slice(0, 15).map((x) => `  ${x}`).join('\n')}${c.length > 15 ? `\n  … y ${c.length - 15} más` : ''}\n\nSi quieres deshacerlo todo, usa «Volver a antes de este turno» en «Versiones».`);
@@ -287,15 +293,17 @@
     if (!punto) throw new Error('ese turno ya no está en la lista de versiones');
     const caja = construir();
     estado = { projectId, punto, archivo: null, comentarios: [], enLinea: false, alCambiar };
-    caja.classList.toggle('rv-movil', movil());
+    caja.classList.toggle('rv-movil', sinEditor());
     $r('.rv-ayuda', caja).textContent = movil()
       ? 'Vista de solo lectura. Para comentar línea a línea, ábrelo en el PC.'
-      : 'Pulsa el número de una línea para dejarle un comentario. «Enviar comentarios» se los manda todos juntos al especialista.';
+      : !window.isSecureContext
+        ? 'Vista de solo lectura: entrando por HTTP el editor de diferencias no funciona. Para comentar línea a línea, entra por la dirección HTTPS.'
+        : 'Pulsa el número de una línea para dejarle un comentario. «Enviar comentarios» se los manda todos juntos al especialista.';
     $r('.rv-unificado', caja).hidden = true;
-    $r('.rv-editor', caja).hidden = movil();
+    $r('.rv-editor', caja).hidden = sinEditor();
     caja.hidden = false;
     pintarBarra(); pintarLista(); pintarComentarios();
-    if (movil()) return pintarUnificado();
+    if (sinEditor()) return pintarUnificado();
     if (punto.archivos.length) abrirArchivo(punto.archivos[0].ruta);
   }
 

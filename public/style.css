@@ -1854,3 +1854,4 @@ body.con-editor{overflow:hidden}
 .msg .msg-revisar{display:block;margin:.35rem 0 .1rem;font-size:.75rem;padding:.2rem .6rem}
 .revision .vs-letra{display:inline-block;width:1.1rem;text-align:center;font-weight:700}
 .revision .vs-A{color:#3fb950}.revision .vs-M{color:#d29922}.revision .vs-B{color:#f85149}
+.rv-barra button:disabled{opacity:.45;cursor:not-allowed;filter:grayscale(.6)}
