@@ -8,6 +8,7 @@ const cliVivo = require('./cli-vivo');
 const avance = require('./avance');
 const proveedores = require('./proveedores');
 const guardia = require('./guardia');
+const gitProyecto = require('./git');
 const sesion = require('./session');
 
 /** Resume la llamada a una herramienta en una linea legible. */
@@ -72,6 +73,9 @@ class Orchestrator {
     this.store = store;
     this.timer = null;
     this.active = new Map();   // turnId -> agentId
+    // Proyectos con una vuelta atras en curso: no arranca ningun turno suyo
+    // hasta que termine (fase 1 de docs/PLAN_PRODUCTIVIDAD.md).
+    this.restaurando = new Set();
     this.reintentados = new Set();   // turnos que ya se reintentaron tras recuperar la sesion
     this.procesos = new Map();       // turnId -> proceso en marcha, para poder pararlo
     // agentId -> valor de ctx_visto cuando se compacto por umbral. Impide
@@ -112,6 +116,26 @@ class Orchestrator {
   }
 
   get busy() { return this.active.size; }
+
+  /** Nombres de los otros especialistas del mismo proyecto con un turno en marcha. */
+  otrosDelProyecto(agent) {
+    const out = [];
+    for (const aid of new Set(this.active.values())) {
+      if (aid === agent.id) continue;
+      const a = this.store.getAgent(aid);
+      if (a && a.project_id === agent.project_id) out.push(a.name);
+    }
+    return out;
+  }
+
+  /** ¿Hay algun turno en marcha en este proyecto? */
+  proyectoOcupado(projectId) {
+    for (const aid of new Set(this.active.values())) {
+      const a = this.store.getAgent(aid);
+      if (a && a.project_id === projectId) return a.name;
+    }
+    return null;
+  }
 
   async tick() {
     if (this.stopping) return;
@@ -251,6 +275,7 @@ class Orchestrator {
       const cola = empatados.find(c => proyectos.indexOf(c.proyecto) > ultimo) || empatados[0];
       const turn = cola.candidatos.shift();
       if ([...this.active.values()].includes(turn.agent_id)) continue;
+      if (this.restaurando.has(cola.proyecto.id)) continue;
       const agent = this.store.getAgent(turn.agent_id);
       if (!agent || agent.archived) continue;
       if (!this.compactarSiHaceFalta(turn, agent)) this.execute(turn, agent);
@@ -604,6 +629,23 @@ class Orchestrator {
 
     const log = path.join(this.cfg.logsDir, `${agent.id}.log`);
 
+    // Punto de restauracion (fase 1 de docs/PLAN_PRODUCTIVIDAD.md): foto de
+    // los archivos del proyecto antes del turno, si tiene historial git. Un
+    // fallo aqui nunca impide el turno: solo se pierde ese punto.
+    const raizProyecto = agent.project && agent.project.ruta_principal;
+    let puntoAntes = null;
+    const simultaneos = new Set();
+    if (raizProyecto) {
+      try {
+        if (await gitProyecto.esRepo(raizProyecto)) {
+          puntoAntes = await gitProyecto.foto(raizProyecto, `antes del turno ${turn.id} (${agent.name})`);
+          this.otrosDelProyecto(agent).forEach((n) => simultaneos.add(n));
+        }
+      } catch (e) {
+        this.store.event('puntos.error', agent.id, { turn_id: turn.id, fase: 'antes', error: e.message });
+      }
+    }
+
     // Foto de las rutas protegidas antes de empezar. Si el especialista toca
     // algo ahi, se sabra al terminar y se podra deshacer.
     let foto = null;
@@ -651,6 +693,28 @@ class Orchestrator {
         }
       } catch (e) {
         this.store.event('guardia.error', agent.id, { turn_id: turn.id, error: e.message });
+      }
+    }
+
+    // Y su pareja: foto despues del turno. Solo queda registrado si cambio
+    // algo. Se hace pase lo que pase (un turno cortado a medias es cuando
+    // mas falta hace poder volver atras).
+    if (puntoAntes) {
+      try {
+        const despues = await gitProyecto.foto(raizProyecto, `despues del turno ${turn.id} (${agent.name})`);
+        if (despues.tree !== puntoAntes.tree) {
+          const archivos = await gitProyecto.cambiosEntre(raizProyecto, puntoAntes.commit, despues.commit);
+          this.otrosDelProyecto(agent).forEach((n) => simultaneos.add(n));
+          const id = this.store.registrarPunto({
+            projectId: agent.project.id, turnId: turn.id, agentId: agent.id, tipo: 'turno',
+            antes: puntoAntes.commit, despues: despues.commit, archivos,
+            detalle: simultaneos.size ? { simultaneos: [...simultaneos] } : null
+          });
+          await gitProyecto.fijarPunto(raizProyecto, id, puntoAntes.commit, despues.commit);
+          this.store.event('punto.creado', agent.id, { turn_id: turn.id, punto: id, n: archivos.length });
+        }
+      } catch (e) {
+        this.store.event('puntos.error', agent.id, { turn_id: turn.id, fase: 'despues', error: e.message });
       }
     }
 

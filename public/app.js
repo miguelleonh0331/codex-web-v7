@@ -1100,6 +1100,7 @@ async function renderPanel() {
   // para saber si un comando sigue vivo.
   await refrescarAvance(active === 'avance');
   if (active === 'avance') return;
+  if (active === 'versiones') return pintarVersiones();
   if (active === 'salida') return refrescarActividad(false);
 
   if (active === 'mailbox') {
@@ -1485,7 +1486,7 @@ document.querySelectorAll('.tab').forEach((t) => {
   t.onclick = () => {
     document.querySelectorAll('.tab').forEach((x) => x.classList.remove('active'));
     t.classList.add('active');
-    ['avance', 'mailbox', 'salida', 'claims', 'vault', 'guardia', 'lilit', 'gasto', 'activity'].forEach((n) => { $(`#tab-${n}`).hidden = n !== t.dataset.tab; });
+    ['avance', 'versiones', 'mailbox', 'salida', 'claims', 'vault', 'guardia', 'lilit', 'gasto', 'activity'].forEach((n) => { $(`#tab-${n}`).hidden = n !== t.dataset.tab; });
     renderPanel();
   };
 });
@@ -4361,6 +4362,95 @@ async function pintarHistorial(box, projectId) {
     } catch (e) { alert(`No se pudo activar el historial: ${e.message}`); }
     pintarHistorial(box, projectId);
   };
+}
+
+// ------------------------------------------------------------ versiones
+//
+// Pestaña «Versiones» (fase 1 de docs/PLAN_PRODUCTIVIDAD.md): un punto por
+// cada turno que cambio archivos del proyecto, con «Volver a antes de este
+// turno» y «Volver a como quedó». Antes de volver se guarda el estado
+// actual, asi que toda vuelta atras se puede deshacer.
+
+let versionesPedido = 0;
+let versionesProyecto = null;
+const VS_ESTADO = { A: ['nuevo', 'A'], M: ['cambiado', 'M'], D: ['borrado', 'B'], T: ['cambiado', 'M'] };
+
+function fechaCorta(iso) {
+  const d = new Date(iso);
+  const hoy = new Date();
+  const hora = d.toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' });
+  return d.toDateString() === hoy.toDateString() ? `hoy ${hora}` : `${d.toLocaleDateString('es', { day: 'numeric', month: 'short' })} ${hora}`;
+}
+
+function filaPunto(p, ocupado, todos = []) {
+  const archivos = p.archivos.map((a) => {
+    const [txt, letra] = VS_ESTADO[a.estado] || VS_ESTADO.M;
+    return `<li><span class="vs-letra vs-${letra}" title="${txt}">${letra}</span> ${escapeHtml(a.ruta)}</li>`;
+  });
+  const lista = archivos.length <= 5
+    ? `<ul class="vs-archivos">${archivos.join('')}</ul>`
+    : `<ul class="vs-archivos">${archivos.slice(0, 4).join('')}</ul>
+       <details class="vs-mas"><summary>y ${p.n - 4} más</summary><ul class="vs-archivos">${archivos.slice(4).join('')}${p.n > p.archivos.length ? `<li class="muted">… (${p.n - p.archivos.length} sin listar)</li>` : ''}</ul></details>`;
+  const dis = ocupado ? ' disabled' : '';
+  if (p.tipo === 'restauracion') {
+    const det = p.detalle || {};
+    return `<div class="vs-punto vs-vuelta">
+      <div class="vs-cab"><span>↶ <b>${(todos.find((x) => x.id === det.destino) || {}).tipo === 'restauracion' && det.cual !== 'despues' ? 'Deshecha la vuelta atrás' : 'Vuelta atrás'}</b> ${(todos.find((x) => x.id === det.destino) || {}).tipo === 'restauracion' && det.cual !== 'despues' ? `#${det.destino}` : `al punto #${det.destino} (${det.cual === 'despues' ? 'como quedó' : 'antes del turno'})`}</span><span class="muted">#${p.id} · ${fechaCorta(p.created_at)}</span></div>
+      <div class="vs-n">${p.n} ${p.n === 1 ? 'archivo' : 'archivos'}</div>${lista}
+      <div class="vs-botones"><button type="button" data-vs-volver="${p.id}" data-vs-cual="antes"${dis} title="Dejar los archivos como estaban justo antes de esta vuelta atrás">Deshacer esta vuelta atrás</button></div>
+    </div>`;
+  }
+  const simult = p.detalle && p.detalle.simultaneos && p.detalle.simultaneos.length
+    ? `<div class="vs-aviso">⚠ A la vez trabajaba${p.detalle.simultaneos.length > 1 ? 'n' : ''}: ${p.detalle.simultaneos.map(escapeHtml).join(', ')}. Sus cambios pueden estar mezclados con estos.</div>` : '';
+  return `<div class="vs-punto">
+    <div class="vs-cab"><span class="caritas">${caraDe(p.agent_id, p.agent_name || '?')} <b>${escapeHtml(p.agent_name || 'Especialista')}</b></span>
+      <span class="muted">#${p.id} · ${fechaCorta(p.created_at)}</span></div>
+    <div class="vs-n">${p.n} ${p.n === 1 ? 'archivo cambiado' : 'archivos cambiados'}</div>${lista}${simult}
+    <div class="vs-botones">
+      <button type="button" data-vs-volver="${p.id}" data-vs-cual="antes"${dis} title="Dejar TODO el proyecto como estaba antes de este turno (también deshace lo posterior)">↶ Volver a antes de este turno</button>
+      <button type="button" data-vs-volver="${p.id}" data-vs-cual="despues"${dis} title="Dejar TODO el proyecto como quedó al terminar este turno">Volver a como quedó</button>
+    </div>
+  </div>`;
+}
+
+async function pintarVersiones(forzar = false) {
+  const box = $('#tab-versiones');
+  if (!box) return;
+  if (!pisoActual) { box.innerHTML = '<p class="muted">Elige un proyecto.</p>'; return; }
+  if (!forzar && versionesProyecto === pisoActual && Date.now() - versionesPedido < 8000) return;
+  versionesPedido = Date.now();
+  versionesProyecto = pisoActual;
+  let d;
+  try { d = await api(`/api/puntos?projectId=${encodeURIComponent(pisoActual)}`); } catch (e) { box.innerHTML = `<p class="muted">No se pudo leer: ${escapeHtml(e.message)}</p>`; return; }
+  if (!d.historial) {
+    box.innerHTML = `<p class="muted">Este proyecto no tiene historial. Actívalo en el panel del proyecto (chat de Jefe Maestro, fila «Historial»).
+      Desde entonces, antes y después de cada turno de un especialista se guarda un punto al que puedes volver.</p>`;
+    return;
+  }
+  const aviso = d.ocupado ? `<div class="vs-aviso">${escapeHtml(d.ocupado)} está trabajando: para volver atrás, espera a que termine.</div>` : '';
+  box.innerHTML = aviso + (d.puntos.length
+    ? d.puntos.map((p) => filaPunto(p, !!d.ocupado, d.puntos)).join('')
+    : '<p class="muted">Historial activo. Todavía ningún turno ha cambiado archivos del proyecto: cuando pase, aparecerá aquí.</p>')
+    + '<p class="muted vs-pie">Se guardan los puntos de los últimos 14 días o los 200 más recientes. Lo que ignora git (.env, node_modules…) nunca se toca.</p>';
+  box.querySelectorAll('[data-vs-volver]').forEach((b) => { b.onclick = () => volverAPunto(Number(b.dataset.vsVolver), b.dataset.vsCual); });
+}
+
+async function volverAPunto(id, cual) {
+  const projectId = pisoActual;
+  const cuerpo = (extra = {}) => JSON.stringify({ projectId, id, cual, ...extra });
+  let v;
+  try { v = await api('/api/puntos/vista', { method: 'POST', body: cuerpo() }); } catch (e) { return alert(`No se pudo preparar: ${e.message}`); }
+  if (v.ocupado) return alert(`${v.ocupado} está trabajando en este proyecto: espera a que termine o detenlo antes de volver atrás.`);
+  if (!v.n) return alert('Los archivos ya están exactamente así: no hay nada que cambiar.');
+  const QUE = { A: 'se recupera', M: 'cambia', T: 'cambia', D: 'se borra' };
+  const lineas = v.archivos.slice(0, 15).map((a) => `  ${QUE[a.estado] || 'cambia'}: ${a.ruta}`).join('\n');
+  const destino = cual === 'despues' ? `como quedó el punto #${id}` : `antes del punto #${id}`;
+  if (!confirm(`Volver a ${destino}.\n\nCambiarán ${v.n} ${v.n === 1 ? 'archivo' : 'archivos'}:\n${lineas}${v.n > 15 ? `\n  … y ${v.n - 15} más` : ''}\n\nAntes se guarda el estado actual: podrás deshacerlo desde esta misma lista. Lo que ignora git (.env, node_modules…) no se toca.`)) return;
+  try {
+    const r = await api('/api/puntos/volver', { method: 'POST', body: cuerpo() });
+    alert(`Hecho: ${r.escritos} ${r.escritos === 1 ? 'archivo reescrito' : 'archivos reescritos'}, ${r.borrados} ${r.borrados === 1 ? 'borrado' : 'borrados'}. Si no era esto, pulsa «Deshacer esta vuelta atrás».`);
+  } catch (e) { alert(`No se pudo volver atrás: ${e.message}`); }
+  pintarVersiones(true);
 }
 
 async function pintarPanelProyecto(forzar = false) {

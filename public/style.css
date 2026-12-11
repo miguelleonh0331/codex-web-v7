@@ -1782,3 +1782,17 @@ body.con-editor{overflow:hidden}
 /* Panel: historial git del proyecto (fase 0) */
 .pp-historial .pp-hist{display:flex;flex-wrap:wrap;align-items:center;gap:.35rem .6rem;font-size:.78rem;line-height:1.4}
 .pp-hist-ok{color:var(--ok,#3fb950);font-weight:600}
+/* Pestaña Versiones (fase 1) */
+.versiones .vs-punto{border:1px solid var(--border);border-radius:8px;padding:.55rem .65rem;margin:0 0 .55rem;background:var(--panel2,transparent)}
+.versiones .vs-vuelta{border-style:dashed}
+.versiones .vs-cab{display:flex;justify-content:space-between;align-items:center;gap:.5rem;font-size:.82rem}
+.versiones .vs-n{font-size:.76rem;color:var(--muted);margin:.3rem 0 .15rem}
+.versiones .vs-archivos{list-style:none;margin:0;padding:0;font:.74rem/1.45 var(--mono,monospace);word-break:break-all}
+.versiones .vs-letra{display:inline-block;width:1.1rem;text-align:center;border-radius:3px;font-weight:700;margin-right:.2rem}
+.versiones .vs-A{color:#3fb950}.versiones .vs-M{color:#d29922}.versiones .vs-B{color:#f85149}
+.versiones .vs-mas summary{cursor:pointer;font-size:.74rem;color:var(--muted)}
+.versiones .vs-aviso{font-size:.76rem;color:#d29922;margin:.35rem 0}
+.versiones .vs-botones{display:flex;flex-wrap:wrap;gap:.35rem;margin-top:.45rem}
+.versiones .vs-botones button{font-size:.74rem;padding:.25rem .55rem}
+.versiones .vs-pie{font-size:.72rem;margin-top:.6rem}
+.versiones .vs-cab .caritas{display:inline-flex;align-items:center;gap:.35rem}

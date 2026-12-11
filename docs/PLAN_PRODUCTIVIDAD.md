@@ -51,20 +51,20 @@ Tamaño: pequeño-mediano. Depende de: fase 0.
 
 Qué verá el usuario: una pestaña «Versiones» en la columna derecha, con una línea por turno: quién, cuándo, cuántos archivos cambió. Cada línea tiene el botón «Volver a este punto».
 
-- [ ] Antes y después de cada turno de un especialista en un proyecto con historial, una foto del estado de los archivos, junto a la de la Guardia.
-- [ ] La foto **no ensucia la rama del usuario ni su índice**:
+- [x] Antes y después de cada turno de un especialista en un proyecto con historial, una foto del estado de los archivos, junto a la de la Guardia.
+- [x] La foto **no ensucia la rama del usuario ni su índice**:
   - se guarda como un commit suelto, usando un índice temporal (`GIT_INDEX_FILE`);
-  - queda colgado de una referencia propia: `refs/codex-web/puntos/<turno>-antes` y `refs/codex-web/puntos/<turno>-despues`.
-- [ ] Si el turno no cambió nada, no se guarda el «después».
-- [ ] «Volver a este punto»:
+  - queda colgado de una referencia propia: `refs/codex-web/puntos/<id del punto>-antes` y `-despues` (solo la ve `git log --all`).
+- [x] Si el turno no cambió nada, no se guarda el «después».
+- [x] «Volver a este punto»:
   - primero guarda un punto del estado actual, para que el propio regreso se pueda deshacer;
   - después deja los archivos como estaban, borrando también los que se crearon después.
   - Pide confirmación con la lista de archivos que van a cambiar.
-- [ ] No se permite volver a un punto mientras un especialista está trabajando en ese proyecto.
-- [ ] Limpieza: se guardan los puntos de los últimos 14 días o los últimos 200 turnos, lo que sea más. Se puede configurar.
-- [ ] Pruebas: turno que crea, modifica y borra archivos, y vuelta atrás exacta; turno sin cambios; vuelta atrás que a su vez se deshace; rama y `git status` del usuario intactos.
+- [x] No se permite volver a un punto mientras un especialista está trabajando en ese proyecto. Además no arranca ningún turno del proyecto mientras dura la vuelta atrás.
+- [x] Limpieza cada 6 horas: se guarda un punto si tiene menos de 14 días o está entre los 200 más nuevos del proyecto. Los valores están fijos en el código (`src/server.js`, `limpiarPuntos`), no en la interfaz.
+- [x] Pruebas (`test/puntos.test.js`, 6): crear, modificar y borrar archivos y volver exacto (rama, índice, `git status` y lo ignorado intactos); bytes LF y CRLF exactos aunque git convierta finales de línea; turno sin cambios; vuelta atrás que se deshace; regla de limpieza; y de punta a punta con el servidor y un CLI falso (solo Linux: se ejecuta en zynervox).
 
-Hecho cuando: un especialista rompe un archivo a propósito y con un clic queda como antes, sin tocar el historial normal del proyecto.
+Hecho cuando: un especialista rompe un archivo a propósito y con un clic queda como antes, sin tocar el historial normal del proyecto. **Hecho en local el 2026-12-11** (recorrido real en la pestaña «Versiones»: volver a antes de un turno, deshacer la vuelta atrás y volver otra vez, con los archivos comprobados en disco). El turno se simuló igual que lo hace el orquestador; el turno real lo cubre la prueba de punta a punta en zynervox.
 
 ## Fase 2 — Punto 9: modo plan
 

@@ -1,5 +1,12 @@
 # Cambios de agentes
 
+## 2026-12-11 — Plan de productividad, fase 1: puntos de restauración
+
+- Antes y después de cada turno de un especialista, si el proyecto tiene historial git, el orquestador hace una foto de sus archivos (`src/git.js` `foto`: índice temporal `GIT_INDEX_FILE`, commit suelto, `core.autocrlf=false` para bytes exactos). Si cambió algo, queda un punto en la tabla `puntos` y en `refs/codex-web/puntos/<id>-antes|despues`. Anota qué otros especialistas trabajaban a la vez. Un fallo nunca impide el turno (evento `puntos.error`).
+- Pestaña «Versiones» (columna derecha): por turno, quién, cuándo y qué archivos (nuevo/cambiado/borrado), con «Volver a antes de este turno» y «Volver a como quedó». Antes de volver se ve la lista de archivos que cambian y se guarda el estado actual, así que cada vuelta atrás aparece en la lista con «Deshacer esta vuelta atrás». No se puede volver mientras un especialista trabaja en el proyecto, y no arranca ningún turno suyo mientras dura. Lo ignorado por git no se toca nunca; rama, índice y commits del usuario tampoco.
+- API: `GET /api/puntos`, `POST /api/puntos/vista`, `POST /api/puntos/volver`. Limpieza cada 6 h: se guarda lo de 14 días o los 200 más nuevos, lo que guarde más. Caché `v4-shell-v44`.
+- Validación: 6 pruebas en `test/puntos.test.js` (la de punta a punta, con servidor y CLI falso, solo en Linux); recorrido local con clics reales en «Versiones» (volver, deshacer, volver) y archivos comprobados en disco. Un fallo encontrado en el recorrido y corregido: con `core.autocrlf=true` (Windows) un archivo LF volvía como CRLF.
+
 ## 2026-12-11 — Plan de productividad, fase 0: historial git por proyecto
 
 - Nuevo `src/git.js` (git siempre ejecutado por el servidor, `execFile` con argumentos en lista, tiempo límite, `safe.directory`). `GET /api/historial?projectId` da el estado de la carpeta principal del proyecto; `POST /api/historial/activar` hace `git init` (rama `main`), crea `.gitignore` si falta (node_modules, .env, logs, dist, build, adjuntos) y el primer commit con autor propio «codex-web-v7 <app@codex-web-v7.local>».

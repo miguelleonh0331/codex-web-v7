@@ -212,6 +212,7 @@ try {
            el desplegable solo los pulsa. -->
       <select id="tab-select" class="tab-select" aria-label="Pestaña del panel"></select>
       <button class="tab active" data-tab="avance" title="Descargas, compilaciones, copias: cuánto llevan y si siguen vivas">Avance<span id="avance-cuenta" class="tab-cuenta" hidden></span></button>
+      <button class="tab" data-tab="versiones" title="Puntos de restauración: antes y después de cada turno que cambió archivos del proyecto">Versiones</button>
       <button class="tab" data-tab="mailbox">Entre agentes</button>
       <button class="tab" data-tab="salida">Salida</button>
       <button class="tab" data-tab="claims">Reservas</button>
@@ -224,6 +225,7 @@ try {
       <button id="panel-ocultar" class="expandir" title="Ocultar esta columna (el chat gana el espacio)" aria-label="Ocultar esta columna">⇥</button>
     </div>
     <div id="tab-avance" class="tab-body avance"></div>
+    <div id="tab-versiones" class="tab-body versiones" hidden></div>
     <div id="tab-mailbox" class="tab-body" hidden></div>
     <!-- Consola del CLI en vivo. La cabecera no se desplaza con el texto:
          el reloj de "sin novedad" es lo que dice si algo se atasco, y mirarlo

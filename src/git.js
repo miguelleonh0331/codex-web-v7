@@ -13,8 +13,8 @@
  * - safe.directory por llamada: el servicio puede no ser el dueño de la
  *   carpeta y git se negaria ("dubious ownership").
  *
- * Fase 0 de docs/PLAN_PRODUCTIVIDAD.md. Los puntos de restauracion, las
- * diferencias y la vuelta atras llegan en la fase 1.
+ * Fase 0 de docs/PLAN_PRODUCTIVIDAD.md (historial) y fase 1 (puntos de
+ * restauracion: foto, cambiosEntre, restaurar).
  */
 const fs = require('node:fs');
 const path = require('node:path');
@@ -41,9 +41,9 @@ const GITIGNORE = [
 // o no es del proyecto. Una aproximacion: basta para avisar de lo enorme.
 const NO_MEDIR = new Set(['.git', 'node_modules', 'dist', 'build', 'adjuntos']);
 
-function git(dir, args, { env = {}, timeout = TIMEOUT_MS } = {}) {
+function git(dir, args, { env = {}, timeout = TIMEOUT_MS, entrada = null } = {}) {
   return new Promise((resolve, reject) => {
-    execFile('git', ['-c', `safe.directory=${dir}`, '-C', dir, ...args], {
+    const hijo = execFile('git', ['-c', `safe.directory=${dir}`, '-C', dir, ...args], {
       timeout,
       maxBuffer: 32 * 1024 * 1024,
       encoding: 'utf8',
@@ -56,6 +56,7 @@ function git(dir, args, { env = {}, timeout = TIMEOUT_MS } = {}) {
       }
       resolve(stdout);
     });
+    if (entrada !== null) hijo.stdin.end(entrada);
   });
 }
 
@@ -148,4 +149,126 @@ async function iniciar(dir, { forzar = false, limite = LIMITE_AVISO } = {}) {
   return { creado: true, bytes, estado: await estado(real) };
 }
 
-module.exports = { git, estado, iniciar, medir, carpetaValida, AUTOR, GITIGNORE };
+
+// ------------------------------------------------------------------
+// Puntos de restauracion (fase 1 de docs/PLAN_PRODUCTIVIDAD.md).
+//
+// Una foto es un commit suelto con el estado de los archivos del proyecto
+// (lo que no ignora el .gitignore). Se hace con un indice TEMPORAL
+// (GIT_INDEX_FILE): ni la rama, ni el indice, ni el historial normal del
+// usuario cambian. Queda colgada de refs/codex-web/puntos/<id>-antes|despues
+// para que git no la borre; nada mas la ve salvo `git log --all`.
+// ------------------------------------------------------------------
+
+/** ¿Es `dir` la raiz de un repositorio? (mas ligero que estado()) */
+async function esRepo(dir) {
+  let real;
+  try { real = carpetaValida(dir); } catch { return false; }
+  try { return mismaRuta((await git(real, ['rev-parse', '--show-toplevel'])).trim(), real); } catch { return false; }
+}
+
+/** Ejecuta fn con un indice temporal (copia del real, para reutilizar su cache). */
+async function conIndiceTemporal(real, fn) {
+  const gitDir = (await git(real, ['rev-parse', '--absolute-git-dir'])).trim();
+  const tmp = path.join(gitDir, `codex-web-indice-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
+  try {
+    const idx = path.join(gitDir, 'index');
+    if (fs.existsSync(idx)) fs.copyFileSync(idx, tmp);
+    return await fn({ GIT_INDEX_FILE: tmp });
+  } finally {
+    fs.rmSync(tmp, { force: true });
+    fs.rmSync(`${tmp}.lock`, { force: true });
+  }
+}
+
+/** Foto del estado actual de los archivos: { commit, tree }. No toca rama ni indice. */
+async function foto(dir, mensaje = 'punto de restauracion') {
+  const real = carpetaValida(dir);
+  return conIndiceTemporal(real, async (env) => {
+    // autocrlf=false: la foto guarda los bytes tal cual y la vuelta atras los
+    // devuelve tal cual (con autocrlf=true, en Windows, un LF volvia como CRLF).
+    await git(real, ['-c', 'core.autocrlf=false', 'add', '-A'], { env });
+    const tree = (await git(real, ['write-tree'], { env })).trim();
+    let padre = null;
+    try { padre = (await git(real, ['rev-parse', '-q', '--verify', 'HEAD^{commit}'])).trim(); } catch { /* sin commits */ }
+    const args = ['-c', 'commit.gpgsign=false', 'commit-tree', tree, '-m', mensaje];
+    if (padre) args.push('-p', padre);
+    const commit = (await git(real, args, { env: entornoAutor() })).trim();
+    return { commit, tree };
+  });
+}
+
+const REF = (id, cual) => `refs/codex-web/puntos/${Number(id)}-${cual}`;
+
+/** Cuelga los commits de un punto de sus refs, para que sobrevivan a git gc. */
+async function fijarPunto(dir, id, antes, despues) {
+  const real = carpetaValida(dir);
+  if (antes) await git(real, ['update-ref', REF(id, 'antes'), antes]);
+  if (despues) await git(real, ['update-ref', REF(id, 'despues'), despues]);
+}
+
+/** Suelta las refs de un punto (limpieza). Los objetos los recoge git gc. */
+async function soltarPunto(dir, id) {
+  const real = carpetaValida(dir);
+  for (const cual of ['antes', 'despues']) {
+    await git(real, ['update-ref', '-d', REF(id, cual)]).catch(() => {});
+  }
+}
+
+/** Archivos que cambian de `a` a `b`: [{ estado: 'A'|'M'|'D'|'T', ruta }]. */
+async function cambiosEntre(dir, a, b) {
+  const real = carpetaValida(dir);
+  const salida = await git(real, ['diff-tree', '-r', '--no-renames', '--name-status', '-z', a, b]);
+  const partes = salida.split('\0').filter((x) => x !== '');
+  const out = [];
+  for (let i = 0; i + 1 < partes.length; i += 2) out.push({ estado: partes[i][0], ruta: partes[i + 1] });
+  return out;
+}
+
+/** Ruta absoluta de un archivo del proyecto, sin salirse de el. */
+function dentro(real, ruta) {
+  const p = path.resolve(real, ruta);
+  const rel = path.relative(real, p);
+  if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) throw new Error(`ruta fuera del proyecto: ${ruta}`);
+  return p;
+}
+
+/** Borra las carpetas que se quedaron vacias, subiendo hasta la raiz (sin incluirla). */
+function limpiarVacias(real, desde) {
+  let d = desde;
+  while (d && d.length > real.length && d.startsWith(real)) {
+    try { if (fs.readdirSync(d).length) break; fs.rmdirSync(d); } catch { break; }
+    d = path.dirname(d);
+  }
+}
+
+/**
+ * Deja los archivos del proyecto exactamente como en el commit `objetivo`:
+ * reescribe los que cambiaron y borra los que no existian entonces. Lo
+ * ignorado (.env, node_modules…) no se toca nunca. Rama e indice, tampoco.
+ * `actual` = foto del estado de ahora (si ya se tiene).
+ */
+async function restaurar(dir, objetivo, { actual = null } = {}) {
+  const real = carpetaValida(dir);
+  const ahora = actual || (await foto(real, 'estado antes de volver atras')).commit;
+  const cambios = await cambiosEntre(real, ahora, objetivo);
+  const borrar = cambios.filter((c) => c.estado === 'D').map((c) => c.ruta);
+  const escribir = cambios.filter((c) => c.estado !== 'D').map((c) => c.ruta);
+  for (const r of borrar) {
+    const p = dentro(real, r);
+    fs.rmSync(p, { force: true });
+    limpiarVacias(real, path.dirname(p));
+  }
+  if (escribir.length) {
+    escribir.forEach((r) => dentro(real, r));   // ninguna ruta puede salirse
+    await conIndiceTemporal(real, async (env) => {
+      await git(real, ['read-tree', objetivo], { env });
+      await git(real, ['-c', 'core.autocrlf=false', 'checkout-index', '-f', '-z', '--stdin'], { env, entrada: escribir.join('\0') });
+    });
+  }
+  return { escritos: escribir, borrados: borrar, cambios };
+}
+module.exports = {
+  git, estado, iniciar, medir, carpetaValida, AUTOR, GITIGNORE,
+  esRepo, foto, fijarPunto, soltarPunto, cambiosEntre, restaurar
+};

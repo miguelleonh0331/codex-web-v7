@@ -275,6 +275,24 @@ CREATE TABLE IF NOT EXISTS push_subs (
   created_at TEXT NOT NULL
 );
 
+-- Puntos de restauracion (fase 1 de docs/PLAN_PRODUCTIVIDAD.md): un turno que
+-- cambio archivos del proyecto, o una vuelta atras. antes/despues son commits
+-- sueltos colgados de refs/codex-web/puntos/<id>-antes|despues en el repo.
+CREATE TABLE IF NOT EXISTS puntos (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  project_id  TEXT NOT NULL,
+  turn_id     INTEGER,
+  agent_id    TEXT,
+  tipo        TEXT NOT NULL,             -- turno | restauracion
+  antes       TEXT NOT NULL,
+  despues     TEXT,
+  archivos    TEXT NOT NULL,             -- JSON [{estado,ruta}] (los 300 primeros)
+  n           INTEGER NOT NULL DEFAULT 0,
+  detalle     TEXT,                      -- JSON libre (simultaneos, destino…)
+  created_at  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_puntos_proyecto ON puntos(project_id, id);
+
 CREATE INDEX IF NOT EXISTS idx_agents_project ON agents(project_id, archived);
 CREATE INDEX IF NOT EXISTS idx_paths_project ON project_paths(project_id);
 CREATE INDEX IF NOT EXISTS idx_services_project ON project_services(project_id);
@@ -466,6 +484,45 @@ class Store {
       `INSERT INTO guardia (turn_id, agent_id, cambios, foto, created_at) VALUES (?,?,?,?,?)`)
       .run(turnId || null, agentId || null, JSON.stringify(cambios), foto, now());
     return Number(info.lastInsertRowid);
+  }
+
+  // ---------- puntos de restauracion (fase 1) ----------
+  registrarPunto({ projectId, turnId = null, agentId = null, tipo, antes, despues = null, archivos = [], detalle = null }) {
+    const info = this.db.prepare(
+      `INSERT INTO puntos (project_id, turn_id, agent_id, tipo, antes, despues, archivos, n, detalle, created_at)
+       VALUES (?,?,?,?,?,?,?,?,?,?)`)
+      .run(projectId, turnId, agentId, tipo, antes, despues, JSON.stringify(archivos.slice(0, 300)),
+        archivos.length, detalle ? JSON.stringify(detalle) : null, now());
+    return Number(info.lastInsertRowid);
+  }
+
+  /** Puntos de un proyecto, del mas nuevo al mas viejo, con el nombre del especialista. */
+  listarPuntos(projectId, limite = 100) {
+    return this.db.prepare(
+      `SELECT p.*, a.name AS agent_name FROM puntos p LEFT JOIN agents a ON a.id = p.agent_id
+       WHERE p.project_id = ? ORDER BY p.id DESC LIMIT ?`).all(projectId, limite)
+      .map((r) => ({ ...r, archivos: JSON.parse(r.archivos), detalle: r.detalle ? JSON.parse(r.detalle) : null }));
+  }
+
+  getPunto(id) {
+    const r = this.db.prepare('SELECT * FROM puntos WHERE id = ?').get(Number(id));
+    return r ? { ...r, archivos: JSON.parse(r.archivos), detalle: r.detalle ? JSON.parse(r.detalle) : null } : null;
+  }
+
+  /**
+   * Ids que sobran: se guarda un punto si esta entre los `minimo` mas nuevos
+   * O tiene menos de `dias` dias (lo que guarde mas).
+   */
+  puntosSobrantes(projectId, { minimo = 200, dias = 14 } = {}) {
+    const corte = new Date(Date.now() - dias * 86400000).toISOString();
+    return this.db.prepare(
+      `SELECT id FROM puntos WHERE project_id = ? AND created_at < ?
+         AND id NOT IN (SELECT id FROM puntos WHERE project_id = ? ORDER BY id DESC LIMIT ?)`)
+      .all(projectId, corte, projectId, minimo).map((r) => r.id);
+  }
+
+  borrarPunto(id) {
+    this.db.prepare('DELETE FROM puntos WHERE id = ?').run(Number(id));
   }
 
   incidentes(limite = 30) {

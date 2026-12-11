@@ -2177,6 +2177,56 @@ async function api(req, res, url) {
     } catch (e) { return json(res, 500, { error: e.message }); }
   }
 
+  // Puntos de restauracion (fase 1): lista, vista previa y vuelta atras.
+  if (p === '/api/puntos' && m === 'GET') {
+    const proyecto = proyectoDePeticion(url.searchParams.get('projectId'));
+    if (!proyecto) return json(res, 400, { error: 'indica projectId' });
+    const historial = !!proyecto.ruta_principal && await gitProyecto.esRepo(proyecto.ruta_principal);
+    return json(res, 200, { historial, ocupado: orq.proyectoOcupado(proyecto.id), puntos: store.listarPuntos(proyecto.id, 100) });
+  }
+  if ((p === '/api/puntos/vista' || p === '/api/puntos/volver') && m === 'POST') {
+    const body = await readBody(req);
+    const proyecto = proyectoDePeticion(body.projectId);
+    if (!proyecto) return json(res, 400, { error: 'indica projectId' });
+    const punto = store.getPunto(body.id);
+    if (!punto || punto.project_id !== proyecto.id) return json(res, 404, { error: 'ese punto no es de este proyecto' });
+    const cual = body.cual === 'despues' ? 'despues' : 'antes';
+    const objetivo = punto[cual];
+    if (!objetivo) return json(res, 400, { error: 'ese punto no tiene estado «después»' });
+    const raiz = proyecto.ruta_principal;
+    if (!raiz || !(await gitProyecto.esRepo(raiz))) return json(res, 400, { error: 'el proyecto no tiene historial activo' });
+
+    if (p === '/api/puntos/vista') {
+      try {
+        const ahora = await gitProyecto.foto(raiz, 'vista previa');
+        const archivos = await gitProyecto.cambiosEntre(raiz, ahora.commit, objetivo);
+        return json(res, 200, { archivos: archivos.slice(0, 300), n: archivos.length, ocupado: orq.proyectoOcupado(proyecto.id) });
+      } catch (e) { return json(res, 500, { error: e.message }); }
+    }
+
+    const ocupado = orq.proyectoOcupado(proyecto.id);
+    if (ocupado) return json(res, 409, { error: `${ocupado} está trabajando en este proyecto: espera a que termine o detenlo antes de volver atrás.` });
+    if (orq.restaurando.has(proyecto.id)) return json(res, 409, { error: 'ya hay una vuelta atrás en curso en este proyecto' });
+    orq.restaurando.add(proyecto.id);
+    try {
+      // Primero se guarda como esta ahora: la propia vuelta atras se puede deshacer.
+      const previo = await gitProyecto.foto(raiz, `antes de volver al punto ${punto.id} (${cual})`);
+      const r = await gitProyecto.restaurar(raiz, objetivo, { actual: previo.commit });
+      const nuevo = await gitProyecto.foto(raiz, `vuelta al punto ${punto.id} (${cual})`);
+      const id = store.registrarPunto({
+        projectId: proyecto.id, tipo: 'restauracion', antes: previo.commit, despues: nuevo.commit,
+        archivos: r.cambios, detalle: { destino: punto.id, cual, turno: punto.turn_id }
+      });
+      await gitProyecto.fijarPunto(raiz, id, previo.commit, nuevo.commit);
+      store.event('punto.restaurado', null, { project_id: proyecto.id, punto: punto.id, cual, nuevo: id, escritos: r.escritos.length, borrados: r.borrados.length });
+      return json(res, 200, { ok: true, punto: id, escritos: r.escritos.length, borrados: r.borrados.length });
+    } catch (e) {
+      return json(res, 500, { error: e.message });
+    } finally {
+      orq.restaurando.delete(proyecto.id);
+    }
+  }
+
   if (p === '/api/panel' && m === 'GET') {
     const datos = panelProyecto.panel(store, cfg, url.searchParams.get('projectId') || '', { teEspera: (a) => teEsperaAgente(a) });
     return datos ? json(res, 200, datos) : json(res, 404, { error: 'Proyecto no encontrado.' });
@@ -2698,6 +2748,29 @@ setTimeout(() => {
     codexUsage.actualizarTodos(cfg, store).catch((e) => console.error('[v4] codex_usage:', e.message));
   }, 10 * 60 * 1000).unref();
 }, 30000).unref();
+
+// Limpieza de puntos de restauracion: se guarda un punto si tiene menos de
+// 14 dias O esta entre los 200 mas nuevos del proyecto (lo que guarde mas).
+// Se sueltan sus refs y git recoge los objetos en su gc automatico.
+async function limpiarPuntos() {
+  for (const proyecto of store.listProjects(true)) {
+    const sobran = store.puntosSobrantes(proyecto.id, { minimo: 200, dias: 14 });
+    if (!sobran.length) continue;
+    const raiz = proyecto.ruta_principal;
+    const conRepo = raiz && await gitProyecto.esRepo(raiz);
+    for (const id of sobran) {
+      if (conRepo) await gitProyecto.soltarPunto(raiz, id).catch(() => {});
+      store.borrarPunto(id);
+    }
+    if (conRepo) await gitProyecto.git(raiz, ['gc', '--auto', '-q']).catch(() => {});
+    store.event('puntos.limpieza', null, { project_id: proyecto.id, borrados: sobran.length });
+  }
+}
+setTimeout(() => {
+  const ronda = () => limpiarPuntos().catch((e) => console.error('[v4] limpieza de puntos:', e.message));
+  ronda();
+  setInterval(ronda, 6 * 3600 * 1000).unref();
+}, 60000).unref();
 
 // Ventana de uso real de Claude (la de la pagina de uso de claude.ai, ver
 // src/claude-usage.js): una peticion HTTP ligera por cuenta, cada 2 minutos.
