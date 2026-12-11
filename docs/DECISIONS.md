@@ -69,3 +69,8 @@ El usuario vio que el mapa de tareas sobre el chat de Jefe Maestro no le servia 
 ## 2026-12-10 - El tope de especialistas es por proyecto
 
 El usuario pidio que el limite de especialistas se aplique por proyecto: se contaba en toda la instalacion (deuda D-27). Se mantiene una sola clave, maxAgents (24 por defecto), ahora con sentido por proyecto, sin tope global adicional: lo que protege la maquina es el limite de turnos simultaneos, no el numero de especialistas dados de alta. Las altas a mano desde la web siguen sin tope.
+
+
+## 2026-12-11 - Exportar el baul de sesiones con credenciales, cifrado
+
+El usuario trabaja con unas 15 cuentas y necesita llevarlas a otro servidor sin volver a iniciar sesion en cada una; confirma que los dos servidores nunca usan la misma cuenta a la vez (si lo hicieran, al renovarse una el otro podria perder el acceso). El archivo da acceso a todas las cuentas, asi que siempre va cifrado (scrypt + AES-256-GCM) con una contrasena que elige el usuario y que no se guarda; no hay opcion de exportar sin cifrar. Importar nunca pisa una cuenta existente salvo que se elija, y nunca una asignada a un proyecto. Como la web no pide autenticacion (decision del usuario: solo se entra por su red privada), cualquiera en esa red podria exportar con una contrasena suya; queda registrado como evento baul.exportado. Las conversaciones no van en el baul.

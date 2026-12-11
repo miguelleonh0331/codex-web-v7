@@ -1,5 +1,14 @@
 # Cambios de agentes
 
+## 2026-12-11 — Llevar el baúl de sesiones a otro servidor
+
+- Orquestador → 🗄️ Cuentas → «⇄ Llevar el baúl a otro servidor»: **Exportar baúl** descarga un archivo con todas las cuentas que tienen sesión iniciada (proveedor, etiqueta, correo, plan y el archivo de credencial tal cual: `.credentials.json` de Claude, `auth.json` de Codex). **Importar baúl** lo carga en otro servidor sin volver a iniciar sesión.
+- Cifrado con una contraseña que escribe el usuario (mín. 10 caracteres): scrypt (N=2^15) + AES-256-GCM, que también detecta un archivo alterado. A la vista solo va el formato, la instalación de origen, la fecha y cuántas cuentas hay. La contraseña viaja en el cuerpo de la petición, no se guarda y se borra de los campos al terminar; en el servidor no queda copia del archivo.
+- De una cuenta asignada a un proyecto se exporta la credencial del proyecto, que es la que se renueva al trabajar. Las cuentas sin sesión iniciada no van y se nombran.
+- Importar revisa primero: tabla con qué pasará con cada cuenta (se crea / no se toca / se le pone la sesión del archivo), y solo aplica al confirmar. Una cuenta «ya existe» si coincide proveedor y correo (o etiqueta si no hay correo). Modo por defecto: no tocar las existentes; con «poner la sesión del archivo», nunca a una asignada a un proyecto. Las nuevas quedan libres, con su carpeta y la credencial con permisos 600.
+- `src/baul.js`; API `POST /api/cuentas/baul/exportar {clave}` y `POST /api/cuentas/baul/importar {sobre, clave, modo, aplicar}`; eventos `baul.exportado` / `baul.importado` sin datos de las cuentas.
+- Validación: `test/baul.test.js` (2 pruebas: nada en claro, credencial vigente de la asignada, contraseña errónea, archivo alterado, parámetros de cifrado abusivos, vista previa sin credenciales, crear/no pisar/reemplazar, permisos) y recorrido local en Orquestador con dos cuentas de prueba.
+
 ## 2026-12-10 — El panel muestra las skills sincronizadas de la cuenta
 
 - En zynervox el panel salía sin skills aunque el proyecto «test» tiene las de la cuenta de Claude (docs, pdf, xlsx, deep-research, skill-creator…): el CLI las guarda en `skills/synced/<id>/<skill>/SKILL.md` y el panel solo miraba un nivel. Ahora baja hasta tres niveles y salta las carpetas ocultas del CLI (`.system`, `.bucket-*`). Las descripciones YAML entre comillas simples se leen bien (`''` → `'`).

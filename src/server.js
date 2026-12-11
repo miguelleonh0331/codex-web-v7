@@ -20,6 +20,7 @@ const { ResumenesJefe } = require('./lilit-resumen');
 const { ParteLilit } = require('./lilit-parte');
 const { DiarioLilit } = require('./lilit-diario');
 const panelProyecto = require('./panel-proyecto');
+const baul = require('./baul');
 const actualizar = require('./actualizar');
 const iconos = require('./iconos');
 const cliVivo = require('./cli-vivo');
@@ -1709,6 +1710,26 @@ async function api(req, res, url) {
       const cuenta = store.crearCuenta({ id, proveedor: body.proveedor, etiqueta: body.etiqueta, sessionDir });
       return json(res, 201, cuenta);
     } catch (e) { return json(res, 400, { error: e.message }); }
+  }
+
+  // Baul de sesiones a otro servidor: cifrado con la contrasena que pone el
+  // usuario, que viaja en el cuerpo (nunca en la URL) y no se guarda.
+  if (p === '/api/cuentas/baul/exportar' && m === 'POST') {
+    const body = await readBody(req);
+    try {
+      const r = baul.exportar(store, { clave: body.clave, instalacion: nombreApp() });
+      store.event('baul.exportado', null, { cuentas: r.exportadas, sin_credencial: r.sinCredencial.length });
+      return json(res, 200, r);
+    } catch (e) { return json(res, e.http || 500, { error: e.message }); }
+  }
+  if (p === '/api/cuentas/baul/importar' && m === 'POST') {
+    const body = await readBody(req);
+    try {
+      return json(res, 200, baul.importar(store, cfg, {
+        sobre: body.sobre, clave: body.clave, aplicar: body.aplicar === true,
+        modo: body.modo === 'reemplazar' ? 'reemplazar' : 'saltar', nuevoId: () => uid('cuenta')
+      }));
+    } catch (e) { return json(res, e.http || 500, { error: e.message }); }
   }
 
   let mmCuenta = p.match(/^\/api\/cuentas\/([^/]+)$/);

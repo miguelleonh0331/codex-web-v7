@@ -716,3 +716,84 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) refr
   setInterval(refrescar, 5000);
   setInterval(() => { if (!document.hidden) pintarRelojesLive(); }, 1000);
 })();
+
+// ------------------------------------------- llevar el baul a otro servidor
+//
+// Exportar descarga un archivo cifrado con tu contrasena; importar lo revisa
+// primero (que cuentas son nuevas y cuales ya estan) y solo aplica al
+// confirmar. La contrasena no se guarda: se borra de los campos al terminar.
+
+(function baulMover() {
+  const res = $('#baul-resultado');
+  if (!res) return;
+  const clave = $('#baul-clave');
+  const clave2 = $('#baul-clave2');
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const limpiar = () => { clave.value = ''; clave2.value = ''; };
+  const mostrar = (html) => { res.innerHTML = html; };
+  let sobre = null;
+
+  $('#baul-exportar').onclick = async () => {
+    if (clave.value.length < 10) return mostrar('<p class="error">La contraseña debe tener al menos 10 caracteres.</p>');
+    if (clave.value !== clave2.value) return mostrar('<p class="error">Las dos contraseñas no coinciden.</p>');
+    mostrar('<p>Cifrando…</p>');
+    try {
+      const r = await peticion('/api/cuentas/baul/exportar', { method: 'POST', body: JSON.stringify({ clave: clave.value }) });
+      const blob = new Blob([JSON.stringify(r.sobre, null, 1)], { type: 'application/json' });
+      const a = document.createElement('a');
+      const nombre = String(r.sobre.instalacion || 'codex-web').replace(/[^\w.-]+/g, '_');
+      a.href = URL.createObjectURL(blob);
+      a.download = `baul-${nombre}-${r.sobre.creado.slice(0, 10)}.json`;
+      document.body.append(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      mostrar(`<p>✓ Exportadas <b>${r.exportadas}</b> cuentas en <b>${esc(a.download)}</b>.</p>`
+        + (r.sinCredencial.length ? `<p class="saltar">Sin sesión iniciada, no van: ${r.sinCredencial.map(esc).join(', ')}.</p>` : ''));
+    } catch (e) { mostrar(`<p class="error">${esc(e.message)}</p>`); }
+    finally { limpiar(); }
+  };
+
+  $('#baul-elegir').onclick = () => {
+    if (clave.value.length < 10) return mostrar('<p class="error">Escribe primero la contraseña con la que se exportó el archivo.</p>');
+    $('#baul-archivo').click();
+  };
+
+  const ACCION = { nueva: 'Se crea', reemplazar: 'Se le pone la sesión del archivo', saltar: 'No se toca', invalida: 'No se puede importar' };
+  async function revisar(aplicar) {
+    try {
+      const r = await peticion('/api/cuentas/baul/importar', { method: 'POST',
+        body: JSON.stringify({ sobre, clave: clave.value, modo: $('#baul-modo').value, aplicar }) });
+      if (aplicar) {
+        sobre = null;
+        limpiar();
+        mostrar(`<p>✓ Importado: <b>${r.creadas}</b> nuevas, <b>${r.reemplazadas}</b> actualizadas, ${r.saltadas} sin tocar.</p>`);
+        await cargarCuentas();
+        return;
+      }
+      const cambian = r.cuentas.filter((c) => c.accion === 'nueva' || c.accion === 'reemplazar').length;
+      mostrar(`<p>Archivo de <b>${esc(r.origen || '¿?')}</b>, exportado ${esc((r.exportado_en || '').slice(0, 16).replace('T', ' '))}:</p>
+        <table><tr><th>Cuenta</th><th>Proveedor</th><th>Correo</th><th>Qué pasará</th></tr>
+        ${r.cuentas.map((c) => `<tr><td>${esc(c.etiqueta)}</td><td>${esc(etiquetaProveedorCuenta(c.proveedor))}</td>
+          <td>${esc(c.cuenta_email || '—')}</td><td class="${esc(c.accion)}">${esc(ACCION[c.accion] || c.accion)}${c.motivo ? ` (${esc(c.motivo)})` : ''}</td></tr>`).join('')}
+        </table>
+        ${cambian ? `<button type="button" id="baul-aplicar">Importar ${cambian} ${cambian === 1 ? 'cuenta' : 'cuentas'}</button>`
+          : '<p>No hay nada que importar con este modo.</p>'}
+        <button type="button" id="baul-cancelar">Cancelar</button>`);
+      const ap = $('#baul-aplicar');
+      if (ap) ap.onclick = () => { ap.disabled = true; revisar(true); };
+      $('#baul-cancelar').onclick = () => { sobre = null; limpiar(); mostrar(''); };
+    } catch (e) { mostrar(`<p class="error">${esc(e.message)}</p>`); }
+  }
+
+  $('#baul-archivo').onchange = async () => {
+    const f = $('#baul-archivo').files[0];
+    $('#baul-archivo').value = '';
+    if (!f) return;
+    try { sobre = JSON.parse(await f.text()); } catch { return mostrar('<p class="error">El archivo no es un JSON válido.</p>'); }
+    mostrar('<p>Descifrando y revisando…</p>');
+    revisar(false);
+  };
+  // Cambiar el modo con un archivo cargado vuelve a revisar.
+  $('#baul-modo').onchange = () => { if (sobre) revisar(false); };
+})();

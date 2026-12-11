@@ -204,6 +204,18 @@ body.reducido *,body.reducido *::before,body.reducido *::after{animation:none!im
    maquina (comandos, salidas, rutas) sigue en monoespaciada. */
 pre,code,.cmd,.accion summary,.accion pre,.terminal-icon,.titlebar .icono,.section-title,.dock-label,.log,.event{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
 .titlebar{border-top:3px solid var(--servidor,transparent)}
+/* Llevar el baul a otro servidor */
+.baul-mover{margin:0 0 12px;padding:8px 10px;border:1px solid var(--line,#262b36);border-radius:8px;background:#0f1115}
+.baul-mover summary{cursor:pointer;font-size:13px;color:#e6e9ef}
+.baul-nota{font-size:12px;color:#8b93a7;line-height:1.45;margin:8px 0}
+.baul-fila{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0}
+.baul-fila input{flex:1;min-width:160px}
+.baul-resultado{font-size:12.5px;color:#c9cfdb}
+.baul-resultado table{width:100%;border-collapse:collapse;margin:8px 0}
+.baul-resultado td,.baul-resultado th{text-align:left;padding:4px 6px;border-bottom:1px solid #262b36;font-weight:normal}
+.baul-resultado .nueva{color:#2bd4a0}.baul-resultado .reemplazar{color:#ffb020}.baul-resultado .saltar,.baul-resultado .invalida{color:#8b93a7}
+.baul-resultado .error{color:#ff6b6b}
+@media (max-width:900px){.baul-fila input,.baul-fila button,.baul-fila select{min-height:44px;font-size:16px;flex:1 1 100%}}
 </style></head>
 <body>
 <div class="terminal">
@@ -233,6 +245,25 @@ pre,code,.cmd,.accion summary,.accion pre,.terminal-icon,.titlebar .icono,.secti
           <button type="button" id="nueva-cuenta-crear">+ Crear sesión</button>
         </div>
         <div id="login-en-curso"></div>
+        <!-- Llevar el baul a otro servidor: un archivo cifrado con tu contrasena. -->
+        <details class="baul-mover" id="baul-mover">
+          <summary>⇄ Llevar el baúl a otro servidor</summary>
+          <p class="baul-nota">Exporta todas las cuentas con su sesión iniciada en un archivo cifrado con una contraseña tuya; en el otro servidor lo importas aquí mismo y no hay que volver a iniciar sesión. Quien tenga el archivo y la contraseña puede usar las cuentas: guárdalos por separado. No uses la misma cuenta en los dos servidores a la vez.</p>
+          <div class="baul-fila">
+            <input type="password" id="baul-clave" autocomplete="new-password" placeholder="Contraseña del archivo (mín. 10)">
+            <input type="password" id="baul-clave2" autocomplete="new-password" placeholder="Repítela para exportar">
+          </div>
+          <div class="baul-fila">
+            <button type="button" id="baul-exportar">⇩ Exportar baúl</button>
+            <button type="button" id="baul-elegir">⇧ Importar baúl…</button>
+            <select id="baul-modo" title="Qué hacer con las cuentas que ya están aquí">
+              <option value="saltar">Si ya existe: dejarla como está</option>
+              <option value="reemplazar">Si ya existe: poner la sesión del archivo</option>
+            </select>
+            <input type="file" id="baul-archivo" accept=".json,application/json" hidden>
+          </div>
+          <div id="baul-resultado" class="baul-resultado" aria-live="polite"></div>
+        </details>
         <div id="lista-cuentas"></div>
       </div>
     </div>
