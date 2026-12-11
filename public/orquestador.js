@@ -494,8 +494,27 @@ function pintarBot(n, agente) {
   n.setAttribute('aria-label', `${agente.name}: ${agente.room}, ${ESTADO_TXT[agente.estado] || agente.estado}`);
 }
 
+/**
+ * Celda del bot: el boton del avatar y, debajo, que hace ahora en palabras.
+ * Van separados porque la linea tambien se pulsa (despliega lo ultimo del
+ * turno) y un boton dentro de otro boton no es HTML valido.
+ */
+const celdasBot = new Map();
+function celdaBot(agente) {
+  let c = celdasBot.get(agente.id);
+  if (!c) {
+    c = document.createElement('div'); c.className = 'bot-celda';
+    c.append(nodoBot(agente));
+    if (typeof ActividadUI !== 'undefined') c.append(ActividadUI.crear());
+    celdasBot.set(agente.id, c);
+  }
+  const linea = c.querySelector('.ahora');
+  if (linea) ActividadUI.pintar(linea, agente.ahora);
+  return c;
+}
+
 function pintarGrupo(contenedor, agentes) {
-  contenedor.replaceChildren(...agentes.map((a) => { const n = nodoBot(a); pintarBot(n, a); return n; }));
+  contenedor.replaceChildren(...agentes.map((a) => { const n = nodoBot(a); pintarBot(n, a); return celdaBot(a); }));
   pintarEnlaces(contenedor, agentes.filter((a) => ESTADOS_GIRANDO.has(a.estado)));
 }
 
@@ -579,6 +598,7 @@ function renderInspector() {
   campos.push(campo('TAREA ACTUAL', agente.tareaFoco ? `${agente.tareaFoco.title} (${BoardDatos.TASK_LABELS[agente.tareaFoco.status] || agente.tareaFoco.status})` : null));
   campos.push(campo('OBJETIVO DE LA TAREA', agente.tareaFoco ? agente.tareaFoco.acceptance : null));
   campos.push(campo('ESTADO Y UBICACIÓN', `${ESTADO_TXT[agente.estado] || agente.estado} · ${agente.room}`));
+  campos.push(campo('HACIENDO AHORA', agente.ahora && agente.ahora.frase ? agente.ahora.frase : null));
   campos.push(campo('DEPENDENCIAS / BLOQUEO', agente.bloqueo));
   campos.push(campo('REUNIÓN EN CURSO', agente.detalle));
   campos.push(campo('CONTEXTO', agente.contexto ? `${agente.contexto.usado ?? '?'} / ${agente.contexto.ventana ?? '?'} (${agente.contexto.pct ?? '?'}%)` : null));

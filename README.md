@@ -540,6 +540,33 @@ repositorio con permisos 600. Nunca se vuelve a mostrar entera.
 Tambien se puede pasar por entorno con `GROQ_API_KEY`, que manda sobre el
 fichero.
 
+## Que hace ahora cada especialista
+
+Mientras un especialista trabaja, debajo de su avatar (lista de la app,
+aviso «esta trabajando» del chat, panel del orquestador y nodo de su tarea
+en el mapa) sale en palabras lo que esta haciendo: «Editando index.html»,
+«Copiando archivos a backup», «Modificando index.php y buscando
+coincidencias». Al pasar el raton se ve la orden completa; al pulsar la
+linea, las ultimas diez acciones del turno.
+
+Lo traducen reglas locales (`src/actividad.js`), sin modelo y sin coste:
+herramientas de Claude, herramientas del equipo y ordenes de consola
+(cp, sed -i, git, npm, systemctl, curl, psql…), tambien las de Codex. Nunca
+muestra claves, tokens ni contrasenas.
+
+Opcional, apagado por defecto: para ordenes largas que las reglas solo saben
+llamar «Ejecutando un script de Python», se puede pedir a Groq (la misma
+clave de LILIT) una frase de ocho palabras:
+
+```json
+{ "actividadIA": true, "actividadIAPorMinuto": 6 }
+```
+
+La frase por reglas sale al momento y se cambia cuando llega la del modelo.
+Antes de enviar la orden se le quitan claves, tokens y contrasenas; cada
+orden distinta se pregunta una sola vez (cache por hash) y nunca mas de
+`actividadIAPorMinuto` veces por minuto. Sin clave o sin red, no pasa nada.
+
 ## Actualizar
 
 Aplicar una version nueva sobre una instalacion con trabajo dentro:

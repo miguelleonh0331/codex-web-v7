@@ -313,8 +313,11 @@ function paintWorkNode(node, task) {
   }
   node.querySelector('.work-node-title').textContent = task.title;
   node.querySelector('.work-node-owner').textContent = owner ? owner.name : 'Especialista';
-  node.querySelector('.work-node-label').textContent = workLabels[task.status] || task.status;
+  // En marcha: lo que hace su especialista ahora mismo, en palabras.
+  const ahora = task.status === 'running' && workState.ahora && workState.ahora[task.owner_id];
+  node.querySelector('.work-node-label').textContent = ahora ? ahora.frase : (workLabels[task.status] || task.status);
   node.title = `${task.title}\n${owner ? owner.name : 'Especialista'} · ${workLabels[task.status] || task.status}`
+    + (ahora ? `\nAhora: ${ahora.frase}` : '')
     + (task.dependencies.length ? `\nEspera ${task.dependencies.length} dependencia(s)` : '');
 
   if (node.dataset.status !== task.status) {

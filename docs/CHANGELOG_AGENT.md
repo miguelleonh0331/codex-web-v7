@@ -1,5 +1,15 @@
 # Cambios de agentes
 
+## 2026-12-11 — «Qué hace ahora» en palabras bajo cada especialista
+
+- Antes, mientras un especialista trabajaba solo se veía la animación. Ahora, debajo de ella, una línea dice qué está haciendo: «Editando xxx.html», «Copiando archivos a backup», «Modificando index.php y buscando coincidencias», «Instalando dependencias y compilando», «Reiniciando el servicio nginx». Orden completa en el título; al pulsar, las últimas 10 acciones del turno. `aria-live="polite"`.
+- Dónde: lista de especialistas y aviso «está trabajando» del chat (`public/app.js`), celda bajo cada bot de `pool://specialists` y campo «HACIENDO AHORA» del inspector (`public/orquestador.*`), y etiqueta del nodo en marcha del mapa de tareas (`public/workflow.js`). Componente común `public/actividad.js`. Mismo sondeo que ya había. Service worker `v4-shell-v30`.
+- `src/actividad.js` (puro, sin dependencias): herramientas de Claude (Read/Write/Edit/Grep/Glob/WebFetch/WebSearch/Task…), herramientas MCP del equipo (send_message, read_inbox, vault_*, task_*…) y órdenes de shell. Tokeniza respetando comillas, `$(…)` y heredocs; parte por `&&`, `||`, `;`, `|`; quita `sudo`, `VAR=x`, `timeout`, `nohup`, `rtk`, `npx`; entra en `bash -lc '…'` (Codex). Une las dos partes más relevantes sin repetir y recorta a 80 caracteres. Nunca pone secretos en la frase.
+- `src/cli-vivo.js`: cada línea `herramienta` lleva `actividad`; nuevo `ahora(agentId)` y `terminar()`; los eventos de Codex (`item.*` command_execution/file_change/mcp_tool_call/web_search, `turn.completed`) ya no salen en crudo y acaban igual que los de Claude.
+- API (campos nuevos, opcionales): `ahora` en `agents[]` de `/api/state` y `/api/orquestador`, en `/api/agents/:id/cli`, y mapa `ahora` en `/api/workflow/state`; `actividad` en las líneas. Contrato en `core/CONTRATOS.md` C-19.
+- Respaldo con Groq opcional (`src/actividad-ia.js`), apagado por defecto: `actividadIA: true` (y `actividadIAPorMinuto`, 6). Solo órdenes largas que las reglas no saben leer; la frase por reglas sale primero; caché por hash; orden sin secretos (`limpiarSecretos`). Documentado en README.
+- Pruebas: `test/actividad.test.js` (130: ~100 órdenes reales, secretos, herramientas, Codex, cli-vivo y respaldo sin red).
+
 ## 2026-12-10 — El panel muestra las skills sincronizadas de la cuenta
 
 - En zynervox el panel salía sin skills aunque el proyecto «test» tiene las de la cuenta de Claude (docs, pdf, xlsx, deep-research, skill-creator…): el CLI las guarda en `skills/synced/<id>/<skill>/SKILL.md` y el panel solo miraba un nivel. Ahora baja hasta tres niveles y salta las carpetas ocultas del CLI (`.system`, `.bucket-*`). Las descripciones YAML entre comillas simples se leen bien (`''` → `'`).

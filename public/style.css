@@ -1638,3 +1638,24 @@ html[data-tema="claro"] dialog{box-shadow:0 10px 40px rgba(16,24,40,.18)}
   .pp-gtit{flex:none}
   .pp-botones button{min-height:34px}
 }
+
+/* «Que hace ahora» bajo cada especialista que trabaja (public/actividad.js).
+   Una linea con elipsis; la orden completa en el titulo; al pulsar, las
+   ultimas acciones del turno. */
+.ahora{min-width:0;max-width:100%}
+.ahora-linea{display:block;width:100%;min-width:0;padding:0;margin:0;border:0;background:none;
+  font:inherit;font-size:.74rem;line-height:1.3;color:var(--matrix);text-align:left;cursor:pointer;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ahora-linea::before{content:'▸ ';color:var(--muted)}
+.ahora.abierta .ahora-linea::before{content:'▾ '}
+.ahora-linea:hover .ahora-txt,.ahora-linea:focus-visible .ahora-txt{text-decoration:underline}
+.ahora-linea:focus-visible{outline:2px solid var(--accent);outline-offset:1px;border-radius:4px}
+.ahora-txt{white-space:nowrap}
+.ahora-lista{list-style:none;margin:.25rem 0 .1rem;padding:.3rem .45rem;border-left:2px solid var(--line);
+  font-size:.72rem;color:var(--muted);background:var(--panel-hondo);border-radius:0 6px 6px 0}
+.ahora-lista li{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:.05rem 0}
+.ahora-lista li:last-child{color:var(--fg)}
+.trabajando{flex-wrap:wrap}
+.trabajando .ahora.en-chat{flex-basis:100%;padding-left:2.1rem}
+.trabajando .ahora.en-chat .ahora-linea{font-size:.8rem}
+.work-node-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

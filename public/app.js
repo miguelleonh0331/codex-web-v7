@@ -372,6 +372,15 @@ function estadoVisual(a) {
   return { clase: 'libre', texto: 'Libre' };
 }
 
+// Una linea de «que hace ahora» por especialista, que sobrevive al repintado
+// de la lista: asi no se cierra al desplegarla y el lector la anuncia.
+const lineasAhora = new Map();
+function lineaAhora(id) {
+  let l = lineasAhora.get(id);
+  if (!l && typeof ActividadUI !== 'undefined') { l = ActividadUI.crear(); lineasAhora.set(id, l); }
+  return l;
+}
+
 function renderAgents() {
   const box = $('#agent-list');
   box.innerHTML = '';
@@ -405,6 +414,13 @@ function renderAgents() {
            ${a.model ? `<span class="tag">${escapeHtml(a.model)}</span>` : ''}
            ${a.effort ? `<span class="tag">${escapeHtml(a.effort)}</span>` : ''}</span>` : ''}
       </span>`;
+    // Debajo de la cinta animada, que hace ahora mismo, en palabras.
+    if (a.status === 'working' && a.ahora && a.ahora.frase && typeof ActividadUI !== 'undefined') {
+      const linea = lineaAhora(a.id);
+      ActividadUI.pintar(linea, a.ahora);
+      const cinta = el.querySelector('.cinta');
+      if (cinta) cinta.after(linea); else el.querySelector('.txt').appendChild(linea);
+    }
     if (pendiente) {
       const b = document.createElement('span');
       b.className = 'aviso';
@@ -672,6 +688,12 @@ function pintarTrabajando() {
   }
   // textContent y no innerHTML: el nombre lo pone el usuario.
   el.querySelector('.quien').textContent = `${a.name} esta trabajando…`;
+  // Y en que, en palabras, con lo ultimo del turno al pulsar.
+  if (typeof ActividadUI !== 'undefined') {
+    let linea = el.querySelector('.ahora');
+    if (!linea) { linea = ActividadUI.crear(); linea.classList.add('en-chat'); el.appendChild(linea); }
+    ActividadUI.pintar(linea, a.ahora);
+  }
 }
 
 function resumenAgente(a) {

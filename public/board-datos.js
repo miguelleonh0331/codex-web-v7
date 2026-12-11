@@ -130,6 +130,8 @@ function construirAgente(agent, ctx) {
     area: agent.area || null, proveedor: agent.proveedor || null, model: agent.model || null,
     effort: agent.effort || null, avatarSeed: agent.avatar_seed || agent.id, avatarColor: agent.avatar_color || null,
     contexto: agent.contexto || null, contextoAlto: ctxAlto,
+    // Que hace ahora, en palabras (lo da el servidor; null si no trabaja).
+    ahora: agent.ahora || null,
     room, estado, seated: room === 'base',
     tareas: tareas.map(t => ({ id: t.id, title: t.title, status: t.status, label: TASK_LABELS[t.status] || t.status, nivel: t.nivel || null })),
     tareaFoco: foco ? {
