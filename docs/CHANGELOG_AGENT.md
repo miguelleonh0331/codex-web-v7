@@ -55,3 +55,10 @@ Antes de actualizar se requiere copia SQLite consistente y árbol Git sin cambio
 ## 2026-12-08 - Autonomia operativa de WhatsApp
 
 Se incorpora project_exec con operaciones fijas y concesion por proyecto/agente/encargo, usando release revisado inmutable y helper root sin comandos libres. Jefe Maestro conserva su rol director. Reconciliacion administrativa acotada de tareas/perfiles, sin cambiar modelos ni borrar historial. Pruebas: 38 correctas en Linux, con permisos negativos e idempotencia; helper real UID 0 y preflight sin colisiones. Ver docs/WHATSAPP_AUTONOMIA.md.
+
+## 2026-12-11 - Version de contabo77 publicada como instalable
+
+- `main` pasa a ser lo desplegado: baul de cuentas reasignables (`src/cuentas.js`, tabla `cuentas`, `/api/cuentas`), uso de Codex por cuenta, panel del orquestador, metricas de tiempo/tokens/USD, colas por proyecto y `project_exec`.
+- Se retiran del arbol, por no estar desplegados ni referenciados: `src/deepseek.js`, `src/navegador.js`, `public/orquestador-demo.js`, `public/animaciones/jefe-maestro-piensa.gif`, la dependencia `playwright-core` (y `package-lock.json`) y sus pruebas. Siguen en el historial (cfe32e3).
+- `install.sh`: crea `<data-dir>/cuentas`; opciones `--chief-shell`, `--project-exec-helper` y `--project-executors` instalan helpers root y reglas de sudoers validadas con `visudo`, de forma idempotente. Sin ellas, `server_exec`/`project_exec` quedan desactivados.
+- Lo propio de una instalacion (identificadores del helper de Zynerwaba, manifiesto del release) se sustituye por `tools/project-exec.example.py` y `tools/project-executors.example.json` con marcadores; las reglas de sudoers usan `__USER__`.
