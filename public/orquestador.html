@@ -124,7 +124,7 @@ a{color:#2bd4a0}
 .ahora-linea::before{content:'▸ ';color:#8b93a7}
 .ahora.abierta .ahora-linea::before{content:'▾ '}
 .ahora-txt{white-space:nowrap}
-.ahora-lista{position:absolute;left:50%;transform:translateX(-50%);top:100%;z-index:5;width:260px;max-width:80vw;margin:4px 0 0;padding:6px 8px 6px 24px;background:#1c2029;border:1px solid #2e3442;border-radius:8px;box-shadow:0 8px 24px #0008;font-size:11px;color:#aab2c3;text-align:left}
+.ahora-lista{position:absolute;left:50%;transform:translateX(-50%);top:100%;z-index:5;width:min(260px,90vw);max-width:90vw;box-sizing:border-box;margin:4px 0 0;padding:6px 8px 6px 24px;background:#1c2029;border:1px solid #2e3442;border-radius:8px;box-shadow:0 8px 24px #0008;font-size:11px;color:#aab2c3;text-align:left}
 .ahora-lista li{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:1px 0}
 .ahora-lista li:last-child{color:#e6e9ef}
 .empty-site{color:#8b93a7;font-size:13px;padding:16px;text-align:center}
@@ -341,6 +341,6 @@ pre,code,.cmd,.accion summary,.accion pre,.terminal-icon,.titlebar .icono,.secti
 </nav>
 <script src="/node3d.js?v=2"></script>
 <script src="/board-datos.js?v=2"></script>
-<script src="/actividad.js?v=1"></script>
+<script src="/actividad.js?v=2"></script>
 <script src="/orquestador.js?v=3"></script>
 </body></html>
