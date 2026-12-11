@@ -1088,13 +1088,13 @@ class Store {
   }
 
   // ---------- turnos ----------
-  enqueueTurn({ agentId, prompt, origin, mailboxId = null, chainId = null, hop = 0, conversationId = null, taskId = null }) {
+  enqueueTurn({ agentId, prompt, origin, mailboxId = null, chainId = null, hop = 0, conversationId = null, taskId = null, modo = null }) {
     const info = this.db.prepare(`INSERT INTO turns (agent_id,prompt,origin,mailbox_id,chain_id,hop,status,created_at)
                                   VALUES (?,?,?,?,?,?,'pending',?)`)
       .run(agentId, prompt, origin, mailboxId, chainId, hop, now());
     const id = Number(info.lastInsertRowid);
     const channel = conversationId || this.workflow.channel(agentId, mailboxId ? { mailbox_id: mailboxId } : null, origin === 'peer' ? 'peer' : 'user');
-    this.db.prepare('UPDATE turns SET conversation_id=?,task_id=? WHERE id=?').run(channel, taskId, id);
+    this.db.prepare('UPDATE turns SET conversation_id=?,task_id=?,modo=? WHERE id=?').run(channel, taskId, modo === 'plan' ? 'plan' : null, id);
     this.event('turn.queued', agentId, { turn_id: id, origin });
     return id;
   }

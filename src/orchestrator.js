@@ -76,6 +76,8 @@ class Orchestrator {
     // Proyectos con una vuelta atras en curso: no arranca ningun turno suyo
     // hasta que termine (fase 1 de docs/PLAN_PRODUCTIVIDAD.md).
     this.restaurando = new Set();
+    // Modo plan: el plan que Claude entrega con ExitPlanMode, por turno.
+    this.planes = new Map();
     this.reintentados = new Set();   // turnos que ya se reintentaron tras recuperar la sesion
     this.procesos = new Map();       // turnId -> proceso en marcha, para poder pararlo
     // agentId -> valor de ctx_visto cuando se compacto por umbral. Impide
@@ -414,6 +416,7 @@ class Orchestrator {
     if (ev.type === 'assistant') {
       for (const b of ev.message?.content || []) {
         if (b.type === 'tool_use') this.store.workflow.output(agent.id, turn.id, 'command', `${b.name}\n${JSON.stringify(b.input || {})}`);
+        if (b.type === 'tool_use' && b.name === 'ExitPlanMode' && turn.modo === 'plan' && b.input && b.input.plan) this.planes.set(turn.id, String(b.input.plan));
       }
     } else if (ev.type === 'user') {
       for (const b of ev.message?.content || []) {
@@ -672,6 +675,7 @@ class Orchestrator {
 
     this.active.delete(turn.id);
     this.procesos.delete(turn.id);
+    if (!(out && out.ok)) this.planes.delete(turn.id);
     try { avance.terminarTodos(agent.id, !!(out && out.ok)); } catch { /* idem */ }
 
     // Y la comprobacion. Se hace pase lo que pase con el turno: un turno que
@@ -801,11 +805,16 @@ class Orchestrator {
 
     if (out.ok) {
       if (out.sessionId) this.store.updateAgent(agent.id, { session_id: out.sessionId });
-      this.store.addMessage(agent.id, 'assistant', out.text || '(sin texto)', {
-        turn_id: turn.id, cost: out.cost, num_turns: out.numTurns
+      // Turno de plan: si Claude entrego el plan con su herramienta de plan
+      // (ExitPlanMode), ese es el plan; si no, el texto final.
+      const textoTurno = turn.modo === 'plan' ? (this.planes.get(turn.id) || out.text) : out.text;
+      this.planes.delete(turn.id);
+      this.store.addMessage(agent.id, 'assistant', textoTurno || '(sin texto)', {
+        turn_id: turn.id, cost: out.cost, num_turns: out.numTurns,
+        ...(turn.modo === 'plan' ? { plan_task: turn.task_id } : {})
       });
       this.store.finishTurn(turn.id, {
-        status: 'done', result: out.text, cost: out.cost, numTurns: out.numTurns,
+        status: 'done', result: textoTurno, cost: out.cost, numTurns: out.numTurns,
         sessionId: out.sessionId,
         // Se apunta con que motor y modelo se hizo: sin eso, el informe no
         // podria comparar lo que cuesta cada proveedor.

@@ -93,7 +93,7 @@ function escapado(r) { return `'${r.replace(/'/g, `'\\''`)}'`; }
  *   agentes no deben poder leer los ficheros temporales el uno del otro.
  * @returns {{bin: string, args: string[]}} listo para child_process.spawn.
  */
-function encerrar(rutasEscritura, bin, args, { tmpDir } = {}) {
+function encerrar(rutasEscritura, bin, args, { tmpDir, soloLectura = [] } = {}) {
   const rutas = (rutasEscritura || []).filter((r) => typeof r === 'string' && r.startsWith('/'));
 
   // El guion dentro de bash concatena los pasos; si alguno falla, el turno
@@ -103,6 +103,15 @@ function encerrar(rutasEscritura, bin, args, { tmpDir } = {}) {
     'mount --make-rprivate /',
     'mount -o remount,bind,ro /'
   ];
+  // Modo plan: las carpetas del proyecto se vuelven a montar de solo lectura
+  // una a una. Remontar «/» no alcanza a una carpeta que viva en OTRO
+  // montaje (un disco aparte en /srv, por ejemplo): esa seguiria escribible.
+  // Se conservan sus opciones (nosuid, nodev...): sin ellas el kernel niega
+  // el remontado dentro del espacio de nombres. Si falla, el turno no sale.
+  for (const r of (soloLectura || []).filter((x) => typeof x === 'string' && x.startsWith('/'))) {
+    const q = escapado(r);
+    pasos.push(`if [ -e ${q} ]; then mount --bind ${q} ${q}; o=$(findmnt -n -o VFS-OPTIONS -T ${q} | tr ',' '\\n' | grep -vxE 'rw|ro' | paste -sd, -); mount -o "remount,bind,ro\${o:+,$o}" ${q}; fi`);
+  }
   for (const r of rutas) {
     // Escapado para shell: una ruta con comillas o espacios no debe poder
     // inyectar un paso de mas en esta cadena.

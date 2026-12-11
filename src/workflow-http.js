@@ -10,6 +10,9 @@ async function internal({ req, res, url, store, readBody, json }) {
     const actor = store.getAgent(body.agentId);
     const turn = store.getTurn(Number(body.turnId));
     if (!actor || !turn || turn.agent_id !== actor.id || turn.status !== 'running') throw new Error('Identidad o turno no activo.');
+    // Modo plan: solo se puede mirar la lista de tareas. Lo demas tiene efectos
+    // (delegar, cerrar, ejecutar como root) y espera a que el usuario apruebe.
+    if (turn.modo === 'plan' && body.operation !== 'task_list') throw new Error('Modo plan: este turno es de solo lectura. Escribe el plan; se ejecutará cuando el usuario lo apruebe.');
     const wf = store.workflow;
     let out;
     if (body.operation === 'task_list') out = wf.list(actor.project_id);
@@ -66,6 +69,10 @@ async function user({ req, res, url, store, readBody, json }) {
       const body = await readBody(req);
       wf.resolveNotice(projectId, body.id, body.response);
       json(res, 200, { ok: true });
+    } else if (p === '/api/workflow/plan' && req.method === 'POST') {
+      // «Aprobar y ejecutar», «Pedir cambios» o «Cancelar» sobre un plan.
+      const body = await readBody(req);
+      json(res, 200, { ok: true, task: wf.decidirPlan(projectId, body.taskId, body.accion, body.comentario) });
     } else if (p === '/api/workflow/output' && req.method === 'GET') {
       const task = wf.get(url.searchParams.get('taskId'), projectId);
       if (!task) throw new Error('Tarea no disponible.');

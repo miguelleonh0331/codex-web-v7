@@ -1,5 +1,13 @@
 # Cambios de agentes
 
+## 2026-12-11 — Plan de productividad, fase 2: modo plan
+
+- Botón 📝 «Planear primero» en el compositor (se queda puesto; «Enviar» pasa a decir «Planear»). La tarea sale con un turno de **solo lectura** que termina en un plan; en el chat aparece con una tarjeta «Aprobar y ejecutar», «Pedir cambios» (con comentario) y «Cancelar». También llega como aviso a «Trabajo y avisos» y a LILIT; cerrarlo a mano desde el panel lo cancela.
+- Tres capas, ninguna en el prompt: la jaula sin ninguna ruta del proyecto escribible (también para Jefe Maestro), con las carpetas del proyecto remontadas de solo lectura una a una (`src/jaula.js` `soloLectura`); Claude con `--permission-mode plan` y Codex con `-c sandbox_mode="read-only"`; y el servidor, que con un turno de plan en marcha rechaza toda acción con efectos por el puente (tareas, `server_exec`, mensajes, especialistas, reservas, contratos, reinicios, vault). Sin jaula el turno de plan no se lanza.
+- Aprobar lanza la ejecución con el plan adjunto; pedir cambios rehace el plan con el anterior y tu comentario. Un turno de plan que falla solo avisa: no despierta a Jefe Maestro con un turno normal. Jefe Maestro puede pedir `planPrimero` en `task_create` y se le dice que no toque las tareas en estado «plan».
+- Datos: `work_tasks.plan_primero/plan/plan_estado/plan_comentario`, `turns.modo`. API: `POST /api/workflow/plan`. `readBody` guarda el cuerpo en la petición para poder leerlo dos veces. Caché `v4-shell-v45`.
+- Validación: 7 pruebas en `test/plan.test.js` (la de la jaula y la de punta a punta, solo Linux); Codex en solo lectura probado dentro de la jaula en zynervox; recorrido local con clics reales en la tarjeta (pedir cambios, aprobar) y en 📝.
+
 ## 2026-12-11 — Plan de productividad, fase 1: puntos de restauración
 
 - Antes y después de cada turno de un especialista, si el proyecto tiene historial git, el orquestador hace una foto de sus archivos (`src/git.js` `foto`: índice temporal `GIT_INDEX_FILE`, commit suelto, `core.autocrlf=false` para bytes exactos). Si cambió algo, queda un punto en la tabla `puntos` y en `refs/codex-web/puntos/<id>-antes|despues`. Anota qué otros especialistas trabajaban a la vez. Un fallo nunca impide el turno (evento `puntos.error`).

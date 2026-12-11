@@ -112,7 +112,12 @@ module.exports = {
     if (agent.session_id) args.push('resume', agent.session_id);
     args.push(
       '--json',
-      '--dangerously-bypass-approvals-and-sandbox',
+      // Modo plan: segunda capa sobre la jaula. «exec resume» no admite -s,
+      // pero si -c; probado en zynervox (codex-cli 0.166): dentro de la jaula
+      // el sandbox de Codex lee el proyecto y niega toda escritura.
+      ...(turn.modo === 'plan'
+        ? ['-c', 'sandbox_mode="read-only"', '-c', 'approval_policy="never"']
+        : ['--dangerously-bypass-approvals-and-sandbox']),
       '--skip-git-repo-check',
       '-C', agent.workspace,
       ...opcionesMcp(cfg, agent, { chainId: turn.chain_id, hop: turn.hop, turnId: turn.id })

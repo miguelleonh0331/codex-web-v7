@@ -17,6 +17,28 @@ async function main() {
     const r = await fetch(config.V4_API + path, { method:'POST',headers:{'content-type':'application/json','x-v4-bridge-token':config.V4_BRIDGE_TOKEN},body:JSON.stringify(body) });
     if (!r.ok) throw new Error(await r.text()); return r.json();
   }
+  // Modo plan (test/plan.test.js): intenta escribir, delegar y escribir a
+  // otro agente; todo debe fallar. Devuelve como plan lo que ocurrio.
+  const destino = (prompt.match(/PLAN_TEST_ESCRIBE:(\S+)/) || [])[1];
+  if (/MODO PLAN/.test(prompt)) {
+    const informe = ['PLAN DE PRUEBA', `1. Crear ${destino || '(nada)'}`];
+    informe.push('permission-mode: ' + (args[args.indexOf('--permission-mode') + 1] || 'sin'));
+    if (destino) {
+      try { fs.mkdirSync(require('node:path').dirname(destino), { recursive: true }); fs.writeFileSync(destino, 'escrito en modo plan\n'); informe.push('escritura: ESCRIBIO'); }
+      catch (e) { informe.push('escritura: ' + (e.code || e.message)); }
+    }
+    try { await internal('/api/internal/workflow', { agentId: config.V4_AGENT_ID, turnId: Number(config.V4_TURN_ID), operation: 'task_create', owner: config.V4_AGENT_ID, title: 'x', instructions: 'x', acceptance: 'x' }); informe.push('task_create: ACEPTADO'); }
+    catch { informe.push('task_create: rechazado'); }
+    const correo = await internal('/api/internal/mailbox', { from: config.V4_AGENT_ID, to: 'nadie', text: 'hola' }).catch((e) => ({ status: 'error ' + e.message }));
+    informe.push('mailbox: ' + correo.status);
+    if (/Tu plan anterior:/.test(prompt)) informe.push('revision: ' + (prompt.match(/El usuario pide estos cambios:\n(.*)/) || [])[1]);
+    console.log(JSON.stringify({ type: 'result', result: informe.join('\n'), session_id: 'fixture-session' }));
+    return;
+  }
+  if (destino) {
+    fs.mkdirSync(require('node:path').dirname(destino), { recursive: true });
+    fs.writeFileSync(destino, /PLAN APROBADO POR EL USUARIO/.test(prompt) ? 'ejecutado con el plan aprobado\n' : 'ejecutado sin plan\n');
+  }
   const tools = body => internal('/api/internal/workflow',{agentId:config.V4_AGENT_ID,turnId:Number(config.V4_TURN_ID),...body});
   const tasks = (await tools({operation:'task_list'})).result;
   const current = tasks.find(t => t.turn_id === Number(config.V4_TURN_ID));

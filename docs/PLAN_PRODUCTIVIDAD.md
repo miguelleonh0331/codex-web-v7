@@ -74,16 +74,22 @@ Qué verá el usuario:
 - un interruptor «Planear primero» al enviar una tarea (o fijo por especialista);
 - el especialista responde con un plan en una tarjeta con «Aprobar y ejecutar», «Pedir cambios» y «Cancelar».
 
-- [ ] El turno de plan corre con la jaula **sin ninguna ruta de escritura**: puede leer todo el proyecto, pero el sistema le impide escribir. No es una petición en el prompt.
-  - Verificar que el proveedor puede seguir guardando su sesión (su carpeta personal y `tmp`).
-- [ ] Además, en Claude se usa `--permission-mode plan` y en Codex el sandbox de solo lectura, como segunda capa.
-- [ ] El plan se guarda en la tarea:
-  - «Aprobar» lanza el turno de ejecución con el plan aprobado adjunto;
-  - «Pedir cambios» devuelve tu comentario y pide otro plan.
-- [ ] Jefe Maestro también puede pedir «plan primero» al repartir una tarea grande.
-- [ ] Pruebas con los proveedores falsos: un plan que intenta escribir falla y no deja nada; aprobar lanza la ejecución con el plan; cancelar no ejecuta nada.
+- [x] El turno de plan corre con la jaula **sin ninguna ruta del proyecto escribible**, también el de Jefe Maestro (que normalmente va sin jaula): puede leer todo, pero el sistema le impide escribir. No es una petición en el prompt.
+  - Solo puede escribir lo que el CLI necesita para vivir: su espacio, su HOME, la carpeta de sesión y un `/tmp` propio del turno.
+  - Las carpetas del proyecto se vuelven a montar de solo lectura una a una (`src/jaula.js`, `soloLectura`), por si alguna vive en otro disco: remontar `/` no alcanza a otro montaje.
+  - Sin jaula (por ejemplo en Windows) el turno de plan **no se lanza**: avisa y no arriesga cambios.
+- [x] Además, en Claude se usa `--permission-mode plan` y en Codex `-c sandbox_mode="read-only"` (`exec resume` no admite `-s`), como segunda capa. Probado en zynervox (codex-cli 0.166): dentro de la jaula el sandbox de Codex lee el proyecto y niega toda escritura.
+- [x] Tercera capa, en el servidor: con un turno de plan en marcha se rechazan `task_create`, `task_update`, `server_exec`, `project_exec`, `send_message`, `ask_team`, crear especialistas, reservar archivos, contratos, reiniciar servicios y escribir en el vault. Las lecturas siguen abiertas.
+- [x] El plan se guarda en la tarea (estado «plan», con aviso en «Trabajo y avisos» y en LILIT):
+  - «Aprobar y ejecutar» lanza el turno de ejecución con el plan aprobado adjunto;
+  - «Pedir cambios» devuelve tu comentario y pide otro plan, con el anterior delante;
+  - «Cancelar» no ejecuta nada. Cerrar el aviso a mano desde el panel también cancela.
+  - Un turno de plan que falla solo avisa: no despierta a Jefe Maestro con un turno normal, que podría hacer el trabajo sin aprobación.
+- [x] Jefe Maestro también puede pedir «plan primero» al repartir una tarea grande (`planPrimero` en `task_create`). Se le dice que las tareas en estado «plan» no se tocan.
+- [x] Pruebas (`test/plan.test.js`, 7): solo turnos de plan hasta aprobar; aprobar adjunta el plan; pedir cambios lo rehace con el comentario; cancelar no lanza nada; un plan fallido no despierta a nadie; respuestas desde LILIT o el panel; opciones de cada proveedor; guion de la jaula; y de punta a punta con el servidor y el CLI falso (solo Linux con jaula): el plan intenta escribir, delegar y mandar un mensaje, todo falla y no queda nada en disco; pedir cambios y aprobar ejecutan con el plan.
+- [ ] Fijo por especialista (siempre «plan primero» para uno concreto): no hecho; el interruptor del compositor se queda puesto hasta que lo quitas.
 
-Hecho cuando: una tarea con «Planear primero» no cambia ni un archivo hasta que pulsas «Aprobar».
+Hecho cuando: una tarea con «Planear primero» no cambia ni un archivo hasta que pulsas «Aprobar». **Hecho en local el 2026-12-11**: tarjeta, «Pedir cambios» y «Aprobar y ejecutar» con clics reales; el turno de plan real (con jaula) lo cubre la prueba de punta a punta en zynervox.
 
 ## Fase 3 — Punto 1: revisar los cambios de cada especialista
 

@@ -30,6 +30,7 @@ const respuestas = require('./respuestas');
 const permisos = require('./permisos');
 const crypto = require('node:crypto');
 const workflowHttp = require('./workflow-http');
+const { promptPlan } = require('./workflow');
 const metricasOrquestador = require('./orquestador-metricas');
 const codexUsage = require('./codex-usage');
 const claudeUsage = require('./claude-usage');
@@ -135,7 +136,10 @@ function json(res, code, body) {
 }
 
 function readBody(req, limite = 2_000_000) {
-  return new Promise((resolve, reject) => {
+  // Se guarda en la peticion: asi el cuerpo se puede leer dos veces (la
+  // barrera del modo plan lo mira antes que la ruta que lo usa).
+  if (req._cuerpo) return req._cuerpo;
+  return (req._cuerpo = new Promise((resolve, reject) => {
     let data = '';
     req.on('data', (c) => {
       data += c;
@@ -146,7 +150,7 @@ function readBody(req, limite = 2_000_000) {
       try { resolve(JSON.parse(data)); } catch (e) { reject(new Error('JSON invalido')); }
     });
     req.on('error', reject);
-  });
+  }));
 }
 
 function agentPublic(a) {
@@ -710,6 +714,19 @@ async function api(req, res, url) {
   if (p.startsWith('/api/internal/')) {
     if (!bridgeOk(req)) return json(res, 401, { error: 'token interno invalido' });
     if (await workflowHttp.internal({ req, res, url, store, readBody, json })) return;
+
+    // Modo plan (fase 2): un agente con un turno de plan en marcha no puede
+    // hacer nada con efectos por el puente (mensajes que despiertan a otros,
+    // crear especialistas, reservar archivos, reiniciar servicios, contratos,
+    // notas del vault). Las lecturas (GET) siguen abiertas.
+    if (m === 'POST') {
+      let b = {};
+      try { b = await readBody(req); } catch { /* la ruta respondera el error */ }
+      const quien = b.agentId || b.from || b.createdBy || b.arquitectoId;
+      if (quien && store.db.prepare("SELECT 1 FROM turns WHERE agent_id=? AND status='running' AND modo='plan' LIMIT 1").get(String(quien))) {
+        return json(res, 200, { status: 'blocked', reason: 'modo plan: este turno es de solo lectura; se hará cuando el usuario apruebe el plan', error: 'modo plan: solo lectura' });
+      }
+    }
 
     // list_agents: la frontera real de un piso. Lleva "as" (quien pregunta)
     // y el proyecto se mira EN LA BASE a partir de ese id, nunca se confia
@@ -1526,7 +1543,8 @@ async function api(req, res, url) {
       const adjuntos = Array.isArray(body.attachments) ? body.attachments.slice(0, 20) : [];
       if (!text && !adjuntos.length) return json(res, 400, { error: 'mensaje vacio' });
 
-      store.addMessage(id, 'user', text || '(archivos adjuntos)', adjuntos.length ? { attachments: adjuntos } : null);
+      const metaUsuario = { ...(adjuntos.length ? { attachments: adjuntos } : {}), ...(body.planPrimero === true ? { plan_primero: true } : {}) };
+      store.addMessage(id, 'user', text || '(archivos adjuntos)', Object.keys(metaUsuario).length ? metaUsuario : null);
 
       // Al agente se le pasa la RUTA real: asi abre el archivo con su propia
       // herramienta de lectura en vez de recibir una copia en el texto.
@@ -1546,10 +1564,15 @@ async function api(req, res, url) {
 
       const chief = store.getArquitecto(a.project_id);
       const target = chief || a;
+      // «Planear primero» (fase 2): el primer turno es de solo lectura y
+      // termina en un plan que el usuario aprueba, corrige o cancela.
+      const planPrimero = body.planPrimero === true;
       const task = store.workflow.create(target, { owner: target.id, title: text.slice(0, 160) || 'Revisar adjuntos',
-        instructions: prompt, acceptance: 'Cumplir el encargo del usuario y registrar las pruebas y el resultado.' });
-      if (target.id !== id) store.addMessage(target.id, 'user', text || '(archivos adjuntos)');
-      const turnId = store.workflow.schedule(task, `[TRABAJO ${task.id}]\n${prompt}\nUsa task_create para delegar y task_update para validar o pedir una prueba humana.`, 'user');
+        instructions: prompt, acceptance: 'Cumplir el encargo del usuario y registrar las pruebas y el resultado.', planPrimero });
+      if (target.id !== id) store.addMessage(target.id, 'user', text || '(archivos adjuntos)', planPrimero ? { plan_primero: true } : null);
+      const turnId = planPrimero
+        ? store.workflow.schedule(task, promptPlan(`[TRABAJO ${task.id}]\n${prompt}`, task), 'user', 'user', 'plan')
+        : store.workflow.schedule(task, `[TRABAJO ${task.id}]\n${prompt}\nUsa task_create para delegar y task_update para validar o pedir una prueba humana.`, 'user');
       return json(res, 202, { ok: true, turn_id: turnId, chief_id: target.id, task_id: task.id });
     }
   }

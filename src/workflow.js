@@ -9,6 +9,24 @@ const terminal = new Set(['done', 'cancelled']);
 // tareas abiertas siguen teniendo sentido.
 const NIVELES = ['rapido', 'normal', 'profundo'];
 
+// Lo que se le pide al turno de plan. No es la proteccion (eso lo hacen la
+// jaula de solo lectura, el modo del proveedor y el servidor): es para que
+// no gaste el turno intentando escribir.
+const INSTRUCCIONES_PLAN = '\n\nMODO PLAN: en este turno NO puedes cambiar nada. El sistema te impide escribir '
+  + 'archivos y bloquea task_create, task_update, server_exec, send_message y cualquier otra acción con efectos. '
+  + 'Lee lo que necesites del proyecto y responde SOLO con el plan, en este formato:\n'
+  + '1. Objetivo (una frase).\n2. Pasos numerados.\n3. Archivos que crearás, cambiarás o borrarás.\n'
+  + '4. Riesgos y cómo los evitas.\n5. Cómo comprobarás que funciona.\n'
+  + 'El usuario lo leerá y pulsará «Aprobar y ejecutar», «Pedir cambios» o «Cancelar». No ejecutes nada.';
+
+/** Prompt de un turno de plan: la tarea, y si es una revision, el plan anterior y lo que pidio cambiar el usuario. */
+function promptPlan(base, task) {
+  const revision = task && task.plan_estado === 'cambios'
+    ? `\n\nTu plan anterior:\n${task.plan || '(sin texto)'}\n\nEl usuario pide estos cambios:\n${task.plan_comentario || ''}\nHaz un plan nuevo que los recoja.`
+    : '';
+  return base + revision + INSTRUCCIONES_PLAN;
+}
+
 // Persistent coordination. Provider sessions belong to a conversation, not an agent.
 class Workflow {
   constructor(store) {
@@ -56,6 +74,17 @@ class Workflow {
     // obligar al usuario a teclear lo que el especialista ya sabe nombrar.
     if (!this.db.prepare('PRAGMA table_info(work_notices)').all().some(x => x.name === 'opciones')) {
       this.db.exec('ALTER TABLE work_notices ADD COLUMN opciones TEXT');
+    }
+    // Modo plan (fase 2 de docs/PLAN_PRODUCTIVIDAD.md). plan_estado:
+    // null (sin plan todavia) | 'cambios' (rehacer con comentario) |
+    // 'aprobado' | 'cancelado'. turns.modo = 'plan' marca el turno de solo
+    // lectura: la jaula, el proveedor y el servidor lo leen de ahi.
+    const colsTarea = this.db.prepare('PRAGMA table_info(work_tasks)').all().map(x => x.name);
+    for (const [c, tipo] of [['plan_primero', 'INTEGER NOT NULL DEFAULT 0'], ['plan', 'TEXT'], ['plan_estado', 'TEXT'], ['plan_comentario', 'TEXT']]) {
+      if (!colsTarea.includes(c)) this.db.exec(`ALTER TABLE work_tasks ADD COLUMN ${c} ${tipo}`);
+    }
+    if (!this.db.prepare('PRAGMA table_info(turns)').all().some(x => x.name === 'modo')) {
+      this.db.exec('ALTER TABLE turns ADD COLUMN modo TEXT');
     }
     // Classify existing history without deleting anything. Ambiguous peer history stays in legacy.
     this.db.exec(`UPDATE turns SET conversation_id = CASE WHEN mailbox_id IS NOT NULL
@@ -187,9 +216,10 @@ class Workflow {
     const nivel = NIVELES.includes(input.nivel) ? input.nivel : null;
     const id = 'task-' + crypto.randomUUID();
     this.db.prepare(`INSERT INTO work_tasks
-      (id,project_id,parent_id,owner_id,created_by,title,instructions,acceptance,dependencies,nivel,status,created_at,updated_at)
-      VALUES (?,?,?,?,?,?,?,?,?,?,'pending',?,?)`).run(id, actor.project_id, parent?.id || null, owner.id, actor.id,
-        title.slice(0, 180), String(input.instructions || title), acceptance, JSON.stringify(deps), nivel, stamp(), stamp());
+      (id,project_id,parent_id,owner_id,created_by,title,instructions,acceptance,dependencies,nivel,plan_primero,status,created_at,updated_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,'pending',?,?)`).run(id, actor.project_id, parent?.id || null, owner.id, actor.id,
+        title.slice(0, 180), String(input.instructions || title), acceptance, JSON.stringify(deps), nivel,
+        input.planPrimero === true ? 1 : 0, stamp(), stamp());
     if (owner.id !== actor.id) this.store.addMessage(actor.id, 'assistant',
       `Tarea asignada a ${owner.name}: ${title}\n${input.instructions || title}\nAceptación: ${acceptance}`,
       { conversation_id: pair(actor.id, owner.id), task_id: id });
@@ -202,10 +232,10 @@ class Workflow {
       .run(turnId, stamp(), task.id);
   }
 
-  schedule(task, prompt, origin, channel = 'user') {
+  schedule(task, prompt, origin, channel = 'user', modo = null) {
     this.db.exec('BEGIN IMMEDIATE');
     try {
-      const turn = this.store.enqueueTurn({ agentId: task.owner_id, prompt, origin, conversationId: channel, taskId: task.id });
+      const turn = this.store.enqueueTurn({ agentId: task.owner_id, prompt, origin, conversationId: channel, taskId: task.id, modo });
       this.attach(task, turn);
       this.db.exec('COMMIT');
       return turn;
@@ -239,7 +269,7 @@ class Workflow {
     if (!chief) return;
     const taskId = task.parent_id || task.id;
     this.store.enqueueTurn({ agentId: chief.id, origin: 'workflow', taskId, conversationId: 'user',
-      prompt: `[COORDINACIÓN AUTOMÁTICA: ${taskId}]\n${text}\nRevisa task_list y continúa sin pedir permisos. Responde al usuario solo con avances útiles. No declares 100 % hasta validar todas las subtareas.` });
+      prompt: `[COORDINACIÓN AUTOMÁTICA: ${taskId}]\n${text}\nRevisa task_list y continúa sin pedir permisos. Responde al usuario solo con avances útiles. No declares 100 % hasta validar todas las subtareas. Las tareas en estado «plan» esperan la aprobación del usuario: no las ejecutes ni hagas su trabajo por otra vía.` });
   }
 
   update(actor, id, input, turnId) {
@@ -283,6 +313,16 @@ class Workflow {
     const n = this.db.prepare('SELECT * FROM work_notices WHERE id=? AND project_id=? AND resolved_at IS NULL').get(id, projectId);
     if (!n) throw new Error('Aviso no disponible.');
     if (n.kind === 'attention' && !String(response || '').trim()) throw new Error('Indica el resultado de tu prueba.');
+    // Un plan contestado desde LILIT o desde el panel de mantenimiento: la
+    // respuesta se traduce a la decision. Cerrarlo «a mano» es cancelarlo:
+    // nunca deja la tarea parada en 'plan' ni ejecuta nada sin un «Aprobar».
+    if (n.kind === 'plan') {
+      const r = String(response || '').trim();
+      const resto = r.replace(/^(Aprobar y ejecutar|Aprobar|Cancelar)[.:]?\s*/i, '');
+      if (/^aprobar/i.test(r)) return this.decidirPlan(projectId, n.task_id, 'aprobar', resto);
+      if (/^(cancelar|cerrado manualmente)/i.test(r) || !r) return this.decidirPlan(projectId, n.task_id, 'cancelar', resto);
+      return this.decidirPlan(projectId, n.task_id, 'cambios', r);
+    }
     this.db.prepare('UPDATE work_notices SET resolved_at=?,response=? WHERE id=?').run(stamp(), String(response || ''), id);
     if (n.kind === 'attention') {
       const task = this.get(n.task_id, projectId);
@@ -290,6 +330,37 @@ class Workflow {
         .run('Resultado aportado por el usuario: ' + response, stamp(), task.id);
       if (!this.store.getAgent(task.owner_id)?.es_arquitecto) this.wakeChief(task, `El usuario respondió a la prueba de ${task.title}: ${response}. La tarea puede continuar.`);
     }
+  }
+
+  /**
+   * La decision del usuario sobre un plan: 'aprobar' | 'cambios' | 'cancelar'.
+   * Aprobar y pedir cambios devuelven la tarea a 'pending' y tick() lanza el
+   * turno siguiente (de ejecucion con el plan adjunto, o de plan otra vez).
+   */
+  decidirPlan(projectId, taskId, accion, comentario) {
+    const task = this.get(taskId, projectId);
+    if (!task) throw new Error('Tarea no disponible.');
+    if (task.status !== 'plan') throw new Error('Este plan ya no espera una decisión.');
+    const nota = String(comentario || '').trim();
+    const cerrarAviso = () => this.db.prepare("UPDATE work_notices SET resolved_at=?,response=? WHERE task_id=? AND kind='plan' AND resolved_at IS NULL")
+      .run(stamp(), accion + (nota ? ': ' + nota : ''), task.id);
+    if (accion === 'aprobar') {
+      this.db.prepare("UPDATE work_tasks SET status='pending',plan_estado='aprobado',turn_id=NULL,updated_at=? WHERE id=?").run(stamp(), task.id);
+      cerrarAviso();
+    } else if (accion === 'cambios') {
+      if (!nota) throw new Error('Escribe qué quieres cambiar del plan.');
+      this.db.prepare("UPDATE work_tasks SET status='pending',plan_estado='cambios',plan_comentario=?,turn_id=NULL,updated_at=? WHERE id=?")
+        .run(nota.slice(0, 8000), stamp(), task.id);
+      cerrarAviso();
+    } else if (accion === 'cancelar') {
+      this.db.prepare("UPDATE work_tasks SET plan_estado='cancelado',updated_at=? WHERE id=?").run(stamp(), task.id);
+      cerrarAviso();
+      this.cancel(task);
+      // Si lo habia repartido Jefe Maestro, tiene que saber que no se hara.
+      if (task.parent_id) this.wakeChief(task, `El usuario canceló el plan de «${task.title}»${nota ? ` (${nota})` : ''}. No lo ejecutes; decide cómo seguir sin esa parte o pregúntale.`);
+    } else throw new Error('Decisión desconocida.');
+    this.store.event('plan.' + accion, task.owner_id, { task_id: task.id });
+    return this.get(task.id, projectId);
   }
 
   tick() {
@@ -306,11 +377,18 @@ class Workflow {
       const project = this.store.getProject(task.project_id);
       if (!owner || owner.archived || !project || project.archived) continue;
       const deps = task.dependencies.map(id => this.get(id, task.project_id));
-      const prompt = `[TAREA ${task.id}] ${task.title}\n${task.instructions}\nCriterios de aceptación: ${task.acceptance}\n`
+      const base = `[TAREA ${task.id}] ${task.title}\n${task.instructions}\nCriterios de aceptación: ${task.acceptance}\n`
         + (task.checkpoint ? `Checkpoint: ${task.checkpoint}\n` : '')
-        + deps.map(d => `Resultado de ${d.title}: ${d.result}\nValidación: ${d.evidence}`).join('\n')
-        + '\nUsa task_update complete con resultado y evidencia cuando hayas validado. Si falta una prueba humana usa attention; si delegas, crea subtareas con task_create y termina tu turno sin declarar completado.';
+        + deps.map(d => `Resultado de ${d.title}: ${d.result}\nValidación: ${d.evidence}`).join('\n');
       const channel = owner.id === task.created_by ? 'user' : pair(owner.id, task.created_by);
+      // Con «plan primero», hasta que el usuario apruebe solo salen turnos de plan.
+      if (task.plan_primero && task.plan_estado !== 'aprobado') {
+        this.schedule(task, promptPlan(base, task), 'task', channel, 'plan');
+        continue;
+      }
+      const prompt = base
+        + (task.plan_primero && task.plan ? `\nPLAN APROBADO POR EL USUARIO (síguelo; si algo obliga a desviarte, dilo en tu resultado):\n${task.plan}\n` : '')
+        + '\nUsa task_update complete con resultado y evidencia cuando hayas validado. Si falta una prueba humana usa attention; si delegas, crea subtareas con task_create y termina tu turno sin declarar completado.';
       this.schedule(task, prompt, 'task', channel);
     }
   }
@@ -322,6 +400,16 @@ class Workflow {
     if (!task || terminal.has(task.status)) return;
     if (status === 'cancelado') { this.cancel(task); return; }
     if (task.owner_id === agent.id && task.turn_id !== turn.id) return;
+    // Turno de plan terminado: el plan espera al usuario. No se despierta a
+    // nadie ni se ejecuta nada hasta que pulse «Aprobar y ejecutar».
+    if (turn.modo === 'plan' && status === 'done') {
+      const plan = String(result || '').trim() || '(el especialista no devolvió texto)';
+      this.db.prepare("UPDATE work_tasks SET status='plan',plan=?,plan_comentario=NULL,updated_at=? WHERE id=?").run(plan, stamp(), task.id);
+      this.db.prepare("UPDATE work_notices SET resolved_at=? WHERE task_id=? AND kind='plan' AND resolved_at IS NULL").run(stamp(), task.id);
+      // Opciones para LILIT: con la nota escrita y «Enviar» se piden cambios.
+      this.notice(task, 'plan', `Plan de ${agent.name} listo para aprobar`, `${task.title}\n\n${plan}`, ['Aprobar y ejecutar', 'Cancelar']);
+      return;
+    }
     if (status === 'done') {
       if (task.status === 'validating' && task.turn_id === turn.id) {
         const open = this.db.prepare("SELECT id FROM work_tasks WHERE parent_id=? AND status!='done' LIMIT 1").get(task.id);
@@ -344,6 +432,12 @@ class Workflow {
       }
     } else {
       this.db.prepare("UPDATE work_tasks SET status='error',checkpoint=?,updated_at=? WHERE id=?").run(String(error || status), stamp(), task.id);
+      // Un turno de plan que falla no despierta a Jefe Maestro con un turno
+      // normal: podria hacer el trabajo sin aprobacion. Solo se avisa al usuario.
+      if (turn.modo === 'plan') {
+        this.notice(task, 'error', 'No se pudo preparar el plan', `${String(error || status)}\nNo se ha cambiado nada. Vuelve a enviar la tarea (con o sin «Planear primero»).`);
+        return;
+      }
       if (turn.origin !== 'workflow') this.wakeChief(task, `Intento fallido de ${task.title}: ${error || status}. Revisa el estado antes de reintentar, sin duplicar efectos.`);
       this.notice(task, 'error', 'Trabajo bloqueado: Jefe Maestro lo está revisando', String(error || status));
     }
@@ -389,4 +483,4 @@ class Workflow {
   }
 }
 
-module.exports = { Workflow, pair };
+module.exports = { Workflow, pair, promptPlan, INSTRUCCIONES_PLAN };

@@ -201,7 +201,8 @@ TOOLS.push(
       instructions: { type: 'string' }, acceptance: { type: 'string' },
       dependencies: { type: 'array', items: { type: 'string' } }, parentId: { type: 'string' },
       nivel: { type: 'string', enum: ['rapido', 'normal', 'profundo'],
-        description: 'Capacidad que merece la tarea. "rapido": mecanica y acotada, sin decisiones (mover un archivo, comprobar que un servicio esta activo, leer un log). "normal": el caso corriente, y lo que debes usar si dudas. "profundo": diseño, depuracion dificil, o cambios que cruzan varios archivos a la vez. Pedir "profundo" cuando no hace falta gasta de mas y tarda mas, sin mejorar el resultado.' }
+        description: 'Capacidad que merece la tarea. "rapido": mecanica y acotada, sin decisiones (mover un archivo, comprobar que un servicio esta activo, leer un log). "normal": el caso corriente, y lo que debes usar si dudas. "profundo": diseño, depuracion dificil, o cambios que cruzan varios archivos a la vez. Pedir "profundo" cuando no hace falta gasta de mas y tarda mas, sin mejorar el resultado.' },
+      planPrimero: { type: 'boolean', description: 'true para que el especialista entregue primero un plan de solo lectura que el usuario aprueba antes de ejecutar nada. Úsalo en tareas grandes o arriesgadas (muchos archivos, borrar o migrar datos, cambios en producción). Para lo pequeño no hace falta.' }
     }, required: ['title','owner','instructions','acceptance'], additionalProperties: false } },
   { name: 'task_update', description: 'Actualiza tu tarea actual o taskId: checkpoint conserva progreso; complete requiere resultado y evidencia; attention solicita una prueba físicamente humana y crea aviso destacado; retry solo Jefe Maestro tras reconciliar efectos. '
       + 'SIEMPRE que necesites una decisión del usuario usa attention, nunca una pregunta suelta en tu respuesta: solo attention le llega como aviso accionable. '

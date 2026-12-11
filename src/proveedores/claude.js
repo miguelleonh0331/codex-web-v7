@@ -75,7 +75,8 @@ module.exports = {
       // En streaming llegan ademas los avisos de limite de uso (rate_limit_event),
       // que es la unica forma de saber cuando se reinicia la ventana.
       '--output-format', 'stream-json', '--verbose',
-      '--permission-mode', 'bypassPermissions',
+      // Modo plan: segunda capa sobre la jaula (el CLI tampoco intenta editar).
+      '--permission-mode', turn.modo === 'plan' ? 'plan' : 'bypassPermissions',
       '--mcp-config', mcpFile,
       '--append-system-prompt', systemPrompt
     ];

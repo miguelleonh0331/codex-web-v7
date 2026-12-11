@@ -919,6 +919,7 @@ async function pintarMensajes(force) {
 
   if (typeof updateConversations === 'function') updateConversations(datos);
   const nuevos = datos.messages || [];
+  actualizarTarjetasPlan();   // el estado de un plan cambia aunque no lleguen mensajes
   if (!force && !nuevos.length) return;          // nada que hacer: ni un repintado
 
   const actual = agents.find((x) => x.id === selected);
@@ -934,7 +935,106 @@ async function pintarMensajes(force) {
   // Antes de bajar del todo: el aviso tiene alto propio y colocarlo despues
   // dejaria el scroll justo por encima de el.
   pintarTrabajando();
+  actualizarTarjetasPlan();
   if (force || atBottom) box.scrollTop = box.scrollHeight;
+}
+
+// ------------------------------------------- modo plan (fase 2 del plan)
+//
+// «Planear primero»: el primer turno es de solo lectura y acaba en un plan.
+// Debajo del plan, una tarjeta con «Aprobar y ejecutar», «Pedir cambios» y
+// «Cancelar». El estado se lee de las tareas del proyecto: solo el ultimo
+// plan de una tarea que sigue esperando muestra los botones.
+
+function planPrimeroActivo() { return localStorage.getItem('v4-plan-primero') === '1'; }
+
+function pintarBotonPlan() {
+  const b = $('#btn-plan');
+  if (!b) return;
+  const si = planPrimeroActivo();
+  b.setAttribute('aria-pressed', si ? 'true' : 'false');
+  b.classList.toggle('activo', si);
+  const enviar = $('#send-form button[type="submit"]');
+  if (enviar) enviar.textContent = si ? 'Planear' : 'Enviar';
+}
+
+function tarjetaPlan(taskId) {
+  return `<div class="plan-tarjeta" data-task="${escapeHtml(taskId)}">
+    <div class="plan-estado muted">📝 Plan · comprobando…</div>
+    <div class="plan-botones" hidden>
+      <button type="button" class="plan-aprobar">✓ Aprobar y ejecutar</button>
+      <button type="button" class="plan-cambios">✎ Pedir cambios</button>
+      <button type="button" class="plan-cancelar">✕ Cancelar</button>
+    </div>
+    <div class="plan-comentario" hidden>
+      <textarea rows="2" maxlength="8000" placeholder="¿Qué cambiarías del plan?"></textarea>
+      <button type="button" class="plan-enviar-cambios">Enviar cambios</button>
+    </div>
+  </div>`;
+}
+
+let cacheTareasPlan = { t: 0, proyecto: null, tareas: [] };
+async function tareasParaPlan(forzar) {
+  if (!forzar && cacheTareasPlan.proyecto === pisoActual && Date.now() - cacheTareasPlan.t < 4000) return cacheTareasPlan.tareas;
+  const d = await api(`/api/workflow/state?projectId=${encodeURIComponent(pisoActual || '')}`);
+  cacheTareasPlan = { t: Date.now(), proyecto: pisoActual, tareas: d.tasks || [] };
+  return cacheTareasPlan.tareas;
+}
+
+/** Pone cada tarjeta de plan en su estado: botones solo en el ultimo plan que espera. */
+async function actualizarTarjetasPlan(forzar) {
+  const tarjetas = [...document.querySelectorAll('#messages .plan-tarjeta')];
+  if (!tarjetas.length || !pisoActual) return;
+  let tareas;
+  try { tareas = await tareasParaPlan(forzar); } catch { return; }
+  const ultima = {};
+  for (const c of tarjetas) {
+    const id = Number(c.closest('.msg').dataset.id);
+    if (!ultima[c.dataset.task] || id > ultima[c.dataset.task]) ultima[c.dataset.task] = id;
+  }
+  for (const c of tarjetas) {
+    const t = tareas.find((x) => x.id === c.dataset.task);
+    const esUltima = Number(c.closest('.msg').dataset.id) === ultima[c.dataset.task];
+    const espera = !!t && t.status === 'plan' && esUltima;
+    let texto;
+    if (espera) texto = '📝 Plan listo: nada se ha cambiado todavía. ¿Lo ejecuto?';
+    else if (!t) texto = '📝 Plan';
+    else if (!esUltima || t.plan_estado === 'cambios') texto = '✎ Pediste cambios: este plan se sustituyó por uno nuevo.';
+    else if (t.plan_estado === 'cancelado' || t.status === 'cancelled') texto = '✕ Plan cancelado: no se ejecutó nada.';
+    else if (t.plan_estado === 'aprobado') texto = t.status === 'done' ? '✓ Plan aprobado y terminado.' : '✓ Plan aprobado: en ejecución.';
+    else texto = '📝 Plan en preparación…';
+    c.querySelector('.plan-estado').textContent = texto;
+    c.classList.toggle('esperando', espera);
+    c.querySelector('.plan-botones').hidden = !espera;
+    if (!espera) c.querySelector('.plan-comentario').hidden = true;
+  }
+}
+
+function enlazarTarjetaPlan(el) {
+  const c = el.querySelector('.plan-tarjeta');
+  const decidir = async (accion, comentario) => {
+    c.querySelectorAll('button,textarea').forEach((x) => { x.disabled = true; });
+    try {
+      await api(`/api/workflow/plan?projectId=${encodeURIComponent(pisoActual || '')}`, {
+        method: 'POST', body: JSON.stringify({ taskId: c.dataset.task, accion, comentario })
+      });
+      c.querySelector('.plan-comentario textarea').value = '';
+    } catch (e) { alert(e.message); }
+    c.querySelectorAll('button,textarea').forEach((x) => { x.disabled = false; });
+    await actualizarTarjetasPlan(true);
+  };
+  c.querySelector('.plan-aprobar').onclick = () => decidir('aprobar');
+  c.querySelector('.plan-cancelar').onclick = () => { if (confirm('¿Cancelar este plan? No se ejecutará nada.')) decidir('cancelar'); };
+  c.querySelector('.plan-cambios').onclick = () => {
+    const caja = c.querySelector('.plan-comentario');
+    caja.hidden = !caja.hidden;
+    if (!caja.hidden) caja.querySelector('textarea').focus();
+  };
+  c.querySelector('.plan-enviar-cambios').onclick = () => {
+    const nota = c.querySelector('.plan-comentario textarea').value.trim();
+    if (!nota) { c.querySelector('.plan-comentario textarea').focus(); return; }
+    decidir('cambios', nota);
+  };
 }
 
 /** Boton para traer lo anterior, arriba del todo. */
@@ -1004,6 +1104,7 @@ function filaMensaje(m, actual) {
       `<span class="quien" style="color:${color}">${escapeHtml(quien)}</span>` +
       `<span class="sep">&gt;</span>` +
       `<span class="dicho">${formatearCuerpo(m.body)}</span>` +
+      (m.meta && m.meta.plan_primero ? '<span class="plan-etiqueta" title="Se pidió un plan antes de ejecutar">📝 plan primero</span>' : '') +
       `<span class="hora">${new Date(m.created_at).toLocaleTimeString()}</span>` +
       `<button type="button" class="copiar-msg" title="Copiar este mensaje">⧉</button>` +
       (adj.length ? `<span class="adjuntos">${adj.map((f) => `
@@ -1011,9 +1112,11 @@ function filaMensaje(m, actual) {
           ${esImagen(f.nombre) ? `<img src="${f.url}" alt="">` : '<span>📄</span>'}
           <span class="nom">${escapeHtml(f.nombre)}</span>
           <span class="peso">${pesoLegible(f.bytes || 0)}</span>
-        </a>`).join('')}</span>` : '') + `</span>`;
+        </a>`).join('')}</span>` : '') + `</span>` +
+      (m.meta && m.meta.plan_task ? tarjetaPlan(m.meta.plan_task) : '');
     el.style.setProperty('--color-quien', color);
     el.dataset.id = m.id;
+    if (m.meta && m.meta.plan_task) enlazarTarjetaPlan(el);
     return el;
   }
 }
@@ -1646,7 +1749,7 @@ $('#send-form').addEventListener('submit', async (e) => {
   pintarAdjuntos();
   const submitted = await api(`/api/agents/${selected}/messages`, {
     method: 'POST',
-    body: JSON.stringify({ text, conversation: activeConversation, attachments: listos.map((f) => ({ nombre: f.nombre, ruta: f.ruta, url: f.url, bytes: f.bytes })) })
+    body: JSON.stringify({ text, conversation: activeConversation, planPrimero: planPrimeroActivo(), attachments: listos.map((f) => ({ nombre: f.nombre, ruta: f.ruta, url: f.url, bytes: f.bytes })) })
   });
   if (submitted.chief_id && submitted.chief_id !== selected) await selectAgent(submitted.chief_id);
   // Enviado y sin borrador: ya puede esconderse si el especialista arranca.
@@ -1657,6 +1760,14 @@ $('#send-form').addEventListener('submit', async (e) => {
 
 // Trae de vuelta el cuadro de escribir mientras trabaja, para dejar la
 // siguiente tarea en cola sin esperar. El mismo boton lo vuelve a esconder.
+// «Planear primero»: se queda puesto hasta que lo quites (el boton se ilumina
+// y «Enviar» pasa a decir «Planear»).
+$('#btn-plan').onclick = () => {
+  localStorage.setItem('v4-plan-primero', planPrimeroActivo() ? '0' : '1');
+  pintarBotonPlan();
+};
+pintarBotonPlan();
+
 $('#ver-compositor').onclick = () => {
   composerForzado = !composerForzado;
   ajustarCompositor();

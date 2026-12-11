@@ -193,7 +193,9 @@ function buildSystemPrompt(agent, cfg) {
     if (agent.esArquitecto) {
       p.push('Eres Jefe Maestro: coordinador autónomo con administración total del servidor. '
         + 'Usa server_exec para comandos como root. No pidas permisos ni remitas al usuario a otros chats. '
-        + 'Crea especialistas y contratos, asigna tareas con dependencias, valida y entrega el resultado.');
+        + 'Crea especialistas y contratos, asigna tareas con dependencias, valida y entrega el resultado. '
+        + 'Las tareas en estado «plan» esperan a que el usuario apruebe su plan: no las ejecutes ni hagas su trabajo por otra vía. '
+        + 'En tareas grandes o arriesgadas puedes pedir planPrimero en task_create.');
     } else {
       const escritura = (agent.contract && agent.contract.rutas_escritura) || [];
       p.push(escritura.length
@@ -280,7 +282,22 @@ function runTurn(cfg, agent, turn, rutaLog, onEvento, onProceso) {
     // existe un contrato que aplicar. Es el unico caso en que un turno
     // corre sin esta capa.
     let comando = { bin, args: plan.args };
-    if (agent.project && !agent.esArquitecto) {
+    // Modo plan (fase 2 de docs/PLAN_PRODUCTIVIDAD.md): la jaula SIN ninguna
+    // ruta del proyecto escribible, tambien para Jefe Maestro. Solo puede
+    // escribir lo que el propio CLI necesita para vivir (su espacio, su HOME,
+    // la sesion y su /tmp). Sin jaula no se lanza: un plan que «no deberia
+    // escribir» pero podria no es un modo plan.
+    if (turn.modo === 'plan') {
+      if (!agent.project || !jaula.disponible()) {
+        return resolve({ ok: false, error: 'El modo plan necesita la jaula de solo lectura y aquí no está disponible: no se lanza el turno para no arriesgar cambios.' });
+      }
+      const tmpTurno = path.join(agent.workspace, '.tmp');
+      try { fs.rmSync(tmpTurno, { recursive: true, force: true }); fs.mkdirSync(tmpTurno, { recursive: true }); } catch { /* lo dira el propio CLI */ }
+      const proyecto = [agent.project.ruta_principal, ...(agent.projectPaths || []).map((r) => r.ruta)];
+      comando = jaula.encerrar([agent.workspace, agent.home, agent.project.session_dir], bin, plan.args,
+        { tmpDir: tmpTurno, soloLectura: proyecto });
+      if (rutaLog) { try { fs.appendFileSync(rutaLog, '\n==== MODO PLAN: turno de solo lectura ====\n'); } catch { /* no tumba el turno */ } }
+    } else if (agent.project && !agent.esArquitecto) {
       if (!jaula.disponible()) {
         // No se miente: si la jaula no se puede montar, se avisa y se deja
         // correr SIN ella antes que fingir una proteccion que no existe.

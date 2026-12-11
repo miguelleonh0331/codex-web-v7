@@ -25,7 +25,7 @@ const TASK_LABELS = {
   pending: 'Esperando dependencias', queued: 'En cola de ejecución', blocked: 'Bloqueada por dependencia',
   running: 'Ejecutando', review: 'Jefe Maestro está coordinando', validating: 'Validando entrega',
   attention: 'Necesita tu prueba', done: 'Completada', error: 'Intento fallido', interrupted: 'Recuperando tras reinicio',
-  cancelled: 'Cancelada'
+  cancelled: 'Cancelada', plan: 'Plan esperando tu aprobación'
 };
 
 const ABIERTAS = new Set(['pending', 'queued', 'blocked', 'running', 'validating', 'attention', 'review', 'error', 'interrupted']);

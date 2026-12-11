@@ -1796,3 +1796,19 @@ body.con-editor{overflow:hidden}
 .versiones .vs-botones button{font-size:.74rem;padding:.25rem .55rem}
 .versiones .vs-pie{font-size:.72rem;margin-top:.6rem}
 .versiones .vs-cab .caritas{display:inline-flex;align-items:center;gap:.35rem}
+/* Modo plan (fase 2) */
+#btn-plan.activo{background:color-mix(in srgb,var(--accent) 28%,transparent);outline:1px solid var(--accent)}
+.msg .plan-etiqueta{font-size:.68rem;padding:.05rem .4rem;border-radius:999px;border:1px solid var(--accent);color:var(--accent);margin-left:.4rem;white-space:nowrap}
+.msg .plan-tarjeta{margin:.45rem 0 .2rem;padding:.5rem .65rem;border:1px dashed var(--line);border-radius:var(--radius);display:flex;flex-direction:column;gap:.45rem;max-width:62rem}
+.msg .plan-tarjeta.esperando{border:1px solid var(--accent);background:color-mix(in srgb,var(--accent) 8%,transparent)}
+.msg .plan-estado{font-size:.8rem}
+.msg .plan-tarjeta.esperando .plan-estado{color:inherit;font-weight:600}
+.msg .plan-botones{display:flex;flex-wrap:wrap;gap:.4rem}
+.msg .plan-botones button,.msg .plan-comentario button{font-size:.8rem;padding:.3rem .7rem}
+.msg .plan-aprobar{background:var(--accent);color:#04140e;font-weight:600}
+.msg .plan-comentario{display:flex;gap:.4rem;align-items:flex-end}
+.msg .plan-comentario textarea{flex:1;min-height:2.6rem}
+/* Con 📝 los botones del compositor van de dos en dos: el cuadro conserva su alto y «Enviar» no queda bajo los botones flotantes. */
+.composer-acciones{display:grid;grid-template-columns:repeat(2,auto);align-content:end;justify-content:end;gap:.4rem}
+.composer-acciones button[type=submit]{grid-column:1/-1}
+@media (max-width:900px){.composer-acciones{grid-template-columns:repeat(2,42px);gap:.35rem}.composer-acciones button[type=submit]{grid-column:auto}}
