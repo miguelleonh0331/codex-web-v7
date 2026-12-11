@@ -61,7 +61,15 @@ async function user({ req, res, url, store, readBody, json }) {
     if (!project) throw new Error('Proyecto no disponible.');
     const wf = store.workflow;
     if (p === '/api/workflow/state' && req.method === 'GET') {
-      json(res, 200, { tasks: wf.list(projectId), notices: wf.notices(projectId), chief: store.getArquitecto(projectId)?.id });
+      // `ahora`: por especialista que trabaja, que hace en este momento en
+      // palabras (campo opcional; el mapa lo pone en el nodo de su tarea).
+      const ahora = {};
+      for (const a of store.listAgents(projectId)) {
+        if (a.status !== 'working') continue;
+        const v = live.ahora(a.id);
+        if (v && v.frase) ahora[a.id] = { frase: v.frase, t: v.t };
+      }
+      json(res, 200, { tasks: wf.list(projectId), notices: wf.notices(projectId), chief: store.getArquitecto(projectId)?.id, ahora });
     } else if (p === '/api/workflow/notice' && req.method === 'POST') {
       const body = await readBody(req);
       wf.resolveNotice(projectId, body.id, body.response);

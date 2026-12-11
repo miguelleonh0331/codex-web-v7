@@ -105,6 +105,18 @@ a{color:#2bd4a0}
 .bot .ctx{display:block;height:3px;background:#23384a;margin:3px 10px 0}
 .bot .ctx span{display:block;height:100%;background:#5b9dff}
 .bot .ctx.alto span{background:#ff6b6b}
+/* Que hace ahora (public/actividad.js): una linea bajo el bot; al pulsarla, lo ultimo del turno. */
+.bot-celda{width:118px;position:relative;display:flex;flex-direction:column;align-items:stretch}
+.bot-celda .bot{width:100%}
+.ahora{min-width:0;position:relative}
+.ahora-linea{display:block;width:100%;min-width:0;margin:0;padding:1px 4px;border:0;border-radius:4px;background:none;font-size:11px;line-height:1.3;color:#82edbf;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ahora-linea:hover{background:#213a4b66}
+.ahora-linea::before{content:'▸ ';color:#8b93a7}
+.ahora.abierta .ahora-linea::before{content:'▾ '}
+.ahora-txt{white-space:nowrap}
+.ahora-lista{position:absolute;left:50%;transform:translateX(-50%);top:100%;z-index:5;width:260px;max-width:80vw;margin:4px 0 0;padding:6px 8px 6px 24px;background:#1c2029;border:1px solid #2e3442;border-radius:8px;box-shadow:0 8px 24px #0008;font-size:11px;color:#aab2c3;text-align:left}
+.ahora-lista li{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:1px 0}
+.ahora-lista li:last-child{color:#e6e9ef}
 .empty-site{color:#8b93a7;font-size:13px;padding:16px;text-align:center}
 .empty-site strong{display:block;color:#aab2c3;font-weight:normal;margin-bottom:4px}
 .inspector{border-left:1px solid #262b36;min-width:0;background:#151821}
@@ -170,6 +182,7 @@ body.reducido *,body.reducido *::before,body.reducido *::after{animation:none!im
   .cuenta-bar{padding:6px 12px}
   .canvas{padding:10px;min-height:0}
   .bot{width:96px;min-height:72px}
+  .bot-celda{width:96px}
   .task-board{max-height:30vh}
   .log{max-height:24vh}
 
@@ -316,5 +329,6 @@ pre,code,.cmd,.accion summary,.accion pre,.terminal-icon,.titlebar .icono,.secti
 </nav>
 <script src="/node3d.js?v=2"></script>
 <script src="/board-datos.js?v=2"></script>
-<script src="/orquestador.js?v=2"></script>
+<script src="/actividad.js?v=1"></script>
+<script src="/orquestador.js?v=3"></script>
 </body></html>

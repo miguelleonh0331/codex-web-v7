@@ -627,6 +627,8 @@ class Orchestrator {
 
     this.active.delete(turn.id);
     this.procesos.delete(turn.id);
+    // Cortado, caducado o sin evento final: el «que hace ahora» se apaga igual.
+    try { cliVivo.terminar(agent.id); } catch { /* telemetria: nunca tumba el turno */ }
 
     // Y la comprobacion. Se hace pase lo que pase con el turno: un turno que
     // fallo o que se corto a medias es justo cuando mas probable es que haya

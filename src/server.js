@@ -35,6 +35,9 @@ const sistemaHttp = require('./sistema-http');
 const cfg = load();
 const store = new Store(cfg.dbPath);
 const orq = new Orchestrator(cfg, store);
+// «Que hace ahora»: respaldo con modelo para ordenes que las reglas no leen.
+// Siempre instalado; solo actua con cfg.actividadIA === true.
+cliVivo.usarIA(require('./actividad-ia').crear(cfg));
 // Chat de sistema: agente autonomo con root, fuera de proyectos y especialistas.
 const sistema = new Sistema({ cfg, store }).iniciar();
 const sistemaApi = sistemaHttp.crear(sistema);
@@ -1023,7 +1026,8 @@ async function api(req, res, url) {
       WHERE a.project_id=? AND b.project_id=? AND m.status='queued' ORDER BY m.id`).all(pid,pid);
     return json(res, 200, {
       project: { id: proyecto.id, name: proyecto.name },
-      agents: equipo.map(a => ({ ...agentPublic(a), proveedor: a.proveedor || proyecto.proveedor })),
+      agents: equipo.map(a => ({ ...agentPublic(a), proveedor: a.proveedor || proyecto.proveedor,
+        ahora: a.status === 'working' ? cliVivo.ahora(a.id) : null })),
       tasks: store.workflow.list(pid), notices: store.workflow.notices(pid), mailbox,
       claims: store.listClaims().filter(c => ids.has(c.agent_id)),
       esperando: store.turnosEnEspera().filter(t => ids.has(t.agent_id)).map(t => ({ agente: t.agent_id, reintentos: t.reintentos, proximo: t.proximo_intento })),
@@ -1088,6 +1092,9 @@ async function api(req, res, url) {
           ...agentPublic(a),
           ultimo_turno: ult ? ult.status : null,
           te_espera: !!teEspera,
+          // Que hace ahora, en palabras. Solo mientras trabaja: parado no hay
+          // nada que contar y se ahorran bytes en cada sondeo.
+          ahora: a.status === 'working' ? cliVivo.ahora(a.id) : null,
           // El resumen va recortado: lo usa la voz para anunciar el final, y
           // no tiene sentido enviar la respuesta entera en cada sondeo.
           ultimo_mensaje: u
@@ -1530,10 +1537,10 @@ async function api(req, res, url) {
     if (!a) return json(res, 404, { error: 'agente no encontrado' });
     const desde = Number(url.searchParams.get('desde') || 0);
     const solo = url.searchParams.get('solo');
-    return json(res, 200, {
-      ...cliVivo.leer(id, desde, 100, solo === 'ordenes' ? 'ordenes' : null),
-      trabajando: a.status === 'working'
-    });
+    const vivo = cliVivo.leer(id, desde, 100, solo === 'ordenes' ? 'ordenes' : null);
+    // Sin turno en marcha no hay «ahora», aunque el anillo no viera el final.
+    if (vivo.ahora && a.status !== 'working') vivo.ahora = { ...vivo.ahora, frase: '', orden: null, enCurso: false };
+    return json(res, 200, { ...vivo, trabajando: a.status === 'working' });
   }
 
   mm = p.match(/^\/api\/agents\/([^/]+)\/compact$/);
