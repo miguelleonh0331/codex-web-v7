@@ -4243,7 +4243,7 @@ function panelHtml(d) {
   const ops = d.operaciones.filter((o) => PANEL_OPERACIONES[o]).map((o) =>
     `<button type="button" class="pp-op" data-op="${escapeHtml(o)}">${escapeHtml(PANEL_OPERACIONES[o])}</button>`).join('');
   const atajos = `<div class="pp-acciones">
-    ${grupo('Pedir a Jefe Maestro', acciones)}
+    ${''/* «Pedir a Jefe Maestro» retirado a peticion del usuario (2026-12-11) */}
     ${grupo('Operaciones', ops)}
   </div>`;
   return cab + `<div class="pp-cuerpo">${indicadores}${atajos}</div>`;

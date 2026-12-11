@@ -1766,3 +1766,5 @@ body.con-editor{overflow:hidden}
 .pp-barras{top:.55rem;right:.6rem;bottom:auto;width:38%;max-width:150px;height:calc(100% - 1.1rem)}
 .pp-barras rect{opacity:.55}
 .pp-ind:has(.pp-barras) .pp-sub,.pp-ind:has(.pp-barras) .pp-tit{max-width:61%}
+/* En PC el especialista abierto ya se ve resaltado en la lista: su cara no se repite en la cabecera del chat (en el movil si, alli la lista no esta a la vista) */
+@media (min-width:901px){#chat-face{display:none}}
