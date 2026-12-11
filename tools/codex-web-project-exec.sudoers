@@ -1,1 +1,3 @@
-codex-web ALL=(root) NOPASSWD: /usr/local/sbin/codex-v7-project-exec
+# Plantilla: install.sh sustituye __USER__ por el usuario del servicio, valida con visudo
+# e instala en /etc/sudoers.d/<servicio>-project-exec (root:root 0440).
+__USER__ ALL=(root) NOPASSWD: /usr/local/sbin/codex-v7-project-exec

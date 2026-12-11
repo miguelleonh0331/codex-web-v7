@@ -1,5 +1,12 @@
 # Cambios de agentes
 
+## 2026-12-11 — Versión de zynervox publicada como instalable
+
+- `main` pasa a ser lo desplegado en zynervox (`chat-sistema` f338356): lo de contabo77 (baúl de cuentas, uso de Codex por cuenta, orquestador, métricas, colas por proyecto, `project_exec`) más el chat del sistema, LILIT por proyecto, PWA y el panel del proyecto.
+- `install.sh`: crea `<data-dir>/cuentas` (750); `--chief-shell`, `--project-exec-helper` y `--project-executors` instalan los ayudantes root y sus reglas de sudoers (plantillas con `__USER__`, validadas con `visudo -cf` sobre un temporal, root:root 0440, idempotente). Nuevo `--system-chat`: el chat del sistema lanza cada turno con `sudo -n systemd-run` y su agente usa sudo libre, así que necesita `/etc/sudoers.d/<servicio>-sistema` (`systemd/codex-web-v7-sistema.sudoers`); sin la opción, el instalador comprueba si el usuario ya tenía ese sudo y lo dice. El resto (chat del sistema, LILIT, panel, PWA) se crea solo al arrancar.
+- Lo propio de una instalación se sustituye por plantillas: `tools/project-exec.example.py` y `tools/project-executors.example.json` con marcadores `__…__` (en lugar del helper y la concesión de Zynerwaba) y se retira el manifiesto de hashes de su release. El instalador rechaza archivos con marcadores sin sustituir.
+- Vuelve `test/board-datos.test.js`: `public/board-datos.js` sigue igual y la prueba pasa.
+
 ## 2026-12-10 — El panel muestra las skills sincronizadas de la cuenta
 
 - En zynervox el panel salía sin skills aunque el proyecto «test» tiene las de la cuenta de Claude (docs, pdf, xlsx, deep-research, skill-creator…): el CLI las guarda en `skills/synced/<id>/<skill>/SKILL.md` y el panel solo miraba un nivel. Ahora baja hasta tres niveles y salta las carpetas ocultas del CLI (`.system`, `.bucket-*`). Las descripciones YAML entre comillas simples se leen bien (`''` → `'`).
