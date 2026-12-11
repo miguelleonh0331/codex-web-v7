@@ -59,7 +59,7 @@ module.exports = {
    * El mensaje es "not supported when using Codex with a ChatGPT account",
    * asi que puede ser cuestion de plan: con Pro quiza aparezcan mas.
    */
-  modelos: ['gpt-6.1-sol', 'gpt-6.1-terra', 'gpt-6-sol'],
+  modelos: ['gpt-6.1-sol', 'gpt-6.1-terra', 'gpt-6-sol', 'gpt-6.2-sol'],
   esfuerzos: ['low', 'medium', 'high'],
 
   /*
@@ -202,7 +202,7 @@ module.exports = {
       cost: null,
       numTurns: null,
       uso: u ? {
-        input_tokens: u.input_tokens || 0,
+        input_tokens: Math.max(0, (u.input_tokens || 0) - (u.cached_input_tokens || 0)),
         output_tokens: u.output_tokens || 0,
         cache_read_input_tokens: u.cached_input_tokens || 0,
         cache_creation_input_tokens: u.cache_write_input_tokens || 0

@@ -81,7 +81,6 @@ try {
     </div>
     <button id="btn-proveedor">🔌 <span id="proveedor-etiqueta">Claudio</span>
       <small id="proveedor-uso" class="uso-mini"></small></button>
-    <button id="abrir-orquestador" type="button" title="Panel visual: salas, bots y por que no termina el encargo">🗺 Orquestador</button>
     <nav id="agent-list" class="agents" aria-label="Especialistas"></nav>
     <section id="conversation-inbox" class="conversation-inbox" aria-label="Bandeja de conversaciones" hidden>
       <button id="conversation-back" type="button">← Especialistas</button>
@@ -287,7 +286,7 @@ try {
       </select>
     </label>
     <label>Tope de turnos simultaneos (vacio = el de la instalacion)
-      <input name="maxTurnos" type="number" min="1" placeholder="por defecto">
+      <input name="maxTurnos" type="number" min="1" max="1000" placeholder="10 por proyecto">
     </label>
     <label>Tope de gasto diario en $ (vacio = sin tope)
       <input name="topeGasto" type="number" min="0" step="0.01" placeholder="sin tope">
@@ -486,27 +485,6 @@ try {
 
     <hr style="border:none;border-top:1px solid var(--line);margin:1.1rem 0">
 
-    <div id="deepseek-clave-caja">
-      <div class="fila"><span class="k">DeepSeek · clave de API</span>
-        <span id="deepseek-clave-estado" class="muted" style="font-size:.76rem">—</span></div>
-      <p class="muted" style="font-size:.74rem;margin:.2rem 0 .5rem">
-        Para tareas mecánicas y acotadas. Se comprueba contra DeepSeek antes de
-        guardarla: una clave que no sirve se rechaza aquí y no más tarde, a
-        mitad de un trabajo. Se guarda en un fichero propio, nunca en el
-        config ni en el repositorio.
-      </p>
-      <label>Clave
-        <input id="deepseek-clave" type="password" placeholder="sk-…" autocomplete="off">
-      </label>
-      <p class="error" id="deepseek-clave-error"></p>
-      <menu style="justify-content:flex-start">
-        <button type="button" id="deepseek-clave-guardar" class="primary">Comprobar y guardar</button>
-        <button type="button" id="deepseek-clave-borrar" hidden>Quitar</button>
-      </menu>
-    </div>
-
-    <hr style="border:none;border-top:1px solid var(--line);margin:1.1rem 0">
-
     <div id="externos-caja">
       <div class="fila"><span class="k">Agentes externos</span>
         <span id="externos-resumen" class="muted" style="font-size:.76rem"></span></div>
@@ -627,7 +605,7 @@ try {
 
 <script src="/robot.js"></script>
 <script src="/voz.js"></script>
-<button id="work-open" class="work-open">Trabajo y avisos</button>
+<div class="work-actions"><button id="orquestador-open" class="work-open">Orquestador</button><button id="work-open" class="work-open">Trabajo y avisos</button></div>
 <aside id="work-panel" class="work-panel" hidden aria-label="Tareas y avisos de Jefe Maestro">
   <header><h2>Trabajo y avisos</h2><button id="work-close" aria-label="Cerrar seguimiento">Cerrar</button></header>
   <p id="work-error" role="alert"></p><div id="work-notices"></div>

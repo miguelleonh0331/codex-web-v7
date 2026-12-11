@@ -135,6 +135,13 @@ CREATE TABLE IF NOT EXISTS turns (
   started_at TEXT,
   ended_at   TEXT
 );
+-- Un intento por lanzamiento: conserva tiempo y uso aunque el turno reintente.
+CREATE TABLE IF NOT EXISTS turn_runs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, turn_id INTEGER NOT NULL,
+  started_at TEXT NOT NULL, ended_at TEXT, status TEXT NOT NULL,
+  proveedor TEXT, modelo TEXT, detalle TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_turn_runs_turn ON turn_runs(turn_id);
 CREATE INDEX IF NOT EXISTS idx_turns_status ON turns(status, id);
 -- El historico de contexto se consulta por agente en cada sondeo de la web.
 -- Sin este indice era un barrido de la tabla entera, catorce veces cada dos
@@ -167,6 +174,58 @@ CREATE TABLE IF NOT EXISTS limites (
   estado      TEXT,
   sobreuso    INTEGER NOT NULL DEFAULT 0,
   visto_en    TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS limites_proyecto (
+  project_id TEXT NOT NULL,
+  proveedor TEXT NOT NULL,
+  tipo TEXT NOT NULL,
+  utilizacion REAL,
+  reinicia_en INTEGER,
+  estado TEXT,
+  sobreuso INTEGER NOT NULL DEFAULT 0,
+  visto_en TEXT NOT NULL,
+  PRIMARY KEY (project_id, proveedor, tipo)
+);
+
+-- ========================================================================
+-- CUENTAS (bano/pool de sesiones). Una cuenta es una sesion de proveedor
+-- (codex o claude) que NO pertenece a un proyecto fijo: vive en su propia
+-- carpeta real y se puede asignar y reasignar a cualquier proyecto del
+-- mismo proveedor. "asignar" copia su credencial dentro de la carpeta de
+-- sesion del proyecto (el mismo archivo que escribiria un login manual);
+-- "liberar" primero guarda de vuelta la credencial mas reciente del
+-- proyecto en la carpeta propia de la cuenta, para no perder una renovacion
+-- de token que haya ocurrido mientras estaba en uso.
+-- ========================================================================
+CREATE TABLE IF NOT EXISTS cuentas (
+  id           TEXT PRIMARY KEY,
+  proveedor    TEXT NOT NULL,                      -- codex | claude
+  etiqueta     TEXT NOT NULL,
+  session_dir  TEXT NOT NULL,                       -- carpeta propia y real de esta cuenta
+  estado       TEXT NOT NULL DEFAULT 'conectando',  -- conectando | libre | asignada
+  project_id   TEXT,                                -- proyecto al que esta asignada ahora, si alguno
+  cuenta_email TEXT,
+  plan         TEXT,
+  archived     INTEGER NOT NULL DEFAULT 0,
+  created_at   TEXT NOT NULL,
+  updated_at   TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_cuentas_proveedor ON cuentas(proveedor, estado, archived);
+
+-- Misma forma que limites_proyecto, pero para cuentas del pool que todavia
+-- no estan asignadas a ningun proyecto (o para ver su ventana sin depender
+-- de que proyecto las tiene ahora mismo).
+CREATE TABLE IF NOT EXISTS limites_cuenta (
+  cuenta_id   TEXT NOT NULL,
+  proveedor   TEXT NOT NULL,
+  tipo        TEXT NOT NULL,
+  utilizacion REAL,
+  reinicia_en INTEGER,
+  estado      TEXT,
+  sobreuso    INTEGER NOT NULL DEFAULT 0,
+  visto_en    TEXT NOT NULL,
+  PRIMARY KEY (cuenta_id, proveedor, tipo)
 );
 
 CREATE TABLE IF NOT EXISTS events (
@@ -314,7 +373,7 @@ class Store {
    * tarde de trabajo. Se compara contra el instante en que empieza hoy
    * donde vives.
    */
-  gastoDelDia(zona, dia) {
+  gastoDelDia(zona, dia, projectId = null) {
     const z = zona || 'UTC';
     const ahora = new Date();
     let etiqueta = dia;
@@ -339,8 +398,10 @@ class Store {
     }
     const hasta = new Date(Date.parse(desde) + 86400000).toISOString();
     const r = this.db.prepare(
-      'SELECT COALESCE(SUM(cost_usd),0) total, COUNT(*) turnos FROM turns WHERE created_at >= ? AND created_at < ?'
-    ).get(desde, hasta);
+      `SELECT COALESCE(SUM(cost_usd),0) total, COUNT(*) turnos FROM turns
+        WHERE created_at >= ? AND created_at < ?
+          AND (? IS NULL OR agent_id IN (SELECT id FROM agents WHERE project_id = ?))`
+    ).get(desde, hasta, projectId, projectId);
     return { dia: etiqueta, zona: z, desde, total: r.total, turnos: r.turnos };
   }
 
@@ -542,7 +603,19 @@ class Store {
 
   // ---------- limites de uso del proveedor ----------
   /** Guarda el ultimo aviso de cada ventana tal y como lo manda el CLI. */
-  guardarLimite(info) {
+  guardarLimite(info, projectId = null, proveedor = 'claude') {
+    if (projectId) {
+      if (!info || !info.rateLimitType) return;
+      this.db.prepare(`INSERT INTO limites_proyecto
+        (project_id,proveedor,tipo,utilizacion,reinicia_en,estado,sobreuso,visto_en)
+        VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(project_id,proveedor,tipo) DO UPDATE SET
+        utilizacion=excluded.utilizacion,reinicia_en=excluded.reinicia_en,
+        estado=excluded.estado,sobreuso=excluded.sobreuso,visto_en=excluded.visto_en`)
+        .run(projectId, proveedor, String(info.rateLimitType),
+          typeof info.utilization === 'number' ? info.utilization : null,
+          Number(info.resetsAt) || null, String(info.status || ''), info.isUsingOverage ? 1 : 0, now());
+      return;
+    }
     if (!info || !info.rateLimitType) return;
     this.db.prepare(`INSERT INTO limites (tipo, utilizacion, reinicia_en, estado, sobreuso, visto_en)
                      VALUES (?,?,?,?,?,?)
@@ -560,8 +633,70 @@ class Store {
            now());
   }
 
-  listarLimites() {
+  listarLimites(projectId = null, proveedor = 'claude') {
+    if (projectId) return this.db.prepare(
+      'SELECT * FROM limites_proyecto WHERE project_id=? AND proveedor=? ORDER BY tipo'
+    ).all(projectId, proveedor);
     return this.db.prepare('SELECT * FROM limites ORDER BY tipo').all();
+  }
+
+  // ---------- cuentas (bano/pool de sesiones de proveedor) ----------
+  crearCuenta({ id, proveedor, etiqueta, sessionDir }) {
+    const prov = String(proveedor || '').trim();
+    if (prov !== 'codex' && prov !== 'claude') throw new Error('proveedor debe ser codex o claude');
+    const et = String(etiqueta || '').trim();
+    if (!et) throw new Error('la cuenta necesita una etiqueta');
+    const ts = now();
+    this.db.prepare(`INSERT INTO cuentas (id,proveedor,etiqueta,session_dir,estado,created_at,updated_at)
+                     VALUES (?,?,?,?,'conectando',?,?)`)
+      .run(id, prov, et, sessionDir, ts, ts);
+    this.event('cuenta.creada', null, { cuenta_id: id, proveedor: prov, etiqueta: et });
+    return this.getCuenta(id);
+  }
+
+  getCuenta(id) {
+    return this.db.prepare('SELECT * FROM cuentas WHERE id = ?').get(id) || null;
+  }
+
+  listarCuentas(includeArchived = false) {
+    const sql = includeArchived
+      ? 'SELECT * FROM cuentas ORDER BY proveedor, created_at'
+      : 'SELECT * FROM cuentas WHERE archived = 0 ORDER BY proveedor, created_at';
+    return this.db.prepare(sql).all();
+  }
+
+  updateCuenta(id, fields) {
+    const allowed = ['etiqueta', 'estado', 'project_id', 'cuenta_email', 'plan', 'archived'];
+    const keys = Object.keys(fields);
+    const fuera = keys.filter((k) => !allowed.includes(k));
+    if (fuera.length) throw new Error(`campos no permitidos en updateCuenta: ${fuera.join(', ')}`);
+    if (!keys.length) return this.getCuenta(id);
+    const sets = keys.map((k) => `${k} = ?`).join(', ');
+    this.db.prepare(`UPDATE cuentas SET ${sets}, updated_at = ? WHERE id = ?`)
+      .run(...keys.map((k) => fields[k]), now(), id);
+    return this.getCuenta(id);
+  }
+
+  borrarCuenta(id) {
+    this.db.prepare('DELETE FROM cuentas WHERE id = ?').run(id);
+    this.db.prepare('DELETE FROM limites_cuenta WHERE cuenta_id = ?').run(id);
+  }
+
+  guardarLimiteCuenta(info, cuentaId, proveedor) {
+    if (!info || !info.rateLimitType || !cuentaId) return;
+    this.db.prepare(`INSERT INTO limites_cuenta
+      (cuenta_id,proveedor,tipo,utilizacion,reinicia_en,estado,sobreuso,visto_en)
+      VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(cuenta_id,proveedor,tipo) DO UPDATE SET
+      utilizacion=excluded.utilizacion,reinicia_en=excluded.reinicia_en,
+      estado=excluded.estado,sobreuso=excluded.sobreuso,visto_en=excluded.visto_en`)
+      .run(cuentaId, proveedor, String(info.rateLimitType),
+        typeof info.utilization === 'number' ? info.utilization : null,
+        Number(info.resetsAt) || null, String(info.status || ''), info.isUsingOverage ? 1 : 0, now());
+  }
+
+  listarLimitesCuenta(cuentaId, proveedor) {
+    return this.db.prepare('SELECT * FROM limites_cuenta WHERE cuenta_id=? AND proveedor=? ORDER BY tipo')
+      .all(cuentaId, proveedor);
   }
 
   // ---------- proyectos (pisos) ----------
@@ -913,8 +1048,29 @@ class Store {
         ORDER BY id ASC LIMIT ?`).all(now(), limit);
   }
 
+  /** Cola independiente: un candidato por agente, sin bloquear por mensajes duplicados. */
+  nextPendingForProject(projectId, limit) {
+    return this.db.prepare(`SELECT * FROM (
+      SELECT t.*, ROW_NUMBER() OVER (PARTITION BY t.agent_id ORDER BY t.id) AS posicion
+      FROM turns t JOIN agents a ON a.id=t.agent_id
+      WHERE a.project_id=? AND a.archived=0
+        AND (t.status='pending' OR (t.status='esperando_cuota' AND t.proximo_intento <= ?))
+        AND NOT EXISTS (SELECT 1 FROM turns r WHERE r.agent_id=t.agent_id AND r.status='running')
+    ) WHERE posicion=1 ORDER BY id LIMIT ?`).all(projectId, now(), limit);
+  }
+
+  queueCounts(projectId = null) {
+    return this.db.prepare(`SELECT
+      COALESCE(SUM(t.status='running'),0) AS running,
+      COALESCE(SUM(t.status='pending' OR (t.status='esperando_cuota' AND t.proximo_intento <= ?)),0) AS pending,
+      COALESCE(SUM(t.status='esperando_cuota'),0) AS waiting
+      FROM turns t JOIN agents a ON a.id=t.agent_id
+      WHERE a.archived=0 AND (? IS NULL OR a.project_id=?)`).get(now(), projectId, projectId);
+  }
+
   /** Aparca un turno hasta una hora concreta en vez de darlo por perdido. */
-  esperarCuota(id, proximo, motivo) {
+  esperarCuota(id, proximo, motivo, detalle = null) {
+    this.cerrarIntento(id, 'esperando_cuota', detalle);
     const t = this.db.prepare('SELECT reintentos, espera_desde FROM turns WHERE id = ?').get(id);
     this.db.prepare(
       `UPDATE turns SET status = 'esperando_cuota', proximo_intento = ?,
@@ -946,14 +1102,22 @@ class Store {
     return this.db.prepare("SELECT COUNT(*) AS c FROM turns WHERE status = 'running' AND agent_id = ?").get(agentId).c > 0;
   }
 
-  markTurnRunning(id) {
+  cerrarIntento(id, status, detalle = null) {
+    this.db.prepare("UPDATE turn_runs SET ended_at=?,status=?,detalle=COALESCE(?,detalle),proveedor=COALESCE(?,proveedor),modelo=COALESCE(?,modelo) WHERE turn_id=? AND ended_at IS NULL")
+      .run(now(), status, detalle ? JSON.stringify(detalle) : null, detalle?.proveedor || null, detalle?.modelo || null, id);
+  }
+
+  markTurnRunning(id, { proveedor = null, modelo = null } = {}) {
     this.db.prepare("UPDATE turns SET status = 'running', started_at = ? WHERE id = ?").run(now(), id);
+    this.db.prepare("INSERT INTO turn_runs(turn_id,started_at,status,proveedor,modelo) VALUES (?,?,'running',?,?)")
+      .run(id, now(), proveedor, modelo);
     const turn = this.getTurn(id);
     if (turn?.task_id) this.db.prepare("UPDATE work_tasks SET turn_id=?,status=CASE WHEN status='attention' THEN status ELSE 'running' END,updated_at=? WHERE id=? AND owner_id=? AND status NOT IN ('done','cancelled')")
       .run(id, now(), turn.task_id, turn.agent_id);
   }
 
-  finishTurn(id, { status, result, error, cost, numTurns, sessionId, uso, proveedor, modelo }) {
+  finishTurn(id, { status, result, error, cost, numTurns, sessionId, uso, proveedor, modelo, modelUsage }) {
+    this.cerrarIntento(id, status, { uso, modelUsage, cost_usd: cost ?? null, proveedor, modelo });
     const turn = this.getTurn(id);
     if (turn && sessionId) this.workflow.saveSession(turn.agent_id, turn.conversation_id, sessionId);
     // Los tokens se guardan aqui y no en otro sitio porque es el unico
@@ -977,7 +1141,7 @@ class Store {
    * los tokens los dan ambos. Para comparar proveedores sirven los tokens;
    * para saber lo que te cuesta, los dolares.
    */
-  informeUso({ dias = 7, zona = 'UTC' } = {}) {
+  informeUso({ dias = 7, zona = 'UTC', projectId = null } = {}) {
     const desde = new Date(Date.now() - dias * 86400000).toISOString();
     const filas = this.db.prepare(`
       SELECT a.id, a.name, a.archived,
@@ -991,8 +1155,9 @@ class Store {
              MAX(t.ended_at)                         ultimo
         FROM turns t JOIN agents a ON a.id = t.agent_id
        WHERE t.created_at >= ? AND t.ended_at IS NOT NULL
+         AND (? IS NULL OR a.project_id=?)
        GROUP BY a.id, prov
-       ORDER BY coste DESC, entrada DESC`).all(desde);
+       ORDER BY coste DESC, entrada DESC`).all(desde, projectId, projectId);
 
     return filas.map((f) => {
       // Cuantos turnos de este especialista traian coste. Si ninguno, el
@@ -1016,7 +1181,7 @@ class Store {
   }
 
   /** Gasto por dia, para ver la tendencia. */
-  gastoPorDia(dias = 14) {
+  gastoPorDia(dias = 14, projectId = null) {
     const desde = new Date(Date.now() - dias * 86400000).toISOString();
     return this.db.prepare(`
       SELECT substr(created_at, 1, 10) dia,
@@ -1024,7 +1189,8 @@ class Store {
              COALESCE(SUM(cost_usd), 0) coste,
              COALESCE(SUM(tok_entrada), 0) + COALESCE(SUM(tok_salida), 0) tokens
         FROM turns WHERE created_at >= ? AND ended_at IS NOT NULL
-       GROUP BY dia ORDER BY dia DESC`).all(desde);
+         AND (? IS NULL OR agent_id IN (SELECT id FROM agents WHERE project_id=?))
+       GROUP BY dia ORDER BY dia DESC`).all(desde, projectId, projectId);
   }
 
   getTurn(id) {
@@ -1039,6 +1205,7 @@ class Store {
   recoverStaleTurns() {
     const stale = this.db.prepare("SELECT id FROM turns WHERE status = 'running'").all();
     if (stale.length) {
+      for (const t of stale) this.cerrarIntento(t.id, 'interrupted');
       this.db.prepare("UPDATE turns SET status = 'error', error = 'interrumpido por reinicio del servicio', ended_at = ? WHERE status = 'running'")
         .run(now());
       this.db.prepare("UPDATE agents SET status = 'idle' WHERE status = 'working'").run();

@@ -93,6 +93,11 @@ const Node3D = (() => {
   }
 
   function construirInstancia(h) {
+    if (h.destruido) return;
+    try { construirWebGL(h); }
+    catch (e) { h.canvas.hidden = true; h.canvas.parentNode?.append(document.createTextNode('●')); console.warn('Node3D: vista sin WebGL', e); }
+  }
+  function construirWebGL(h) {
     h.scene = new THREE.Scene();
     h.camera = new THREE.PerspectiveCamera(32, 1, 0.1, 10);
     h.camera.position.set(0.5, 0.7, 2.9);
@@ -247,5 +252,15 @@ const Node3D = (() => {
     if (chk) { reducido = chk.checked; chk.addEventListener('change', () => { reducido = chk.checked; }); }
   });
 
-  return { crear, actualizar, listo: listoPromesa };
+  function destruir(h) {
+    if (!h || h.destruido) return;
+    h.destruido = true; instancias.delete(h);
+    const i = pendientes.indexOf(h); if (i !== -1) pendientes.splice(i, 1);
+    h.scene?.traverse(o => {
+      if (o.geometry && o.geometry !== geoNeurona && o.geometry !== geoNucleo) o.geometry.dispose();
+      if (o.material) o.material.dispose();
+    });
+    h.renderer?.dispose(); h.renderer?.forceContextLoss();
+  }
+  return { crear, actualizar, destruir, listo: listoPromesa };
 })();

@@ -123,6 +123,7 @@ module.exports = {
         ok: false,
         error: String(parsed.result || 'error reportado por Claude'),
         sessionId: parsed.session_id,
+        cost: parsed.total_cost_usd, uso: parsed.usage || null, modelUsage: parsed.modelUsage || null,
         raw: parsed
       };
     }

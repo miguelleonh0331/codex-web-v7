@@ -113,6 +113,8 @@ function construirAgente(agent, ctx) {
     room = 'work'; estado = 'review'; foco = conRevision;
   } else if (conCola) {
     room = 'work'; estado = 'queued'; foco = conCola;
+  } else if (agent.status === 'working') {
+    room = 'work'; estado = 'running';
   } else {
     room = 'base'; estado = 'idle';
   }

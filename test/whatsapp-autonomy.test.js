@@ -1,0 +1,32 @@
+'use strict';
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs'),path=require('node:path'),os=require('node:os');
+const {spawnSync}=require('node:child_process');
+const {Store}=require('../src/db');
+test('reconciliación acotada, idempotente y sin pérdida de historial/modelos',t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'autonomy-test-')),file=path.join(dir,'test.db');
+  const s=new Store(file);t.after(()=>{s.db.close();fs.rmSync(dir,{recursive:true,force:true});});
+  const project='proj-066f5148-e6d5-488d-a5b2-b6d553404d18',chief='agent-36e185f1-c884-4517-aded-4ace1c59abed',deploy='agent-c0ee6b4e-8ff9-4513-aa35-9c5cb8a43758',verify='agent-0b049322-034f-4c85-961c-7cb763831f6a';
+  s.createProject({id:project,name:'WhatsApp',sessionDir:'/test/session',rutaPrincipal:'/test/source'});
+  s.createProject({id:'other',name:'Otro',sessionDir:'/other/session',rutaPrincipal:'/other/source'});
+  for(const id of [chief,deploy,verify,'outsider'])s.createAgent({id,projectId:id==='outsider'?'other':project,name:id,instructions:'Perfil previo',model:'gpt-6.1-sol',home:'/test',workspace:'/test',esArquitecto:id===chief});
+  s.setContract(deploy,{projectId:project,rutasEscritura:['/test/own'],alcance:'Solo propio',actualizadoPor:'usuario'});
+  s.addMessage(chief,'user','Orden histórica');
+  const root=s.workflow.create(s.getAgent(chief),{owner:chief,title:'Instalar',instructions:'Instalación',acceptance:'Verificar'});
+  const main='task-e569d736-4e76-430f-aa43-a88ac733e820',install='task-75845e50-18f9-4d51-8633-f042a640bc3c';
+  s.db.prepare("UPDATE work_tasks SET id=?,status='attention' WHERE id=?").run(main,root.id);
+  const child=s.workflow.create(s.getAgent(chief),{owner:deploy,parentId:main,title:'Desplegar',instructions:'Instalar',acceptance:'Verificar'});
+  s.db.prepare("UPDATE work_tasks SET id=?,status='review' WHERE id=?").run(install,child.id);
+  s.workflow.notice(s.workflow.get(main,project),'attention','Operador','Falta operador');
+  const before=s.db.prepare('SELECT COUNT(*) n FROM messages WHERE agent_id=?').get(chief).n;
+  function apply(){const r=spawnSync(process.execPath,[path.resolve(__dirname,'../tools/reconcile-whatsapp-autonomy.js'),'--apply'],{env:{...process.env,V4_MAINTENANCE_DB:file},encoding:'utf8'});assert.equal(r.status,0,r.stderr);}
+  apply();
+  assert.equal(s.getAgent('outsider').instructions,'Perfil previo');
+  for(const id of [chief,deploy,verify])assert.equal(s.getAgent(id).model,'gpt-6.1-sol');
+  assert.deepEqual(s.getContract(deploy).rutas_escritura,['/test/own']);
+  assert.equal(s.workflow.get(main,project).status,'pending');assert.equal(s.workflow.get(install,project).status,'pending');
+  assert.equal(s.workflow.notices(project).length,0);
+  assert.equal(s.db.prepare('SELECT COUNT(*) n FROM messages WHERE agent_id=?').get(chief).n,before+1);
+  apply();assert.equal(s.db.prepare('SELECT COUNT(*) n FROM messages WHERE agent_id=?').get(chief).n,before+1);
+});

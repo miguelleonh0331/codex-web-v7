@@ -20,13 +20,6 @@ const PISO_KEY = 'v4-piso';
 let pisoActual = localStorage.getItem(PISO_KEY) || null;
 let PISOS = [];    // la lista completa, para el selector
 
-// Panel visual del orquestador: pagina aparte (board-datos.js es el mismo
-// derivador que la prueba con node:test), se abre ya en el piso activo.
-document.getElementById('abrir-orquestador')?.addEventListener('click', () => {
-  const q = pisoActual ? `?projectId=${encodeURIComponent(pisoActual)}` : '';
-  window.open('/orquestador.html' + q, '_blank', 'noopener');
-});
-
 async function api(path, options = {}) {
   const res = await fetch(path, {
     ...options,
@@ -144,7 +137,7 @@ async function refreshAllInterno() {
     // Task notices, rather than individual turns, own completion alerts.
     if (selected) marcarVisto(selected);
     renderAgents();
-    $('#status-line').textContent = `${agents.length} especialistas · ${state.running} en ejecucion · ${state.pending} en cola`;
+    $('#status-line').textContent = `${agents.length} especialistas · ${state.running}/${state.capacity?.project || "?"} en ejecucion · ${state.pending} en cola`;
     pintarSelectorPisos(state.projects || [], state.project || null);
     PROYECTO = state.project || null;
     if (state.project && state.project.name) {
@@ -1103,7 +1096,7 @@ async function renderPanel() {
   }
 
   if (active === 'gasto') {
-    const d = await api(`/api/informe?dias=${diasInforme}`);
+    const d = await api(`/api/informe?dias=${diasInforme}&projectId=${encodeURIComponent(pisoActual)}`);
     const mil = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1000 ? `${Math.round(n / 1000)}k` : String(n));
     const dolar = (n) => `$${n.toFixed(n < 1 ? 4 : 2)}`;
 
@@ -1492,7 +1485,7 @@ async function pintarGasto() {
   const el = $('#gasto-hoy');
   if (!el) return;
   try {
-    const st = await api('/api/state');
+    const st = await api('/api/state' + (pisoActual ? '?projectId=' + encodeURIComponent(pisoActual) : ''));
     const g = st.gasto || {};
     const tope = Number(g.tope) || 0;
     el.textContent = tope
@@ -1500,7 +1493,7 @@ async function pintarGasto() {
       : `$${(g.total || 0).toFixed(4)} · ${g.turnos || 0} turnos · sin tope`;
     el.className = g.frenado ? 'mal' : '';
     if (document.activeElement !== $('#tope-gasto')) $('#tope-gasto').value = tope || 0;
-    if (g.frenado) $('#tope-estado').textContent = 'alcanzado: no se lanzan turnos nuevos';
+    if (g.frenado) $('#tope-estado').textContent = 'alcanzado: este proyecto no lanza turnos nuevos';
 
     // Umbral de compactacion automatica. Comparte pantalla con el tope porque
     // los dos son frenos de gasto, solo que uno corta y el otro abarata.
@@ -1542,14 +1535,11 @@ if ($('#tope-guardar')) {
     const v = Number($('#tope-gasto').value);
     $('#tope-estado').textContent = 'guardando…';
     try {
-      const r = await api('/api/app', {
-        method: 'PATCH', body: JSON.stringify({ topeGastoDiario: v })
+      if (!pisoActual) throw new Error('Selecciona un proyecto');
+      await api(`/api/projects/${pisoActual}`, {
+        method: 'PATCH', body: JSON.stringify({ topeGasto: v })
       });
-      // Avisar si el tope que acaba de poner ya esta superado: guardarlo en
-      // silencio dejaria el equipo parado sin explicacion.
-      $('#tope-estado').textContent = r.frenaYa
-        ? `guardado, pero hoy ya llevas $${r.gasto.toFixed(2)}: el equipo queda parado`
-        : (v ? 'guardado' : 'sin tope');
+      $('#tope-estado').textContent = v ? 'tope del proyecto guardado' : 'proyecto sin tope';
       await pintarGasto();
     } catch (e) {
       $('#tope-estado').textContent = e.message;
@@ -1605,54 +1595,6 @@ if ($('#lilit-clave-guardar')) {
     if (!confirm('Quitar la clave? LILIT seguira avisando con sus propias frases.')) return;
     await api('/api/lilit/clave', { method: 'DELETE' }).catch(() => {});
     await pintarClaveLilit();
-  };
-}
-
-/** Clave de DeepSeek. Mismo trato que la de LILIT: nunca se muestra entera. */
-async function pintarClaveDeepseek() {
-  const el = $('#deepseek-clave-estado');
-  if (!el) return;
-  try {
-    const d = await api('/api/deepseek/clave');
-    el.textContent = d.configurada
-      ? `configurada (termina en ${d.cola})`
-      : 'sin clave: DeepSeek no se puede usar';
-    el.className = d.configurada ? 'bien' : 'muted';
-    $('#deepseek-clave-borrar').hidden = !d.configurada;
-    $('#deepseek-clave').placeholder = d.configurada ? 'pega otra para reemplazarla' : 'sk-…';
-  } catch (e) {
-    el.textContent = e.message;
-    el.className = 'mal';
-  }
-}
-
-if ($('#deepseek-clave-guardar')) {
-  $('#deepseek-clave-guardar').onclick = async () => {
-    const campo = $('#deepseek-clave');
-    const err = $('#deepseek-clave-error');
-    err.textContent = '';
-    if (!campo.value.trim()) { err.textContent = 'pega la clave'; return; }
-    $('#deepseek-clave-guardar').disabled = true;
-    $('#deepseek-clave-guardar').textContent = 'comprobando…';
-    try {
-      // Se comprueba contra DeepSeek ANTES de guardar: si no sirve, se entera
-      // aqui y no a mitad de un trabajo con un 401 sin contexto.
-      const r = await api('/api/deepseek/clave', { method: 'POST', body: JSON.stringify({ clave: campo.value.trim() }) });
-      campo.value = '';
-      $('#deepseek-clave-estado').textContent = `guardada · ${(r.modelos || []).length} modelos disponibles`;
-      $('#deepseek-clave-estado').className = 'bien';
-      await pintarClaveDeepseek();
-    } catch (e) {
-      err.textContent = e.message;
-    }
-    $('#deepseek-clave-guardar').disabled = false;
-    $('#deepseek-clave-guardar').textContent = 'Comprobar y guardar';
-  };
-
-  $('#deepseek-clave-borrar').onclick = async () => {
-    if (!confirm('Quitar la clave de DeepSeek?')) return;
-    await api('/api/deepseek/clave', { method: 'DELETE' }).catch(() => {});
-    await pintarClaveDeepseek();
   };
 }
 
@@ -2135,7 +2077,6 @@ $('#btn-proveedor').onclick = async () => {
   await refrescarActualizacion();
   await pintarGasto();
   await pintarClaveLilit();
-  await pintarClaveDeepseek();
   await pintarExternos();
   await pintarCodex();
 };
@@ -2562,6 +2503,7 @@ async function abrirEditorPiso(projectId) {
   $('#pe-principal').textContent = proj.ruta_principal;
   $('#piso-editar-form').elements.proveedor.value = proj.proveedor;
   $('#piso-editar-form').elements.maxTurnos.value = proj.max_turnos || '';
+  $('#piso-editar-form').elements.maxTurnos.placeholder = '10 por proyecto';
   $('#piso-editar-form').elements.topeGasto.value = proj.tope_gasto || '';
   const cajaR = $('#pe-rutas'); cajaR.innerHTML = '';
   for (const r of proj.paths) cajaR.appendChild(filaRutaExistente(proj, r));

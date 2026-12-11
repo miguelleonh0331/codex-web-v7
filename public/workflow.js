@@ -77,6 +77,10 @@ $('#conversation-back').onclick = () => {
 
 function openWork() { $('#work-panel').hidden = false; refreshWorkflow(); }
 $('#work-open').onclick = openWork;
+$('#orquestador-open').onclick = () => {
+  if (!pisoActual) return;
+  window.open('/orquestador.html?projectId=' + encodeURIComponent(pisoActual), '_blank', 'noopener');
+};
 $('#work-close').onclick = () => { $('#work-panel').hidden = true; };
 $('#work-banner').onclick = openWork;
 
