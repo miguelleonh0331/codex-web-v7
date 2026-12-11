@@ -74,3 +74,8 @@ El usuario pidio que el limite de especialistas se aplique por proyecto: se cont
 ## 2026-12-11 - Exportar el baul de sesiones con credenciales, cifrado
 
 El usuario trabaja con unas 15 cuentas y necesita llevarlas a otro servidor sin volver a iniciar sesion en cada una; confirma que los dos servidores nunca usan la misma cuenta a la vez (si lo hicieran, al renovarse una el otro podria perder el acceso). El archivo da acceso a todas las cuentas, asi que siempre va cifrado (scrypt + AES-256-GCM) con una contrasena que elige el usuario y que no se guarda; no hay opcion de exportar sin cifrar. Importar nunca pisa una cuenta existente salvo que se elija, y nunca una asignada a un proyecto. Como la web no pide autenticacion (decision del usuario: solo se entra por su red privada), cualquiera en esa red podria exportar con una contrasena suya; queda registrado como evento baul.exportado. Las conversaciones no van en el baul.
+
+
+## 2026-12-11 - Resumen en vivo con Groq de lo que hace el especialista
+
+El usuario pidio ver, junto a la animacion de "esta trabajando", un resumen del analisis tecnico en curso; eligio la opcion de un modelo barato (Groq) frente a traducir comandos por reglas o pedirselo al propio agente. Amplia la excepcion de 2026-12-10: ademas de la respuesta de Jefe Maestro, a Groq salen los ultimos comandos que lanza un especialista (nunca su salida), pasados por ocultarSecretos. Solo mientras alguien mira y con ritmo acotado (8 s por especialista).

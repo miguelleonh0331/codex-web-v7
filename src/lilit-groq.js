@@ -246,6 +246,6 @@ function borrarClave(cfg) {
 }
 
 module.exports = {
-  redactar, resumir, ocultarSecretos, recortar, disponible, MODELO,
+  redactar, resumir, ocultarSecretos, recortar, disponible, clave, MODELO,
   estadoClave, guardarClave, borrarClave, probar, archivoClave
 };

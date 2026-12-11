@@ -24,6 +24,7 @@ const baul = require('./baul');
 const actualizar = require('./actualizar');
 const iconos = require('./iconos');
 const cliVivo = require('./cli-vivo');
+const narrador = require('./narrador');
 const permisos = require('./permisos');
 const crypto = require('node:crypto');
 const workflowHttp = require('./workflow-http');
@@ -1535,6 +1536,16 @@ async function api(req, res, url) {
       ...cliVivo.leer(id, desde, 100, solo === 'ordenes' ? 'ordenes' : null),
       trabajando: a.status === 'working'
     });
+  }
+
+  // Resumen en vivo (Groq) de lo que esta haciendo. Solo se pide mientras
+  // alguien lo mira; el ritmo de llamadas lo acota narrador.js.
+  mm = p.match(/^\/api\/agents\/([^/]+)\/narracion$/);
+  if (mm && m === 'GET') {
+    const id = decodeURIComponent(mm[1]);
+    const a = store.getAgent(id);
+    if (!a) return json(res, 404, { error: 'agente no encontrado' });
+    return json(res, 200, narrador.leer(cfg, id, { trabajando: a.status === 'working' }));
   }
 
   mm = p.match(/^\/api\/agents\/([^/]+)\/compact$/);

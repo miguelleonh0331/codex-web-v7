@@ -1,5 +1,13 @@
 # Cambios de agentes
 
+## 2026-12-11 — Resumen en vivo de lo que está haciendo el especialista
+
+- Debajo de «<nombre> está trabajando…» aparece una o dos frases (🔍) con el análisis técnico en curso y para qué, p. ej. «Revisando RAM, disco, procesos y servicios fallidos (free, df, ps, systemctl)». Se actualiza con cada paso nuevo; la tira EJECUTANDO sigue mostrando el comando tal cual.
+- Lo escribe Groq (el mismo modelo y clave que LILIT) a partir de los últimos 4 pasos lanzados y de lo último que dijo el especialista. Nunca se manda la salida de los comandos, y lo que se manda pasa antes por `ocultarSecretos`.
+- Coste acotado: solo se llama mientras alguien mira a ese especialista y hay pasos nuevos; como mucho una llamada cada 8 s por especialista y una cada 1,5 s en total. Si Groq falla o tarda, se queda el último resumen; sin clave, el aviso lo dice.
+- `src/narrador.js`; API `GET /api/agents/:id/narracion`; `lilit-groq.js` exporta `clave`; caché `v4-shell-v30`.
+- Validación: `test/narrador.test.js` (2 pruebas con Groq simulado: entrada sin secretos ni salidas, ritmo, turno nuevo, sin clave, fallo) y recorrido local del aviso.
+
 ## 2026-12-11 — Llevar el baúl de sesiones a otro servidor
 
 - Orquestador → 🗄️ Cuentas → «⇄ Llevar el baúl a otro servidor»: **Exportar baúl** descarga un archivo con todas las cuentas que tienen sesión iniciada (proveedor, etiqueta, correo, plan y el archivo de credencial tal cual: `.credentials.json` de Claude, `auth.json` de Codex). **Importar baúl** lo carga en otro servidor sin volver a iniciar sesión.

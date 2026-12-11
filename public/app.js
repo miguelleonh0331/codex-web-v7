@@ -189,6 +189,7 @@ async function refreshAllInterno() {
         ajustarCompositor();
         pintarTrabajando();
         await refrescarTira();
+        refrescarNarracion();
       }
       await renderMessages();
     }
@@ -665,13 +666,52 @@ function pintarTrabajando() {
     el = document.createElement('div');
     el.className = 'trabajando';
     el.setAttribute('role', 'status');      // los lectores de pantalla lo anuncian
-    el.innerHTML = '<span class="puntos"><i></i><i></i><i></i></span><span class="quien"></span>';
+    el.innerHTML = '<span class="puntos"><i></i><i></i><i></i></span>'
+      + '<span class="trab-txt"><span class="quien"></span>'
+      + '<span class="narra" aria-live="off" title="Resumen automático (Groq) de lo último que lanzó" hidden></span></span>';
     box.appendChild(el);
   } else if (el !== box.lastElementChild) {
     box.appendChild(el);
   }
   // textContent y no innerHTML: el nombre lo pone el usuario.
   el.querySelector('.quien').textContent = `${a.name} esta trabajando…`;
+  pintarNarracion(el);
+}
+
+// --------------------------------------- resumen en vivo de lo que hace
+//
+// Una o dos frases (Groq) con el analisis tecnico en curso, debajo de «esta
+// trabajando…». El servidor decide cuando vale la pena pedir otro resumen;
+// aqui solo se pregunta en cada ciclo y se pinta lo ultimo que haya.
+let narra = { de: null, texto: null, disponible: true, resumiendo: false };
+let narraEnVuelo = false;
+
+function pintarNarracion(el) {
+  const span = el && el.querySelector('.narra');
+  if (!span) return;
+  let txt = '';
+  if (narra.de === selected) {
+    if (narra.texto) txt = `🔍 ${narra.texto}`;
+    else if (!narra.disponible) txt = 'Resumen en vivo apagado: falta la clave de Groq (se pone en LILIT).';
+    else if (narra.resumiendo) txt = 'Resumiendo lo que está haciendo…';
+  }
+  span.textContent = txt;
+  span.hidden = !txt;
+  span.classList.toggle('viejo', !!narra.resumiendo && !!narra.texto);
+}
+
+async function refrescarNarracion() {
+  const a = agents.find((x) => x.id === selected);
+  if (!a || a.status !== 'working' || narraEnVuelo) return;
+  if (narra.de !== selected) narra = { de: selected, texto: null, disponible: true, resumiendo: false };
+  narraEnVuelo = true;
+  try {
+    const d = await api(`/api/agents/${selected}/narracion`);
+    if (narra.de !== selected) return;
+    narra = { de: selected, texto: d.texto, disponible: d.disponible, resumiendo: d.resumiendo || d.pendiente };
+    pintarNarracion(document.querySelector('#messages .trabajando'));
+  } catch { /* se reintenta en el siguiente ciclo */ }
+  finally { narraEnVuelo = false; }
 }
 
 function resumenAgente(a) {

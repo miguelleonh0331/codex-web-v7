@@ -1638,3 +1638,7 @@ html[data-tema="claro"] dialog{box-shadow:0 10px 40px rgba(16,24,40,.18)}
   .pp-gtit{flex:none}
   .pp-botones button{min-height:34px}
 }
+/* Resumen en vivo (Groq) de lo que esta haciendo, bajo «esta trabajando…» */
+.trabajando .trab-txt{display:flex;flex-direction:column;gap:.2rem;min-width:0}
+.trabajando .narra{color:var(--text);font-size:.82rem;line-height:1.4;opacity:.92;transition:opacity .3s}
+.trabajando .narra.viejo{opacity:.6}
