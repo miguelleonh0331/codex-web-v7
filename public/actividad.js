@@ -14,6 +14,33 @@
  */
 (function () {
   let contador = 0;
+  const abiertas = new Set();
+  const MARGEN = 4;
+
+  /**
+   * Si la lista flota (position:absolute, como en el orquestador), la coloca
+   * centrada bajo la linea pero sin salirse ni de su sala (.office-room o
+   * .dock) ni de la ventana: en el primer bot queda pegada a la izquierda y
+   * en el ultimo a la derecha. En la app la lista va en el flujo y no se toca.
+   */
+  function colocar(caja) {
+    const lista = caja.querySelector('.ahora-lista');
+    if (!lista || lista.hidden || getComputedStyle(lista).position !== 'absolute') return;
+    const contenedor = caja.closest('.office-room, .dock');
+    const c = contenedor ? contenedor.getBoundingClientRect() : { left: 0, right: window.innerWidth };
+    const izq = Math.max(c.left, 0) + MARGEN;
+    const der = Math.min(c.right, document.documentElement.clientWidth || window.innerWidth) - MARGEN;
+    lista.style.maxWidth = Math.max(der - izq, 120) + 'px';
+    lista.style.transform = 'none';
+    const base = caja.getBoundingClientRect();
+    const ancho = lista.offsetWidth;
+    let x = base.left + base.width / 2 - ancho / 2;
+    x = Math.min(x, der - ancho);
+    x = Math.max(x, izq);
+    lista.style.left = Math.round(x - base.left) + 'px';
+  }
+
+  window.addEventListener('resize', () => { for (const c of abiertas) if (c.isConnected) colocar(c); else abiertas.delete(c); });
 
   function crear() {
     const id = `ahora-lista-${++contador}`;
@@ -43,6 +70,7 @@
       lista.hidden = !abrir;
       linea.setAttribute('aria-expanded', String(abrir));
       caja.classList.toggle('abierta', abrir);
+      if (abrir) { abiertas.add(caja); colocar(caja); } else abiertas.delete(caja);
     });
     return caja;
   }
