@@ -1,5 +1,11 @@
 # Cambios de agentes
 
+## 2026-12-11 — Editor: botón «Guardar» y autoguardado
+
+- Barra superior del editor: botón «💾 Guardar» (azul cuando la pestaña abierta tiene cambios, apagado si no) y casilla «Autoguardado», activada por defecto y recordada en `localStorage` (`v4-em-autoguardado`). Ctrl+S sigue funcionando.
+- El autoguardado guarda 1,5 s después de la última tecla. Nunca pisa un cambio de un especialista: si el archivo cambió en el disco, no guarda y deja el aviso con «Cargar la versión del disco» / «Guardar la mía encima». Lo que se escribe mientras viaja el guardado sigue marcado como pendiente. Al recargar del disco no se programa ningún autoguardado; al apagar la casilla se cancelan los pendientes (fallo encontrado en el recorrido y corregido). Mientras se guarda, el vigilante de cambios no confunde el mtime nuevo con un cambio ajeno. Caché `v4-shell-v40`.
+- Validación, recorrido local con escritura y clics reales: autoguardado en disco; cambio del «especialista» respetado con aviso; con la casilla apagada no se guarda nada y el botón guarda.
+
 ## 2026-12-11 — «Claudio» pasa a ser «Ajustes», en la cabecera del chat
 
 - El botón «🔌 Claudio · 12:15 para reiniciar» de la barra lateral se llama ahora «⚙ Ajustes», sin el tiempo, y está en la cabecera del chat a la izquierda de «Conversaciones» (en el móvil, en la fila de botones de encima del cuadro de texto). Abre el mismo diálogo de siempre (proveedor, sesión, tema, icono, versión). Si una sesión falla se lee «Ajustes ⚠» en rojo y el detalle va en el title. El tiempo de reinicio ya está en el widget de uso. Caché `v4-shell-v39`.

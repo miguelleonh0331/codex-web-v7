@@ -84,6 +84,8 @@
         <span class="em-carpeta muted"></span>
         <form class="em-buscar"><input type="search" placeholder="Buscar en el proyecto (Enter)" aria-label="Buscar en el proyecto"></form>
         <span class="em-estado muted"></span>
+        <label class="em-auto" title="Guarda solo 1,5 s después de dejar de escribir. Si un especialista cambió el archivo, no lo pisa: avisa."><input type="checkbox" class="em-auto-chk"> Autoguardado</label>
+        <button type="button" class="em-guardar" disabled title="Guardar el archivo abierto (Ctrl+S)">💾 Guardar</button>
         <button type="button" class="em-volver" title="Volver al chat (las consolas siguen abiertas)">✕ Volver al chat</button>
       </header>
       <div class="em-cuerpo">
@@ -119,6 +121,14 @@
     document.body.appendChild(caja);
 
     $e('.em-volver', caja).onclick = cerrar;
+    $e('.em-guardar', caja).onclick = () => guardar();
+    const chk = $e('.em-auto-chk', caja);
+    chk.checked = autoActivo();
+    chk.onchange = () => {
+      localStorage.setItem(CLAVE_AUTO, chk.checked ? '1' : '0');
+      if (chk.checked) { for (const [r, p] of pestanas) if (p.sucio) programarAutoguardado(r); }
+      else { for (const t of temporizadores.values()) clearTimeout(t); temporizadores.clear(); }
+    };
     $e('.em-buscar', caja).addEventListener('submit', (e) => { e.preventDefault(); buscar($e('.em-buscar input', caja).value); });
     caja.querySelectorAll('.em-herr button').forEach((b) => { b.onclick = () => herramienta(b.dataset.h); });
     $e('.em-consola-nueva', caja).onclick = () => nuevaConsola();
@@ -386,6 +396,7 @@
         modelo.onDidChangeContent(() => {
           const sucio = modelo.getAlternativeVersionId() !== p.base;
           if (sucio !== p.sucio) { p.sucio = sucio; pintarPestanas(); }
+          if (sucio && !p.recargando) programarAutoguardado(ruta);
         });
         pestanas.set(ruta, p);
       }
@@ -427,6 +438,7 @@
   function pintarPestanas() {
     const barra = $e('#editor-modo .em-pestanas');
     if (!barra) return;
+    pintarBotonGuardar();
     barra.innerHTML = [...pestanas.entries()].map(([ruta, p]) => `<div class="em-pest${ruta === activa ? ' activa' : ''}${p.aviso ? ' avisa' : ''}" data-ruta="${esc(ruta)}" title="${esc(ruta)}" role="tab">
       <span>${esc(ruta.split('/').pop())}</span>${p.sucio ? '<i class="em-sucio" title="Sin guardar">●</i>' : ''}<button type="button" class="em-x" aria-label="Cerrar">×</button></div>`).join('');
     barra.querySelectorAll('.em-pest').forEach((el) => {
@@ -448,30 +460,73 @@
     else pintarPestanas();
   }
 
-  async function guardar({ forzar = false } = {}) {
-    const p = activa && pestanas.get(activa);
-    if (!p || !p.modelo) return;
-    const ruta = activa;
+  /**
+   * Guarda una pestaña (por defecto la activa). `auto` = autoguardado: si el
+   * archivo cambio en el disco no pregunta nada, solo deja el aviso, para no
+   * pisar lo que haya hecho un especialista.
+   */
+  async function guardar({ forzar = false, ruta = activa, auto = false } = {}) {
+    const p = ruta && pestanas.get(ruta);
+    if (!p || !p.modelo || p.guardando) return;
+    if (auto && (!p.sucio || p.aviso)) return;
+    // Lo que se escribe mientras viaja la peticion sigue contando como cambio.
+    const version = p.modelo.getAlternativeVersionId();
+    p.guardando = true;
+    pintarBotonGuardar();
     try {
       const d = await pedir('guardar', { method: 'POST', body: JSON.stringify({ ruta, contenido: p.modelo.getValue(), mtime: p.mtime, forzar }) });
       p.mtime = d.mtime;
-      p.base = p.modelo.getAlternativeVersionId();
-      p.sucio = false;
+      p.base = version;
+      p.sucio = p.modelo.getAlternativeVersionId() !== version;
       p.aviso = null;
       pintarAviso();
       pintarPestanas();
-      estado(`guardado ${ruta.split('/').pop()}`);
+      estado(`${auto ? 'autoguardado' : 'guardado'} ${ruta.split('/').pop()}`);
     } catch (e) {
       if (e.status === 409) {
-        if (confirm(`«${ruta}» cambió en el disco desde que lo abriste (quizá lo tocó un especialista).\n\nAceptar: sobrescribir con tu versión.\nCancelar: no guardar (puedes recargar la del disco desde el aviso).`)) return guardar({ forzar: true });
+        if (!auto && confirm(`«${ruta}» cambió en el disco desde que lo abriste (quizá lo tocó un especialista).\n\nAceptar: sobrescribir con tu versión.\nCancelar: no guardar (puedes recargar la del disco desde el aviso).`)) {
+          p.guardando = false;
+          return guardar({ forzar: true, ruta });
+        }
         p.aviso = 'disco';
         pintarAviso();
         pintarPestanas();
+        if (auto) estado('No se autoguardó: el archivo cambió en el disco. Elige en el aviso.', true);
         return;
       }
       estado(`No se guardó: ${e.message}`, true);
+    } finally {
+      p.guardando = false;
+      pintarBotonGuardar();
     }
   }
+
+  // ------------------------------------------------------------ boton y autoguardado
+
+  const CLAVE_AUTO = 'v4-em-autoguardado';
+  const autoActivo = () => localStorage.getItem(CLAVE_AUTO) !== '0';   // activo por defecto
+  const temporizadores = new Map();
+
+  /** 1,5 s despues de la ultima tecla, si el autoguardado esta activo. */
+  function programarAutoguardado(ruta) {
+    if (!autoActivo()) return;
+    clearTimeout(temporizadores.get(ruta));
+    temporizadores.set(ruta, setTimeout(() => {
+      temporizadores.delete(ruta);
+      if (autoActivo()) guardar({ ruta, auto: true });   // puede haberse apagado mientras esperaba
+    }, 1500));
+  }
+
+  function pintarBotonGuardar() {
+    const b = $e('#editor-modo .em-guardar');
+    if (!b) return;
+    const p = activa && pestanas.get(activa);
+    const hay = !!(p && p.modelo && p.sucio);
+    b.disabled = !hay || !!(p && p.guardando);
+    b.textContent = p && p.guardando ? 'Guardando…' : '💾 Guardar';
+    b.classList.toggle('pendiente', hay);
+  }
+
 
   async function recargarDelDisco(ruta) {
     const p = pestanas.get(ruta);
@@ -479,7 +534,10 @@
     try {
       const d = await pedir(`leer?ruta=${encodeURIComponent(ruta)}`);
       if (d.contenido == null) { estado('Ya no se puede abrir como texto.', true); return; }
-      p.modelo.setValue(d.contenido);
+      clearTimeout(temporizadores.get(ruta));
+      temporizadores.delete(ruta);
+      p.recargando = true;              // el contenido del disco no se autoguarda
+      try { p.modelo.setValue(d.contenido); } finally { p.recargando = false; }
       p.mtime = d.mtime;
       p.base = p.modelo.getAlternativeVersionId();
       p.sucio = false;
@@ -512,7 +570,7 @@
     if (!caja || caja.hidden || !activa) return;
     const ruta = activa;
     const p = pestanas.get(ruta);
-    if (!p || !p.modelo) return;
+    if (!p || !p.modelo || p.guardando) return;   // guardando: el mtime nuevo es nuestro
     let d;
     try { d = await pedir(`leer?ruta=${encodeURIComponent(ruta)}&stat=1`); } catch (e) {
       if (e.status === 404 && p.aviso !== 'borrado') { p.aviso = 'borrado'; pintarAviso(); pintarPestanas(); }

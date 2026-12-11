@@ -1773,3 +1773,9 @@ body.con-editor{overflow:hidden}
 /* «Ajustes» en la cabecera del chat, a la izquierda de Conversaciones */
 .chat-actions #btn-proveedor.btn-ajustes{display:inline-flex;align-items:center;gap:.3rem;padding:.3rem .65rem;font-size:.76rem;min-height:0;white-space:nowrap;margin-right:.2rem}
 .chat-actions #btn-proveedor.btn-ajustes.aviso{border-color:var(--err);color:var(--err)}
+/* Editor: boton Guardar y autoguardado */
+.em-auto{display:inline-flex;align-items:center;gap:.3rem;font-size:.76rem;color:var(--muted);cursor:pointer;white-space:nowrap}
+.em-auto input{margin:0}
+.em-guardar{padding:.3rem .7rem;font-size:.8rem;white-space:nowrap}
+.em-guardar.pendiente:not(:disabled){background:var(--accent);border-color:var(--accent);color:#fff}
+.em-guardar:disabled{opacity:.5;cursor:default}
