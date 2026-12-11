@@ -1881,3 +1881,4 @@ body.con-editor{overflow:hidden}
 .vs-revisor-ayuda{font-size:.7rem;width:100%}
 .vs-rev-hallazgos{color:#ffb020;border-color:#ffb020}.vs-rev-grave{color:#ff6b6b;border-color:#ff6b6b}
 .vs-rev-r-en_cola{color:#79c0ff;border-color:#79c0ff}.vs-rev-r-error,.vs-rev-r-sin_cupo{color:#ff9b9b}
+.rv-revisor button:disabled{opacity:.45;cursor:not-allowed;filter:grayscale(.6)}
