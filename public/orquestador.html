@@ -56,6 +56,16 @@ a{color:#2bd4a0}
 .login-caja{margin-top:10px;padding:10px;border:1px dashed #2e3442;font-size:12px;color:#aab2c3}
 .login-caja code{background:#262b36;padding:2px 6px;color:#2bd4a0;font-size:13px}
 .login-caja input{margin-top:6px;width:100%}
+.backup-caja{margin-bottom:10px;padding:10px;border:1px solid #2e3442;background:#1c2029;font-size:12px;color:#aab2c3}
+.backup-caja h3{margin:0 0 8px;font-size:13px;font-weight:normal;color:#e6e9ef}
+.backup-caja label{display:block;margin-top:8px}
+.backup-caja input{display:block;margin-top:4px;width:100%;box-sizing:border-box}
+.backup-caja .aviso-backup{border-left:2px solid #ffb020;background:#1a150a55;padding:6px 8px;margin:0 0 6px;color:#e6d3a8}
+.backup-caja .aviso-backup.red{border-left-color:#ff6b6b;background:#1f131355;color:#ffb3b3}
+.backup-caja .botones{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+.backup-caja .resultado{margin-top:8px;min-height:1em}
+.backup-caja .resultado.error{color:#ff6b6b}
+.backup-caja .resultado.ok{color:#2bd4a0}
 .reasignar-caja{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px;padding:8px;background:#151821;border:1px solid #262b36}
 .reasignar-caja select{flex:1;min-width:160px}
 .main-tabs{display:flex;gap:2px;padding:0 14px;border-bottom:1px solid #262b36;background:#151821}
@@ -231,7 +241,9 @@ pre,code,.cmd,.accion summary,.accion pre,.terminal-icon,.titlebar .icono,.secti
           <select id="nueva-cuenta-proveedor"><option value="codex">ChatGPT (codex)</option><option value="claude">Claude</option></select>
           <input type="text" id="nueva-cuenta-etiqueta" placeholder="Etiqueta, ej. gpt-02 trabajo">
           <button type="button" id="nueva-cuenta-crear">+ Crear sesión</button>
+          <button type="button" id="importar-backup">⇪ Importar backup</button>
         </div>
+        <div id="backup-caja"></div>
         <div id="login-en-curso"></div>
         <div id="lista-cuentas"></div>
       </div>

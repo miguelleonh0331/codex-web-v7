@@ -169,13 +169,14 @@ function filaCuenta(c) {
     acciones.append(span);
     const liberar = document.createElement('button'); liberar.type = 'button'; liberar.textContent = 'Liberar';
     liberar.onclick = () => liberarCuenta(c);
-    acciones.append(liberar);
+    acciones.append(liberar, botonBackup(c));
   } else if (c.estado === 'libre') {
     if (proyectoId) {
       const asignar = document.createElement('button'); asignar.type = 'button'; asignar.textContent = 'Asignar a este proyecto';
       asignar.onclick = () => reasignarCuenta(c);
       acciones.append(asignar);
     }
+    acciones.append(botonBackup(c));
     const borrar = document.createElement('button'); borrar.type = 'button'; borrar.textContent = 'Eliminar';
     borrar.onclick = () => borrarCuenta(c);
     acciones.append(borrar);
@@ -273,8 +274,139 @@ async function iniciarLogin(c) {
   } catch (e) { caja.textContent = 'Error: ' + e.message; }
 }
 
+// ------------------------------------------------- backup de una sesión
+//
+// Descargar una sesión del baúl (copia de seguridad o migrar a otro
+// servidor) e importarla en otro. El archivo lleva los tokens OAuth: el
+// servidor lo cifra siempre con la frase que se escribe aquí (AES-256-GCM +
+// scrypt) y la frase va en el cuerpo del POST, nunca en la URL.
+
+const FRASE_MIN = 12;
+const AVISO_DOS_SERVIDORES = 'No uses la misma sesión en dos servidores a la vez: al renovarse el token, uno de los dos quedará desconectado. Tras migrarla, elimínala del servidor de origen.';
+const AVISO_CREDENCIAL = 'El archivo es una credencial (cifrada con tu frase): guárdalo en lugar seguro. Sin la frase no se puede recuperar.';
+const AVISO_HTTP = 'Este servidor no se está sirviendo por HTTPS: el archivo viaja sin cifrar por la red (su contenido sí va cifrado con la frase).';
+
+function botonBackup(c) {
+  const b = document.createElement('button'); b.type = 'button'; b.textContent = 'Descargar backup';
+  b.title = 'Copia de seguridad cifrada de esta sesión, para guardarla o migrarla a otro servidor';
+  b.onclick = () => abrirExportar(c);
+  return b;
+}
+
+function cerrarBackup() { $('#backup-caja').replaceChildren(); }
+
+function cajaBackup(titulo) {
+  const caja = document.createElement('div'); caja.className = 'backup-caja';
+  const h = document.createElement('h3'); h.textContent = titulo;
+  caja.append(h);
+  const avisos = [[AVISO_DOS_SERVIDORES, ''], [AVISO_CREDENCIAL, '']];
+  if (location.protocol !== 'https:') avisos.push([AVISO_HTTP, ' red']);
+  for (const [txt, clase] of avisos) {
+    const p = document.createElement('p'); p.className = 'aviso-backup' + clase; p.textContent = '⚠ ' + txt; caja.append(p);
+  }
+  $('#backup-caja').replaceChildren(caja);
+  caja.scrollIntoView({ block: 'nearest' });
+  return caja;
+}
+
+function campoBackup(caja, texto, tipo, extra = {}) {
+  const label = document.createElement('label'); label.textContent = texto;
+  const input = document.createElement('input'); input.type = tipo; Object.assign(input, extra);
+  label.append(input); caja.append(label);
+  return input;
+}
+
+function pieBackup(caja, textoAccion, accion) {
+  const botones = document.createElement('div'); botones.className = 'botones';
+  const ok = document.createElement('button'); ok.type = 'button'; ok.textContent = textoAccion;
+  const cancelar = document.createElement('button'); cancelar.type = 'button'; cancelar.textContent = 'Cancelar';
+  cancelar.onclick = cerrarBackup;
+  const resultado = document.createElement('div'); resultado.className = 'resultado'; resultado.setAttribute('role', 'status');
+  const decir = (txt, clase) => { resultado.className = 'resultado' + (clase ? ' ' + clase : ''); resultado.textContent = txt; };
+  ok.onclick = async () => {
+    ok.disabled = true;
+    try { await accion(decir); } finally { ok.disabled = false; }
+  };
+  botones.append(ok, cancelar);
+  caja.append(botones, resultado);
+}
+
+function abrirExportar(c) {
+  const caja = cajaBackup(`Descargar backup de "${c.etiqueta}" (${etiquetaProveedorCuenta(c.proveedor)})`);
+  if (c.estado === 'asignada') {
+    const p = document.createElement('p'); p.textContent = 'Está asignada a un proyecto: se exporta la credencial que está usando ese proyecto, la más reciente.';
+    caja.append(p);
+  }
+  const f1 = campoBackup(caja, `Frase de paso (mínimo ${FRASE_MIN} caracteres)`, 'password', { autocomplete: 'new-password' });
+  const f2 = campoBackup(caja, 'Repite la frase', 'password', { autocomplete: 'new-password' });
+  pieBackup(caja, 'Descargar', async (decir) => {
+    if (f1.value.length < FRASE_MIN) return decir(`La frase debe tener al menos ${FRASE_MIN} caracteres.`, 'error');
+    if (f1.value !== f2.value) return decir('Las dos frases no coinciden.', 'error');
+    decir('Cifrando…');
+    try {
+      const res = await fetch(`/api/cuentas/${encodeURIComponent(c.id)}/exportar`, {
+        method: 'POST', headers: { 'content-type': 'application/json', 'x-v4-token': TOKEN },
+        body: JSON.stringify({ frase: f1.value })
+      });
+      const texto = await res.text();
+      if (!res.ok) {
+        let err = `HTTP ${res.status}`; try { err = JSON.parse(texto).error || err; } catch { /* no era JSON */ }
+        throw new Error(err);
+      }
+      const disp = res.headers.get('content-disposition') || '';
+      const nombre = (disp.match(/filename="([^"]+)"/) || [])[1] || `sesion-${c.proveedor}.json`;
+      const url = URL.createObjectURL(new Blob([texto], { type: 'application/json' }));
+      const a = document.createElement('a'); a.href = url; a.download = nombre;
+      document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+      f1.value = ''; f2.value = '';
+      decir(`Descargado ${nombre}. Guárdalo en lugar seguro.`, 'ok');
+      registrar(`Backup de "${c.etiqueta}" descargado (${nombre}).`);
+    } catch (e) {
+      decir('No se pudo exportar: ' + e.message, 'error');
+      registrar(`Error al exportar "${c.etiqueta}": ${e.message}`);
+    }
+  });
+  f1.focus();
+}
+
+function abrirImportar() {
+  const caja = cajaBackup('Importar backup de una sesión');
+  const p = document.createElement('p');
+  p.textContent = 'Crea una cuenta nueva en el baúl con la sesión del archivo. No sustituye a ninguna cuenta existente.';
+  caja.append(p);
+  const archivo = campoBackup(caja, 'Archivo de backup (.json)', 'file', { accept: '.json,application/json' });
+  const frase = campoBackup(caja, 'Frase de paso con la que se exportó', 'password', { autocomplete: 'off' });
+  pieBackup(caja, 'Importar', async (decir) => {
+    const f = archivo.files && archivo.files[0];
+    if (!f) return decir('Elige el archivo de backup.', 'error');
+    if (f.size > 256 * 1024) return decir('El archivo es demasiado grande para ser un backup de sesión.', 'error');
+    if (frase.value.length < FRASE_MIN) return decir(`La frase debe tener al menos ${FRASE_MIN} caracteres.`, 'error');
+    let contenido;
+    try { contenido = JSON.parse(await f.text()); } catch { return decir('El archivo no es un JSON válido.', 'error'); }
+    decir('Descifrando y comprobando la sesión…');
+    try {
+      const r = await peticion('/api/cuentas/importar', { method: 'POST', body: JSON.stringify({ archivo: contenido, frase: frase.value }) });
+      frase.value = '';
+      const et = r.cuenta.etiqueta;
+      if (r.conectada) {
+        decir(`Sesión "${et}" importada y conectada${r.cuenta.cuenta_email ? ' (' + r.cuenta.cuenta_email + ')' : ''}. Recuerda eliminarla del servidor de origen.`, 'ok');
+        registrar(`Cuenta "${et}" importada desde backup y conectada.`);
+      } else {
+        decir(`Sesión "${et}" importada, pero no conecta: reconéctala con «Continuar conexión».`, 'error');
+        registrar(`Cuenta "${et}" importada desde backup: hay que reconectarla.`);
+      }
+      await cargarCuentas();
+    } catch (e) {
+      decir('No se pudo importar: ' + e.message, 'error');
+      registrar('Error al importar un backup: ' + e.message);
+    }
+  });
+}
+
+$('#importar-backup').onclick = abrirImportar;
 $('#cuentas-toggle').onclick = () => { $('#panel-cuentas').hidden = false; cargarCuentas(); };
-$('#cuentas-cerrar').onclick = () => { detenerLoginEnCurso(); $('#panel-cuentas').hidden = true; };
+$('#cuentas-cerrar').onclick = () => { detenerLoginEnCurso(); cerrarBackup(); $('#panel-cuentas').hidden = true; };
 $('#nueva-cuenta-crear').onclick = async () => {
   const proveedor = $('#nueva-cuenta-proveedor').value;
   const etiqueta = $('#nueva-cuenta-etiqueta').value.trim();

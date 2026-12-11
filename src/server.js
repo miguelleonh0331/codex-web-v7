@@ -29,6 +29,7 @@ const workflowHttp = require('./workflow-http');
 const metricasOrquestador = require('./orquestador-metricas');
 const codexUsage = require('./codex-usage');
 const cuentasPool = require('./cuentas');
+const cuentasBackup = require('./cuentas-backup');
 const { Sistema } = require('./sistema');
 const sistemaHttp = require('./sistema-http');
 
@@ -90,12 +91,12 @@ function json(res, code, body) {
   res.end(payload);
 }
 
-function readBody(req) {
+function readBody(req, max = 2_000_000) {
   return new Promise((resolve, reject) => {
     let data = '';
     req.on('data', (c) => {
       data += c;
-      if (data.length > 2_000_000) { reject(new Error('cuerpo demasiado grande')); req.destroy(); }
+      if (data.length > max) { reject(new Error('cuerpo demasiado grande')); req.destroy(); }
     });
     req.on('end', () => {
       if (!data) return resolve({});
@@ -1711,7 +1712,86 @@ async function api(req, res, url) {
     } catch (e) { return json(res, 400, { error: e.message }); }
   }
 
-  let mmCuenta = p.match(/^\/api\/cuentas\/([^/]+)$/);
+  // Backup/migracion de una sesion del baul. El archivo es una credencial:
+  // sale SIEMPRE cifrado con la frase del usuario (src/cuentas-backup.js).
+  // La frase llega en el cuerpo del POST, nunca en la URL, y no se guarda ni
+  // se registra; los eventos solo llevan id, etiqueta y proveedor.
+  if (p === '/api/cuentas/importar' && m === 'POST') {
+    const limite = cuentasBackup.MAX_BYTES + 8 * 1024;
+    if (Number(req.headers['content-length'] || 0) > limite) return json(res, 413, { error: 'el archivo es demasiado grande' });
+    const body = await readBody(req, limite);
+    let datos;
+    try { datos = await cuentasBackup.importar(body.archivo, String(body.frase || '')); }
+    catch (e) { return json(res, 400, { error: e.message }); }
+
+    // Siempre una cuenta NUEVA con su propia carpeta: nunca se pisa otra.
+    const id = uid('cuenta');
+    const sessionDir = path.join(cfg.dataDir, 'cuentas', id, 'session');
+    const repetida = store.listarCuentas(true).some((c) => c.proveedor === datos.proveedor && c.etiqueta === datos.etiqueta);
+    const etiqueta = repetida ? `${datos.etiqueta} (importada)` : datos.etiqueta;
+    let cuenta;
+    try {
+      fs.mkdirSync(sessionDir, { recursive: true });
+      cuenta = store.crearCuenta({ id, proveedor: datos.proveedor, etiqueta, sessionDir });
+      for (const [nombre, contenido] of Object.entries(datos.archivos)) {
+        cuentasPool.escribirCredencial(nombre, sessionDir, contenido);
+      }
+    } catch (e) {
+      try { fs.rmSync(path.dirname(sessionDir), { recursive: true, force: true }); } catch { /* da igual */ }
+      if (cuenta) store.borrarCuenta(id);
+      return json(res, 500, { error: 'no se pudo guardar la sesion importada: ' + e.message });
+    }
+
+    let estado = { conectado: false, cuenta_email: null, plan: null };
+    try { estado = await cuentasPool.datosDeCuenta(cfg, cuenta); } catch { /* queda para reconectar */ }
+    if (estado.conectado) {
+      cuenta = store.updateCuenta(id, {
+        estado: 'libre', cuenta_email: estado.cuenta_email || datos.cuenta_email, plan: estado.plan || datos.plan
+      });
+    } else {
+      // Se queda en "conectando": la UI ofrece "Continuar conexion" para reconectarla.
+      cuenta = store.updateCuenta(id, { cuenta_email: datos.cuenta_email, plan: datos.plan });
+    }
+    store.event('cuenta.importada', null, { cuenta_id: id, etiqueta, proveedor: datos.proveedor, conectada: !!estado.conectado });
+    return json(res, 201, {
+      ok: true,
+      conectada: !!estado.conectado,
+      cuenta,
+      aviso: estado.conectado
+        ? null
+        : 'la sesion se importo pero no conecta (token revocado o caducado): reconectala con "Continuar conexion"'
+    });
+  }
+
+  let mmCuenta = p.match(/^\/api\/cuentas\/([^/]+)\/exportar$/);
+  if (mmCuenta && m === 'POST') {
+    const cuenta = store.getCuenta(decodeURIComponent(mmCuenta[1]));
+    if (!cuenta) return json(res, 404, { error: 'cuenta no encontrada' });
+    const body = await readBody(req, 16 * 1024);
+    const { dir, origen } = cuentasPool.dirCredencialVigente(store, cuenta);
+    const archivo = cuentasPool.archivoCredencial(cuenta.proveedor, dir);
+    let contenido;
+    try { contenido = fs.readFileSync(archivo, 'utf8'); }
+    catch { return json(res, 400, { error: 'esta cuenta no tiene credencial guardada: conectala antes de exportarla' }); }
+    let salida;
+    try {
+      salida = await cuentasBackup.exportar({
+        proveedor: cuenta.proveedor,
+        archivos: { [path.basename(archivo)]: contenido },
+        meta: { etiqueta: cuenta.etiqueta, cuenta_email: cuenta.cuenta_email, plan: cuenta.plan }
+      }, String(body.frase || ''));
+    } catch (e) { return json(res, 400, { error: e.message }); }
+    store.event('cuenta.exportada', null, { cuenta_id: cuenta.id, etiqueta: cuenta.etiqueta, proveedor: cuenta.proveedor, origen });
+    const nombre = cuentasBackup.nombreDescarga(cuenta.proveedor, cuenta.etiqueta);
+    res.writeHead(200, {
+      'content-type': 'application/json; charset=utf-8',
+      'cache-control': 'no-store',
+      'content-disposition': `attachment; filename="${nombre}"`
+    });
+    return res.end(JSON.stringify(salida, null, 2));
+  }
+
+  mmCuenta = p.match(/^\/api\/cuentas\/([^/]+)$/);
   if (mmCuenta && m === 'DELETE') {
     const cuenta = store.getCuenta(decodeURIComponent(mmCuenta[1]));
     if (!cuenta) return json(res, 404, { error: 'cuenta no encontrada' });

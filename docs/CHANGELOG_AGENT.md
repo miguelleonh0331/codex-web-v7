@@ -1,5 +1,16 @@
 # Cambios de agentes
 
+## 2026-12-11 — Backup y migración de sesiones del baúl
+
+- En el baúl de sesiones (Orquestador → Cuentas) cada cuenta libre o asignada tiene «Descargar backup», y junto a «+ Crear sesión» está «Importar backup». Sirve para guardar copia de la sesión de ChatGPT/Codex o de Claude y para llevarla a otro servidor.
+- El archivo lleva los tokens OAuth, así que sale **siempre cifrado** con una frase que se escribe dos veces (mínimo 12 caracteres): AES-256-GCM con clave scrypt, salt e IV aleatorios, metadatos autenticados (`src/cuentas-backup.js`, sin dependencias). Nombre: `sesion-<proveedor>-<etiqueta>-<fecha>.json`. Formato y reglas en `core/CONTRATOS.md` (C-19).
+- Si la cuenta está asignada se exporta la credencial del proyecto, que es la más reciente (mismo criterio que «Liberar»).
+- Importar crea siempre una cuenta nueva con su propia carpeta (si la etiqueta ya existe, «… (importada)»), escribe la credencial con tmp + 0600 + rename y comprueba si conecta: si sí queda «libre» con su email y plan; si no, queda para reconectar con «Continuar conexión» y se avisa. Frase incorrecta o archivo tocado: un único error genérico.
+- API: `POST /api/cuentas/:id/exportar` `{frase}` y `POST /api/cuentas/importar` `{archivo, frase}` (tope 256 KB, 413 si se pasa), con la misma autenticación que el resto de `/api/cuentas`. La frase va en el cuerpo, no se guarda ni se registra; los eventos `cuenta.exportada`/`cuenta.importada` solo llevan id, etiqueta y proveedor.
+- La interfaz avisa al exportar y al importar: no usar la misma sesión en dos servidores a la vez (al renovarse el token uno queda desconectado; tras migrarla, eliminarla del origen) y que el archivo es una credencial. Sin HTTPS, avisa además de que la descarga viaja sin cifrar por la red.
+- `readBody(req, max)` acepta un tope propio (por defecto el de siempre, 2 MB).
+- Pruebas: `test/cuentas-backup.test.js` (8: ida y vuelta, frase incorrecta, archivo manipulado, formato/versión/proveedor, frase corta, tamaño, nombre de descarga y prueba HTTP de exportar una cuenta asignada e importarla). Recorrido local en el navegador: descargar, importar con frase mala y buena.
+
 ## 2026-12-10 — El panel muestra las skills sincronizadas de la cuenta
 
 - En zynervox el panel salía sin skills aunque el proyecto «test» tiene las de la cuenta de Claude (docs, pdf, xlsx, deep-research, skill-creator…): el CLI las guarda en `skills/synced/<id>/<skill>/SKILL.md` y el panel solo miraba un nivel. Ahora baja hasta tres niveles y salta las carpetas ocultas del CLI (`.system`, `.bucket-*`). Las descripciones YAML entre comillas simples se leen bien (`''` → `'`).

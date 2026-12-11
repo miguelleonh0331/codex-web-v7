@@ -349,6 +349,41 @@ Ejemplos del método ya usado aquí, que conviene repetir:
 
 ---
 
+## C-19 · Una credencial solo sale del servidor cifrada con la frase del usuario
+
+**Regla.** El backup de una sesión del baúl (`POST /api/cuentas/:id/exportar`) se devuelve
+**siempre** cifrado con AES-256-GCM y clave scrypt derivada de una frase de paso de al menos
+12 caracteres (`src/cuentas-backup.js`). No hay modo "en claro". La frase va en el **cuerpo**
+del POST, nunca en la URL (las URL acaban en logs de proxys e historial), y no se guarda ni
+se registra. Los eventos `cuenta.exportada` / `cuenta.importada` llevan solo id, etiqueta y
+proveedor.
+
+Formato del archivo (`sesion-<proveedor>-<etiqueta>-<AAAA-MM-DD>.json`):
+
+```js
+{ formato: 'codex-web-baul-sesion', version: 1, exportada: '<ISO>', proveedor: 'codex'|'claude',
+  etiqueta, cuenta_email, plan,
+  cifrado: { alg: 'aes-256-gcm', kdf: 'scrypt', N, r, p, salt, iv, tag },   // base64
+  datos: '<base64>' }  // cifra de {archivos: {'auth.json' | '.credentials.json': contenido}}
+```
+
+Los campos en claro (formato, version, exportada, proveedor, etiqueta, email, plan) van
+como **AAD**: cambiarlos en el archivo rompe el tag igual que una frase mala.
+
+**Importar** (`POST /api/cuentas/importar`, cuerpo `{archivo, frase}`, tope 256 KB + margen,
+413 si se pasa) crea **siempre una cuenta nueva** con su propia `session_dir`; si ya hay una
+con esa etiqueta y proveedor, la nueva se llama `"<etiqueta> (importada)"`. Nunca pisa una
+existente. Solo acepta el archivo de credencial de su proveedor (nada de rutas) y lo escribe
+con `tmp + chmod 0600 + rename`. Comprueba con `datosDeCuenta`: conecta → `libre`; no
+conecta → se queda en `conectando` y la respuesta trae `aviso` para reconectarla.
+
+**Por qué.** El archivo lleva tokens OAuth con refresh: quien lo tenga usa la cuenta.
+Exportar una cuenta asignada exporta la credencial **del proyecto** (mismo criterio que
+`liberar`), porque allí es donde se renovó el token. Y la misma sesión en dos servidores a la
+vez se autodestruye: al renovar uno, la rotación invalida al otro — la UI lo advierte.
+
+---
+
 ## Checklist de cierre (vale para cualquier cambio)
 
 ```
