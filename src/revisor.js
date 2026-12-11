@@ -103,25 +103,7 @@ class Revisor {
 
   /** ¿Queda cupo para un turno del revisor? Los mismos topes que la cola y la ventana de uso de su proveedor. */
   cupo(proyecto, revisor) {
-    const zona = this.cfg.zonaHoraria;
-    const topeDia = Number(this.cfg.topeGastoDiario) || 0;
-    if (topeDia > 0 && this.store.gastoDelDia(zona).total >= topeDia) return { ok: false, motivo: `se alcanzó el tope de gasto diario (${topeDia} $)` };
-    const topeProyecto = Number(proyecto.tope_gasto) || 0;
-    if (topeProyecto > 0 && this.store.gastoDelDia(zona, undefined, proyecto.id).total >= topeProyecto) {
-      return { ok: false, motivo: `el proyecto alcanzó su tope de gasto de hoy (${topeProyecto} $)` };
-    }
-    try {
-      const u = uso.delProyecto(this.store, proyecto, revisor.id);
-      const prov = u.proveedores.find((x) => x.especialistas.includes(revisor.name)) || u.proveedores[0];
-      const lleno = ((prov && prov.limites) || []).find((l) => (l.faltan_seg === null || l.faltan_seg > 0)
-        && (l.estado === 'rejected' || (l.usado_pct !== null && l.usado_pct >= 100)));
-      if (lleno) {
-        const quien = prov.proveedor === 'codex' ? 'Codex' : 'Claude';
-        const cuando = lleno.faltan_seg ? `; se reinicia en ${lleno.faltan_seg >= 3600 ? `${Math.round(lleno.faltan_seg / 3600)} h` : `${Math.ceil(lleno.faltan_seg / 60)} min`}` : '';
-        return { ok: false, motivo: `${quien} sin cupo: la ventana de ${lleno.etiqueta} está al ${lleno.usado_pct ?? 100} %${cuando}` };
-      }
-    } catch { /* sin datos de uso: no se bloquea por eso */ }
-    return { ok: true };
+    return uso.cupo(this.store, this.cfg, proyecto, revisor);
   }
 
   registrar(projectId, puntoId, revisorId, { automatica, estado, motivo = null, turnId = null }) {
@@ -225,6 +207,13 @@ Responde ahora con el JSON.`;
         : `🔍 ${revisor ? revisor.name : 'El revisor'} revisó el turno #${punto.turn_id || punto.id} y no encontró problemas.`, { punto_id: punto.id, revision_id: rev.id });
     }
     this.store.event('revisor.hecha', rev.revisor_id, { revision: rev.id, punto: rev.punto_id, hallazgos: r.hallazgos.length, altas });
+    // Disparador «cuando el revisor encuentra algo grave» (fase 5).
+    if (altas && this.store.programadas && revisor) {
+      const graves = r.hallazgos.filter((h) => h.gravedad === 'alta').slice(0, 5)
+        .map((h) => `- ${h.ruta || '(general)'}${h.linea ? `:${h.linea}` : ''} — ${h.texto}`).join('\n');
+      this.store.programadas.alEvento('revisor_grave', rev.project_id,
+        `${revisor.name} encontró ${altas} ${altas === 1 ? 'hallazgo grave' : 'hallazgos graves'} en el turno #${punto ? punto.turn_id || punto.id : '?'}:\n${graves}`);
+    }
   }
 
   /** La ultima revision del punto y todos sus hallazgos. */

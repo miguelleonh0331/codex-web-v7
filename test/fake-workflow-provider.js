@@ -39,6 +39,14 @@ async function main() {
     console.log(JSON.stringify({ type: 'result', result: salida, session_id: 'fixture-session' }));
     return;
   }
+  // Tarea programada (test/programadas.test.js): PROG_FALLA hace fallar el
+  // turno; si no, devuelve el encargo y lo que la disparo.
+  if (/\[TAREA PROGRAMADA/.test(prompt)) {
+    if (/PROG_FALLA/.test(prompt)) { console.error("fallo provocado PROG_FALLA"); process.exitCode = 1; return; }
+    const disparo = (prompt.match(/Qué la disparó:\n(.*)/) || [])[1] || "reloj";
+    console.log(JSON.stringify({ type: "result", result: `PROGRAMADA_OK ${(prompt.split("\n")[1] || "").trim()} | ${disparo}`, session_id: "fixture-session" }));
+    return;
+  }
   // Modo plan (test/plan.test.js): intenta escribir, delegar y escribir a
   // otro agente; todo debe fallar. Devuelve como plan lo que ocurrio.
   const destino = (prompt.match(/PLAN_TEST_ESCRIBE:(\S+)/) || [])[1];

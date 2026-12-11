@@ -1207,6 +1207,7 @@ async function renderPanel() {
   await refrescarAvance(active === 'avance');
   if (active === 'avance') return;
   if (active === 'versiones') return pintarVersiones();
+  if (active === 'programadas') return window.pintarProgramadas && window.pintarProgramadas();
   if (active === 'salida') return refrescarActividad(false);
 
   if (active === 'mailbox') {
@@ -1592,7 +1593,7 @@ document.querySelectorAll('.tab').forEach((t) => {
   t.onclick = () => {
     document.querySelectorAll('.tab').forEach((x) => x.classList.remove('active'));
     t.classList.add('active');
-    ['avance', 'versiones', 'mailbox', 'salida', 'claims', 'vault', 'guardia', 'lilit', 'gasto', 'activity'].forEach((n) => { $(`#tab-${n}`).hidden = n !== t.dataset.tab; });
+    ['avance', 'versiones', 'programadas', 'mailbox', 'salida', 'claims', 'vault', 'guardia', 'lilit', 'gasto', 'activity'].forEach((n) => { $(`#tab-${n}`).hidden = n !== t.dataset.tab; });
     renderPanel();
   };
 });

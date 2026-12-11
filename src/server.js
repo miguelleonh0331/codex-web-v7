@@ -47,6 +47,11 @@ const store = new Store(cfg.dbPath);
 const orq = new Orchestrator(cfg, store);
 const { Revisor } = require('./revisor');
 const revisor = new Revisor(store, cfg);
+// Tareas programadas y disparadores (fase 5): su reloj arranca con la cola.
+const { Programadas, EVENTOS: EVENTOS_PROG } = require('./programadas');
+const programadas = new Programadas(store, cfg, {
+  avisar: (c) => avisar({ ...c, insignia: store.listAllAgents().filter((a) => a.status === 'idle').length })
+});
 avance.iniciar(cfg);
 
 // Las sesiones conectadas desde la ventana de un proyecto tambien son
@@ -2229,6 +2234,29 @@ async function api(req, res, url) {
     } catch (e) { return json(res, 400, { error: e.message }); }
   }
 
+  // Tareas programadas y disparadores (fase 5). POST sin «accion» crea una;
+  // con accion = ejecutar | pausar | reanudar | borrar actua sobre «id».
+  if (p === '/api/programadas' && (m === 'GET' || m === 'POST')) {
+    const body = m === 'POST' ? await readBody(req) : {};
+    const proyecto = proyectoDePeticion(m === 'POST' ? body.projectId : url.searchParams.get('projectId'));
+    if (!proyecto) return json(res, 400, { error: 'indica projectId' });
+    try {
+      const extra = {};
+      if (m === 'POST' && body.accion) {
+        const pr = programadas.get(body.id);
+        if (!pr || pr.project_id !== proyecto.id) return json(res, 404, { error: 'esa programada no es de este proyecto' });
+        if (body.accion === 'ejecutar') extra.ejecucion = programadas.ejecutarAhora(pr.id);
+        else if (body.accion === 'pausar' || body.accion === 'reanudar') programadas.pausar(pr.id, body.accion === 'reanudar');
+        else if (body.accion === 'borrar') programadas.borrar(pr.id);
+        else return json(res, 400, { error: 'accion desconocida' });
+      } else if (m === 'POST') {
+        extra.creada = programadas.crear(proyecto.id, body);
+      }
+      const especialistas = store.listAgents(proyecto.id).filter((a) => !a.archived).map((a) => ({ id: a.id, name: a.name }));
+      return json(res, 200, { programadas: programadas.lista(proyecto.id), especialistas, eventos: EVENTOS_PROG, zona: programadas.zona, ...extra });
+    } catch (e) { return json(res, 400, { error: e.message }); }
+  }
+
   if (p.startsWith('/api/puntos/') && ['/api/puntos/archivo', '/api/puntos/unificado', '/api/puntos/revisar', '/api/puntos/descartar', '/api/puntos/comentarios',
     '/api/puntos/pedir-revision', '/api/puntos/hallazgos', '/api/puntos/hallazgo'].includes(p)) {
     const body = m === 'POST' ? await readBody(req) : {};
@@ -2872,6 +2900,7 @@ console.log(`[v4] sesion compartida: ${cfg.sessionDir}`);
 console.log(`[v4] claude: ${cfg.claudeBin || 'NO ENCONTRADO'}`);
 
 orq.start();
+if (!cfg.sinRelojProgramadas) programadas.arrancar();
 
 // Ventana de uso real de Codex (account/rateLimits/read via codex app-server):
 // solo lectura, nunca dentro de la ruta de un turno. Una ronda fallida o

@@ -323,6 +323,43 @@ CREATE TABLE IF NOT EXISTS hallazgos (
 );
 CREATE INDEX IF NOT EXISTS idx_hallazgos_punto ON hallazgos(punto_id, id);
 CREATE INDEX IF NOT EXISTS idx_hallazgos_tarea ON hallazgos(task_id);
+-- Tareas programadas y disparadores (fase 5). La clave de cada ejecucion
+-- (dia, hueco de horas, instante del evento) es unica por programada: un
+-- reinicio dentro del mismo minuto no la lanza dos veces.
+CREATE TABLE IF NOT EXISTS programadas (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  project_id TEXT NOT NULL,
+  agent_id TEXT NOT NULL,
+  prompt TEXT NOT NULL,
+  cuando TEXT NOT NULL,
+  hora TEXT,
+  cada_horas INTEGER,
+  dias TEXT,
+  evento TEXT,
+  tope_hora INTEGER,
+  activa INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL,
+  base_at TEXT,
+  ultima_at TEXT,
+  ultimo_estado TEXT,
+  ultimo_resultado TEXT,
+  ultimo_motivo TEXT,
+  ultimo_turn_id INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_programadas_proyecto ON programadas(project_id, id);
+CREATE TABLE IF NOT EXISTS programadas_ejecuciones (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  programada_id INTEGER NOT NULL,
+  clave TEXT NOT NULL,
+  turn_id INTEGER,
+  estado TEXT NOT NULL,
+  motivo TEXT,
+  resultado TEXT,
+  created_at TEXT NOT NULL,
+  ended_at TEXT,
+  UNIQUE(programada_id, clave)
+);
+CREATE INDEX IF NOT EXISTS idx_prog_ejec_turno ON programadas_ejecuciones(turn_id);
 
 CREATE INDEX IF NOT EXISTS idx_agents_project ON agents(project_id, archived);
 CREATE INDEX IF NOT EXISTS idx_paths_project ON project_paths(project_id);
@@ -1248,6 +1285,10 @@ class Store {
     // el unico sitio por el que pasan todos los finales (bien, error, parado).
     if (turn && turn.modo === 'revision' && this.revisor) {
       try { this.revisor.alTerminar(turn, status, result, error); } catch (e) { this.event('revisor.error', turn.agent_id, { turn_id: id, error: e.message }); }
+    }
+    // Tareas programadas (fase 5): su resultado y el disparador «un turno falla».
+    if (turn && this.programadas) {
+      try { this.programadas.alTerminarTurno(turn, status, result, error); } catch (e) { this.event('programada.error', turn.agent_id, { turn_id: id, error: e.message }); }
     }
   }
 

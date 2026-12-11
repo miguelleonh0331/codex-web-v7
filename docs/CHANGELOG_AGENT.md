@@ -1,5 +1,13 @@
 # Cambios de agentes
 
+## 2026-12-11 — Plan de productividad, fase 5: tareas programadas y disparadores
+
+- Pestaña «Programadas» en el panel derecho: encargo, especialista y cuándo (cada día a las HH:MM, cada N horas, ciertos días de la semana o «cuando pase algo»), con la última ejecución y su resultado, la próxima (en hora de Lima), «Ejecutar ahora», «Pausar»/«Reanudar», «Borrar» y las últimas ejecuciones.
+- `src/programadas.js`: un reloj mira cada minuto qué toca en la hora de Lima (`cfg.zonaHoraria`). Cada ejecución lleva una clave (día, hueco de horas, instante) única por programada en `programadas_ejecuciones`: un reinicio en el mismo minuto no la lanza dos veces. Hasta 1 h tarde todavía sale (servidor parado un rato); una creada después de su hora empieza al día siguiente; «cada N horas» cuenta desde la última, sin ráfagas tras un apagón.
+- El turno va a la cola normal del especialista (si está ocupado, espera). Antes se mira el cupo con `uso.cupo` (tope de gasto diario y del proyecto, ventana de uso del proveedor), ahora compartido con el revisor: sin cupo se salta y se anota el motivo. Una que tarda más que su intervalo no se apila sobre sí misma.
+- El resultado queda en el chat del especialista y llega como notificación push (urgente si falló).
+- Disparadores: «cuando un turno falla», «cuando la Guardia detecta un cambio» y «cuando el revisor encuentra algo grave», con lo que lo disparó añadido al encargo. Tope de ejecuciones por hora (3 por defecto); los turnos de una programada no disparan otros. El webhook queda sin hacer, pendiente de decidir.
+- Ruta `/api/programadas` (GET; POST crea, o con `accion` ejecutar|pausar|reanudar|borrar). Pruebas en `test/programadas.test.js` con reloj falso; la de punta a punta por HTTP, solo en Linux.
 ## 2026-12-11 — Plan de productividad, fase 4: especialista revisor
 
 - Arriba de «Versiones» se elige quién revisa y si lo hace «a mano» (botón «Pedir revisión» en la revisión del turno) o «automático» (tras cada turno con cambios). Conviene un especialista con otro modelo que el autor.

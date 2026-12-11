@@ -140,19 +140,19 @@ Qué verá el usuario: una pestaña «Programadas» en el proyecto con:
 - última ejecución y resultado;
 - botones «Ejecutar ahora», «Pausar» y «Borrar».
 
-- [ ] Tabla nueva `programadas` y un reloj en el servidor que mira cada minuto qué toca. Zona horaria de Lima.
-- [ ] Al tocar una tarea:
+- [x] Tabla nueva `programadas` y un reloj en el servidor que mira cada minuto qué toca. Zona horaria de Lima.
+- [x] Al tocar una tarea:
   - si el especialista está ocupado, se encola;
   - si el proyecto o la cuenta no tienen cupo, se salta y se anota el motivo;
   - no se lanza dos veces si el servidor se reinicia en ese minuto.
-- [ ] El resultado llega como notificación push y queda en la conversación del especialista.
-- [ ] Disparadores por evento:
+- [x] El resultado llega como notificación push y queda en la conversación del especialista.
+- [x] Disparadores por evento:
   - «cuando un turno falla»;
   - «cuando la Guardia detecta un cambio»;
   - «cuando el revisor encuentra algo grave» (si existe la fase 4).
   - Cada disparador tiene un tope de ejecuciones por hora, para que no se dispare en cadena.
 - [ ] Opcional, decidir antes: disparador por webhook. Solo sería alcanzable desde la red privada (tailnet), sin abrir nada a internet y sin tocar la autenticación.
-- [ ] Pruebas: horario simulado con reloj falso; encolado si está ocupado; sin cupo se salta; reinicio sin ejecuciones dobles; tope de disparadores.
+- [x] Pruebas: horario simulado con reloj falso; encolado si está ocupado; sin cupo se salta; reinicio sin ejecuciones dobles; tope de disparadores.
 
 Hecho cuando: una tarea «cada día a las 03:00, corre las pruebas y avísame si algo falla» funciona sola varias noches seguidas.
 

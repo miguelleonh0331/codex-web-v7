@@ -214,6 +214,7 @@ try {
       <select id="tab-select" class="tab-select" aria-label="Pestaña del panel"></select>
       <button class="tab active" data-tab="avance" title="Descargas, compilaciones, copias: cuánto llevan y si siguen vivas">Avance<span id="avance-cuenta" class="tab-cuenta" hidden></span></button>
       <button class="tab" data-tab="versiones" title="Puntos de restauración: antes y después de cada turno que cambió archivos del proyecto">Versiones</button>
+      <button class="tab" data-tab="programadas" title="Encargos que se ejecutan solos: a una hora, cada N horas o cuando pasa algo">Programadas</button>
       <button class="tab" data-tab="mailbox">Entre agentes</button>
       <button class="tab" data-tab="salida">Salida</button>
       <button class="tab" data-tab="claims">Reservas</button>
@@ -227,6 +228,7 @@ try {
     </div>
     <div id="tab-avance" class="tab-body avance"></div>
     <div id="tab-versiones" class="tab-body versiones" hidden></div>
+    <div id="tab-programadas" class="tab-body programadas" hidden></div>
     <div id="tab-mailbox" class="tab-body" hidden></div>
     <!-- Consola del CLI en vivo. La cabecera no se desplaza con el texto:
          el reloj de "sin novedad" es lo que dice si algo se atasco, y mirarlo
@@ -684,5 +686,6 @@ try {
 <script src="/movil.js"></script>
 <script src="/editor-modo.js"></script>
 <script src="/revision.js"></script>
+<script src="/programadas.js"></script>
 </body>
 </html>

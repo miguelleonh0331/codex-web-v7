@@ -76,4 +76,32 @@ function delProyecto(store, proyecto, agentId = null, ahora = Math.floor(Date.no
   return { proveedor: principal.proveedor, cuenta: principal.cuenta, limites: principal.limites, proveedores: lista };
 }
 
-module.exports = { delProyecto, unir, etiqueta };
+/**
+ * ¿Queda cupo para lanzar un turno de `agente` en `proyecto`? Los mismos
+ * topes que la cola (gasto diario global y del proyecto) y la ventana de uso
+ * de su proveedor. Devuelve { ok } o { ok: false, motivo }. Sin datos de uso
+ * no se bloquea: mejor intentarlo que no hacer nada por no saber.
+ */
+function cupo(store, cfg, proyecto, agente) {
+  const zona = cfg.zonaHoraria;
+  const topeDia = Number(cfg.topeGastoDiario) || 0;
+  if (topeDia > 0 && store.gastoDelDia(zona).total >= topeDia) return { ok: false, motivo: `se alcanzó el tope de gasto diario (${topeDia} $)` };
+  const topeProyecto = Number(proyecto.tope_gasto) || 0;
+  if (topeProyecto > 0 && store.gastoDelDia(zona, undefined, proyecto.id).total >= topeProyecto) {
+    return { ok: false, motivo: `el proyecto alcanzó su tope de gasto de hoy (${topeProyecto} $)` };
+  }
+  try {
+    const u = delProyecto(store, proyecto, agente.id);
+    const prov = u.proveedores.find((x) => x.especialistas.includes(agente.name)) || u.proveedores[0];
+    const lleno = ((prov && prov.limites) || []).find((l) => (l.faltan_seg === null || l.faltan_seg > 0)
+      && (l.estado === 'rejected' || (l.usado_pct !== null && l.usado_pct >= 100)));
+    if (lleno) {
+      const quien = prov.proveedor === 'codex' ? 'Codex' : 'Claude';
+      const cuando = lleno.faltan_seg ? `; se reinicia en ${lleno.faltan_seg >= 3600 ? `${Math.round(lleno.faltan_seg / 3600)} h` : `${Math.ceil(lleno.faltan_seg / 60)} min`}` : '';
+      return { ok: false, motivo: `${quien} sin cupo: la ventana de ${lleno.etiqueta} está al ${lleno.usado_pct ?? 100} %${cuando}` };
+    }
+  } catch { /* sin datos de uso: no se bloquea por eso */ }
+  return { ok: true };
+}
+
+module.exports = { delProyecto, unir, etiqueta, cupo };

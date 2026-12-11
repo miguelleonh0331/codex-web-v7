@@ -693,6 +693,9 @@ class Orchestrator {
           });
           this.store.event('guardia.cambio', agent.id, { turn_id: turn.id, incidente: id, n: cambios.length });
           this.notificar('guardia', agent, { cambios, incidente: id });
+          if (this.store.programadas && turn.origin !== 'programada') {
+            try { this.store.programadas.alEvento('guardia', agent.project_id, `La Guardia detectó ${cambios.length} ${cambios.length === 1 ? 'cambio' : 'cambios'} en archivos protegidos tras el turno #${turn.id} de ${agent.name}:\n${cambios.slice(0, 10).map((c) => `- ${c.cambio}: ${c.ruta}`).join('\n')}`); } catch (e) { this.store.event('programada.error', agent.id, { error: e.message }); }
+          }
         } else {
           // Sin cambios no hay nada que deshacer: la copia solo ocuparia disco.
           fs.rmSync(dirFoto, { recursive: true, force: true });

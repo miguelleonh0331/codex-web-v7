@@ -1882,3 +1882,30 @@ body.con-editor{overflow:hidden}
 .vs-rev-hallazgos{color:#ffb020;border-color:#ffb020}.vs-rev-grave{color:#ff6b6b;border-color:#ff6b6b}
 .vs-rev-r-en_cola{color:#79c0ff;border-color:#79c0ff}.vs-rev-r-error,.vs-rev-r-sin_cupo{color:#ff9b9b}
 .rv-revisor button:disabled{opacity:.45;cursor:not-allowed;filter:grayscale(.6)}
+/* Fase 5: tareas programadas */
+.programadas .pg-nueva{border:1px solid var(--border);border-radius:8px;padding:.45rem .65rem;margin:0 0 .65rem}
+.programadas .pg-nueva summary{cursor:pointer;font-size:.84rem;font-weight:600}
+.programadas .pg-form{display:flex;flex-direction:column;gap:.45rem;margin-top:.5rem}
+.programadas .pg-form textarea{width:100%;box-sizing:border-box;font:inherit;font-size:.82rem;resize:vertical}
+.programadas .pg-fila{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem;font-size:.78rem}
+.programadas .pg-fila[hidden]{display:none}
+.programadas .pg-fila input[type=number]{width:4.2rem}
+.programadas .pg-dias label{display:inline-flex;align-items:center;gap:.15rem}
+.programadas .pg-item{border:1px solid var(--border);border-radius:8px;padding:.55rem .65rem;margin:0 0 .55rem}
+.programadas .pg-pausada{opacity:.65}
+.programadas .pg-cab{font-size:.82rem}
+.programadas .pg-cuando{color:var(--muted)}
+.programadas .pg-etq{font-size:.7rem;border:1px solid var(--border);border-radius:9px;padding:0 .4rem}
+.programadas .pg-prompt{font-size:.8rem;margin:.3rem 0;white-space:pre-wrap;word-break:break-word}
+.programadas .pg-ult{font-size:.76rem}
+.programadas .pg-ult-hecha{color:#3fb950}.programadas .pg-ult-error{color:#f85149}.programadas .pg-ult-saltada,.programadas .pg-ult-tope{color:#d29922}
+.programadas .pg-detalle,.programadas .pg-e-texto{font-size:.74rem;color:var(--muted);margin:.2rem 0;white-space:pre-wrap;word-break:break-word;max-height:7.5em;overflow:auto}
+.programadas .pg-botones{display:flex;flex-wrap:wrap;gap:.35rem;margin-top:.4rem}
+.programadas .pg-botones button{font-size:.74rem;padding:.25rem .55rem}
+.programadas .pg-botones button:disabled{opacity:.45;cursor:not-allowed}
+.programadas .pg-borrar{color:#f85149}
+.programadas .pg-hist{margin-top:.35rem;font-size:.74rem}
+.programadas .pg-hist summary{cursor:pointer;color:var(--muted)}
+.programadas .pg-hist ul{margin:.25rem 0 0;padding-left:1rem}
+.programadas .pg-e-hecha{color:#3fb950}.programadas .pg-e-error{color:#f85149}.programadas .pg-e-saltada{color:#d29922}
+.programadas .pg-pie{font-size:.72rem}
