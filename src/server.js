@@ -35,6 +35,8 @@ const codexUsage = require('./codex-usage');
 const cuentasPool = require('./cuentas');
 const { Sistema } = require('./sistema');
 const sistemaHttp = require('./sistema-http');
+const editor = require('./editor');
+const terminal = require('./terminal');
 
 const cfg = load();
 const store = new Store(cfg.dbPath);
@@ -84,7 +86,9 @@ const MIME = {
   '.webmanifest': 'application/manifest+json; charset=utf-8',
   '.png': 'image/png',
   '.svg': 'image/svg+xml',
-  '.ico': 'image/x-icon'
+  '.ico': 'image/x-icon',
+  '.ttf': 'font/ttf',
+  '.woff2': 'font/woff2'
 };
 
 // ---------------------------------------------------------------- utilidades
@@ -95,12 +99,12 @@ function json(res, code, body) {
   res.end(payload);
 }
 
-function readBody(req) {
+function readBody(req, limite = 2_000_000) {
   return new Promise((resolve, reject) => {
     let data = '';
     req.on('data', (c) => {
       data += c;
-      if (data.length > 2_000_000) { reject(new Error('cuerpo demasiado grande')); req.destroy(); }
+      if (data.length > limite) { reject(new Error('cuerpo demasiado grande')); req.destroy(); }
     });
     req.on('end', () => {
       if (!data) return resolve({});
@@ -1620,6 +1624,32 @@ async function api(req, res, url) {
     return store.getProject(id);
   }
 
+  // Modo editor: explorar y editar archivos SOLO dentro de la carpeta del
+  // proyecto (src/editor.js comprueba cada ruta con realpath).
+  if (p.startsWith('/api/editor/')) {
+    const proyecto = proyectoDePeticion(url.searchParams.get('projectId'));
+    if (!proyecto) return json(res, 400, { error: 'indica projectId' });
+    const accion = p.slice('/api/editor/'.length);
+    try {
+      const raiz = editor.raizDe(proyecto);
+      const q = (k) => url.searchParams.get(k) || '';
+      if (accion === 'raiz' && m === 'GET') return json(res, 200, { carpeta: raiz, nombre: path.basename(raiz) });
+      if (accion === 'listar' && m === 'GET') return json(res, 200, editor.listar(raiz, q('ruta')));
+      if (accion === 'leer' && m === 'GET') return json(res, 200, editor.leer(raiz, q('ruta'), { soloStat: q('stat') === '1' }));
+      if (accion === 'buscar' && m === 'GET') return json(res, 200, editor.buscar(raiz, q('q')));
+      if (m === 'POST') {
+        const b = await readBody(req, 8_000_000);
+        if (accion === 'guardar') return json(res, 200, editor.guardar(raiz, b.ruta, b.contenido, { mtimeEsperado: b.mtime, forzar: !!b.forzar }));
+        if (accion === 'crear') return json(res, 200, editor.crear(raiz, b.ruta, { carpeta: !!b.carpeta }));
+        if (accion === 'renombrar') return json(res, 200, editor.renombrar(raiz, b.de, b.a));
+        if (accion === 'borrar') return json(res, 200, editor.borrar(raiz, b.ruta));
+      }
+      return json(res, 404, { error: 'accion desconocida' });
+    } catch (e) {
+      return json(res, e.http || 500, { error: e.message, ...(e.mtime ? { mtime: e.mtime } : {}) });
+    }
+  }
+
   // Widget flotante de uso: la cuenta asignada al proyecto y sus ventanas
   // (5 horas, 7 dias). Solo lee la base de datos: se puede pedir a menudo.
   if (p === '/api/uso' && m === 'GET') {
@@ -2531,7 +2561,8 @@ function serveStatic(req, res, url) {
     const cabeceras = {
       'content-type': MIME[ext] || 'application/octet-stream',
       // Los iconos si pueden cachearse; el resto manda siempre la red.
-      'cache-control': ext === '.png' ? 'public, max-age=86400' : 'no-store'
+      // Las librerias de /vendor/ llevan la version en su carpeta: cacheables.
+      'cache-control': ext === '.png' ? 'public, max-age=86400' : rel.startsWith('/vendor/') ? 'public, max-age=604800' : 'no-store'
     };
     // Permite que el service worker controle toda la aplicacion.
     if (path.basename(file) === 'sw.js') cabeceras['service-worker-allowed'] = '/';
@@ -2550,6 +2581,17 @@ function handler(req, res) {
 }
 
 const server = http.createServer(handler);
+// El terminal del modo editor va por WebSocket (src/terminal.js).
+function conTerminal(s) {
+  s.on('upgrade', (req, socket) => {
+    const hecho = terminal.upgrade(req, socket, {
+      carpetaDe: (id) => { const pr = id ? store.getProject(String(id)) : null; return pr ? editor.raizDe(pr) : null; }
+    });
+    if (!hecho) socket.destroy();
+  });
+  return s;
+}
+conTerminal(server);
 
 const hosts = cfg.bindHosts.length ? cfg.bindHosts : ['127.0.0.1'];
 const servers = [];
@@ -2559,7 +2601,7 @@ const servers = [];
  * conexion saliente puede ocupar temporalmente el nuestro. Reintentamos antes de rendirnos.
  */
 function listenWithRetry(host, intento = 1) {
-  const s = host === hosts[0] ? server : http.createServer(handler);
+  const s = host === hosts[0] ? server : conTerminal(http.createServer(handler));
   servers.push(s);
 
   s.once('error', (err) => {
@@ -2617,6 +2659,7 @@ setTimeout(() => {
 function shutdown(sig) {
   console.log(`[v4] ${sig}: cerrando`);
   orq.stop();
+  terminal.cerrarTodos();
   server.close(() => process.exit(0));
   setTimeout(() => process.exit(0), 5000).unref();
 }

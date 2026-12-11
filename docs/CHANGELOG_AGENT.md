@@ -1,5 +1,15 @@
 # Cambios de agentes
 
+## 2026-12-11 — Modo editor (PC): archivos del proyecto, Monaco y consola interactiva
+
+- **Botón «🗂 Editor»** en lugar de «📣 Equipo» en la barra lateral (PC; en el móvil sigue «Equipo»). Preguntar a todo el equipo pasa a un botón «📣 A todo el equipo» en «Pedir a Jefe Maestro».
+- **Pantalla completa tipo VS Code**: árbol de la carpeta del proyecto (crear, renombrar, borrar, refrescar), búsqueda de texto, pestañas con ● sin guardar, Ctrl+S, binarios y archivos de más de 5 MB no se abren. Si un especialista cambia el archivo abierto: sin cambios propios se recarga solo; con cambios, aviso con «Cargar la versión del disco» / «Guardar la mía encima» (409 en el servidor).
+- Archivos **solo dentro de `ruta_principal`** (`src/editor.js`: realpath, también contra enlaces simbólicos). API `/api/editor/{raiz,listar,leer,buscar,guardar,crear,renombrar,borrar}`.
+- **Consola interactiva libre** (decisión del usuario): WebSocket `/api/terminal` (`src/terminal.js`, sin dependencias) + pseudo-terminal con `src/pty-puente.py` (Python 3, sin módulos nativos). Arranca en la carpeta del proyecto con los permisos del servicio; varias consolas, redimensionables; se cierran al cerrar la pestaña del navegador. Solo acepta conexiones cuyo `Origin` es la propia aplicación (si no, cualquier web visitada podría abrir una consola).
+- Librerías locales en `public/vendor/`: monaco-editor 0.58.0 y @xterm/xterm 6.0.0 + addon-fit 0.11.0 (MIT), cargadas solo al abrir el editor.
+- Con la columna derecha oculta, «Mostrar panel» es ahora una pestaña azul visible en el borde derecho. Caché `v4-shell-v34`.
+- Validación: `test/editor.test.js` (rutas fuera del proyecto, enlaces, conflicto al guardar, búsqueda, tramas WebSocket, clave del RFC, origen y shell real por pty en Linux) y recorrido local.
+
 ## 2026-12-11 — Pestañas en desplegable, widget de uso, Conversaciones en la cabecera y reiniciar como clear
 
 - **Pestañas del panel derecho como desplegable** (`#tab-select`): con 9 pestañas no cabían y los botones ⛶ y ⇥ quedaban fuera de la vista. Los botones `.tab` siguen debajo, ocultos; el desplegable los pulsa y refleja el contador de Avance (borde ámbar/rojo) y los avisos ●.

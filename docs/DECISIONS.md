@@ -89,3 +89,7 @@ El usuario quiere saber si esperar o intervenir durante descargas, compilaciones
 ## 2026-12-11 - Respuestas sugeridas por Groq en vez de encargos fijos
 
 El usuario prefiere respuestas que se escriban segun la pregunta del agente y que no aparezca nada si no pregunta. Groq recibe el ultimo mensaje del agente (con ocultarSecretos), una vez por mensaje. Las respuestas solo se escriben en el cuadro: enviar sigue siendo decision del usuario. Los encargos guardados no se borran, solo dejan de mostrarse. El banner de trabajo queda solo para lo que exige intervenir (pruebas pendientes).
+
+## 2026-12-11 - Consola libre en el modo editor
+
+El usuario pidio una consola interactiva sin restricciones ("el terminal es libre"). Se le aviso de que el servicio corre como rocky con sudo sin contraseña, asi que la consola equivale a root para quien llegue a la pagina por la red privada; lo acepto. Lo que si se impone: los archivos del editor no salen de la carpeta del proyecto, y el WebSocket solo se acepta si el Origin es la propia aplicacion (evita que otra web abra una consola desde el navegador del usuario). No se toco la autenticacion de la aplicacion.

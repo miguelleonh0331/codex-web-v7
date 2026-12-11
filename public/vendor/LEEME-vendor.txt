@@ -1,0 +1,1 @@
+monaco-editor 0.58.0 (min/vs, MIT) y @xterm/xterm 6.0.0 + @xterm/addon-fit 0.11.0 (MIT), copiados del registro de npm el 2026-12-11 para el modo editor.

@@ -4,7 +4,7 @@
  * abra sin conexion, nunca para servir una version vieja cuando hay red.
  * Las respuestas de /api/ no se cachean jamas: son estado vivo.
  */
-const CACHE = 'v4-shell-v33';
+const CACHE = 'v4-shell-v34';
 const SHELL = ['/', '/style.css', '/app.js', '/robot.js', '/faces.js', '/voz.js', '/workflow.js', '/movil.js',
   '/manifest.webmanifest', '/sistema.html', '/sistema.js', '/orquestador.html',
   '/icons/icon-192.png', '/icons/icon-512.png',
@@ -39,6 +39,8 @@ self.addEventListener('fetch', (event) => {
 
   // El estado de los agentes nunca se sirve desde cache.
   if (url.pathname.startsWith('/api/')) return;
+  // El editor (Monaco, 18 MB) lo guarda la cache HTTP del navegador, no esta.
+  if (url.pathname.startsWith('/vendor/monaco/')) return;
 
   event.respondWith((async () => {
     try {

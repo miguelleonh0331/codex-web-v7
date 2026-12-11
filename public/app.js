@@ -4228,7 +4228,8 @@ function panelHtml(d) {
   const grupo = (titulo, botones) => botones ? `<div class="pp-grupo"><span class="pp-gtit">${titulo}</span><div class="pp-botones">${botones}</div></div>` : '';
   // La fila de skills se retiro de la pantalla a peticion del usuario
   // (2026-12-11). /api/panel las sigue devolviendo (d.skills) por si vuelve.
-  const acciones = PANEL_ACCIONES.map((a, k) => `<button type="button" class="pp-accion" data-accion="${k}" title="${escapeHtml(a.texto)}">${escapeHtml(a.t)}</button>`).join('');
+  const acciones = PANEL_ACCIONES.map((a, k) => `<button type="button" class="pp-accion" data-accion="${k}" title="${escapeHtml(a.texto)}">${escapeHtml(a.t)}</button>`).join('')
+    + '<button type="button" class="pp-accion pp-equipo" title="Preguntar lo mismo a todo el equipo (antes el botón Equipo de la barra lateral)">📣 A todo el equipo</button>';
   const ops = d.operaciones.filter((o) => PANEL_OPERACIONES[o]).map((o) =>
     `<button type="button" class="pp-op" data-op="${escapeHtml(o)}">${escapeHtml(PANEL_OPERACIONES[o])}</button>`).join('');
   const atajos = `<div class="pp-acciones">
@@ -4258,7 +4259,7 @@ function panelEnlazar(box, d) {
     };
   });
   box.querySelectorAll('.pp-accion').forEach((b) => {
-    b.onclick = () => panelEscribir(PANEL_ACCIONES[Number(b.dataset.accion)].texto);
+    b.onclick = () => (b.classList.contains('pp-equipo') ? $('#ask-team').click() : panelEscribir(PANEL_ACCIONES[Number(b.dataset.accion)].texto));
   });
   box.querySelectorAll('.pp-op').forEach((b) => {
     b.onclick = () => panelEscribir(`Ejecuta la operación «${b.dataset.op}» del proyecto (project_exec) con el especialista que la tiene concedida y dime el resultado.`);
