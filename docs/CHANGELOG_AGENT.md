@@ -1,5 +1,9 @@
 # Cambios de agentes
 
+## 2026-12-11 — Fuera la tarjeta «Cuota»
+
+- La tarjeta «Cuota Claude · OK · allowed» solo miraba el proveedor por defecto del proyecto y, con Claude, casi nunca tenía porcentaje. El consumo real ya lo da el widget flotante de uso, así que se retira a petición del usuario. Quedan cuatro indicadores a lo ancho de la fila. Caché `v4-shell-v38`.
+
 ## 2026-12-11 — Fuera la fila «Pedir a Jefe Maestro» y la cara repetida en la cabecera
 
 - Retirada a petición del usuario la fila de atajos «Pedir a Jefe Maestro» (Revisar fallos, Qué falta, Resumen de hoy, Revisar el servidor, A todo el equipo). Con ella, en PC ya no hay botón para preguntar a todo el equipo (en el móvil sigue «Equipo»). `PANEL_ACCIONES` queda en el código por si vuelve.

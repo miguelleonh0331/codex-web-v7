@@ -4232,7 +4232,7 @@ function panelHtml(d) {
       `7 días ${dinero(d.gasto.semana)}${d.gasto.tope ? ` · tope ${dinero(d.gasto.tope)}` : ''}`, panelBarras(d.gasto.dias))}
     ${tarjeta(d.exito.pct !== null && d.exito.pct < 70 ? 'aviso' : '', '', 'Éxito (7 días)', d.exito.pct === null ? '—' : `${d.exito.pct}%`,
       d.exito.cerradas ? `${d.exito.cerradas} cerradas${d.exito.mediaMin !== null ? ` · ${d.exito.mediaMin < 120 ? `${d.exito.mediaMin} min` : `${Math.round(d.exito.mediaMin / 60)} h`} de media` : ''}` : 'aún sin tareas cerradas')}
-    ${tarjeta(cuotaClase, 'cuota', `Cuota ${escapeHtml(d.proveedor === 'codex' ? 'Codex' : 'Claude')}`, cuotaVal, cuotaSub)}
+    ${''/* Tarjeta «Cuota» retirada (2026-12-11): la da mejor el widget flotante de uso */}
   </div>`;
 
   const grupo = (titulo, botones) => botones ? `<div class="pp-grupo"><span class="pp-gtit">${titulo}</span><div class="pp-botones">${botones}</div></div>` : '';

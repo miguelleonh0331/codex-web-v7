@@ -1768,3 +1768,5 @@ body.con-editor{overflow:hidden}
 .pp-ind:has(.pp-barras) .pp-sub,.pp-ind:has(.pp-barras) .pp-tit{max-width:61%}
 /* En PC el especialista abierto ya se ve resaltado en la lista: su cara no se repite en la cabecera del chat (en el movil si, alli la lista no esta a la vista) */
 @media (min-width:901px){#chat-face{display:none}}
+/* Sin la tarjeta de cuota quedan cuatro indicadores */
+.pp-indicadores{grid-template-columns:repeat(4,minmax(0,1fr))}
