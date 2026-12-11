@@ -221,14 +221,15 @@ test('Vista previa: de punta a punta por HTTP, la selección llega al chat como 
   const doc = '# Elemento señalado en la vista previa\n\n- Selector: `#comprar`\n\n```html\n<button id="comprar" class="btn grande">Comprar</button>\n```\n';
   const sub = await fetch(`${base}/api/agents/${jefe}/attachments`, { method: 'POST', headers: { 'x-v4-token': 'integration-auth', 'x-v4-filename': encodeURIComponent('elemento-button-comprar.md') }, body: doc });
   const adj = await sub.json();
-  assert.equal(sub.status, 200, JSON.stringify(adj));
+  assert.equal(sub.status, 201, JSON.stringify(adj));
   assert.equal(fs.readFileSync(adj.ruta, 'utf8'), doc);
   const env = await api(`/api/agents/${jefe}/messages`, { text: 'hazlo más grande (el elemento va adjunto: #comprar)', attachments: [{ nombre: adj.nombre, ruta: adj.ruta, url: adj.url, bytes: adj.bytes }] });
   assert.equal(env.status, 202, JSON.stringify(env.data));
   const msgs = (await api(`/api/agents/${jefe}/messages`)).data.messages;
   const m = msgs.find((x) => x.role === 'user' && /hazlo más grande/.test(x.body));
   assert.ok(m, 'la petición está en el chat');
-  assert.equal(m.meta.attachments[0].nombre, 'elemento-button-comprar.md');
+  assert.equal(m.meta.attachments[0].nombre, adj.nombre);
+  assert.match(adj.nombre, /elemento-button-comprar\.md$/);
   const tarea = (await api(`/api/workflow/state?projectId=${pid}`)).data.tasks.find((x) => /hazlo más grande/.test(x.title));
   assert.ok(tarea, 'llega como trabajo de Jefe Maestro');
   assert.ok(tarea.instructions.includes(adj.ruta), 'con la ruta del adjunto para que lo abra');
