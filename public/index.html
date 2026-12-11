@@ -81,8 +81,6 @@ try {
       <button id="importar" title="Cargar un equipo desde un archivo"><span>⇧</span>Importar</button>
       <input type="file" id="importar-archivo" accept=".json,application/json" hidden>
     </div>
-    <button id="btn-proveedor">🔌 <span id="proveedor-etiqueta">Claudio</span>
-      <small id="proveedor-uso" class="uso-mini"></small></button>
     <nav id="agent-list" class="agents" aria-label="Especialistas"></nav>
     <section id="conversation-inbox" class="conversation-inbox" aria-label="Bandeja de conversaciones" hidden>
       <button id="conversation-back" type="button">← Especialistas</button>
@@ -130,6 +128,8 @@ try {
            pantalla). Los trazos son de Lucide, el mismo juego que los iconos
            de la aplicacion; el estilo comun esta en .chat-actions .ico svg. -->
       <div class="chat-actions">
+        <!-- Ajustes (antes «Claudio» en la barra lateral): proveedor de modelo, sesion, tema, icono y version. -->
+        <button id="btn-proveedor" type="button" class="btn-ajustes" title="Ajustes: proveedor de modelo, sesión, tema, icono y versión"><span aria-hidden="true">⚙</span> <span id="proveedor-etiqueta">Ajustes</span></button>
         <div id="conversation-bar" class="conversation-bar" hidden>
           <button id="conversation-open" type="button" aria-controls="conversation-inbox" aria-expanded="false">Conversaciones</button>
           <span id="conversation-current" aria-live="polite"></span>

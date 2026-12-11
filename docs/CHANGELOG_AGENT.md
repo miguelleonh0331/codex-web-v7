@@ -1,5 +1,10 @@
 # Cambios de agentes
 
+## 2026-12-11 — «Claudio» pasa a ser «Ajustes», en la cabecera del chat
+
+- El botón «🔌 Claudio · 12:15 para reiniciar» de la barra lateral se llama ahora «⚙ Ajustes», sin el tiempo, y está en la cabecera del chat a la izquierda de «Conversaciones» (en el móvil, en la fila de botones de encima del cuadro de texto). Abre el mismo diálogo de siempre (proveedor, sesión, tema, icono, versión). Si una sesión falla se lee «Ajustes ⚠» en rojo y el detalle va en el title. El tiempo de reinicio ya está en el widget de uso. Caché `v4-shell-v39`.
+- Validación: recorrido local a 1280×760 (clic real abre el diálogo) y a 375×812.
+
 ## 2026-12-11 — Fuera la tarjeta «Cuota»
 
 - La tarjeta «Cuota Claude · OK · allowed» solo miraba el proveedor por defecto del proyecto y, con Claude, casi nunca tenía porcentaje. El consumo real ya lo da el widget flotante de uso, así que se retira a petición del usuario. Quedan cuatro indicadores a lo ancho de la fila. Caché `v4-shell-v38`.

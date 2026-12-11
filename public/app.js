@@ -2483,7 +2483,7 @@ async function vigilarProveedor() {
     pintarUsoMini();
     const malo = !(p.conectado && p.credenciales && p.credenciales.vigente);
     $('#btn-proveedor').classList.toggle('aviso', malo);
-    $('#proveedor-etiqueta').textContent = malo ? `${NOMBRE_PROVEEDOR} · sin sesion` : NOMBRE_PROVEEDOR;
+    etiquetaProveedores(proveedores, malo);
   } catch { /* se reintenta */ }
 }
 
@@ -2973,12 +2973,17 @@ const NOMBRE_PROVEEDOR = 'Claudio';   // como se llama de cara al usuario
  * antemano para encontrarlo. Ahora resume quien esta conectado.
  */
 function etiquetaProveedores(lista, claudeMal) {
+  // El boton se llama «Ajustes» (peticion del usuario, 2026-12-11). Si alguna
+  // sesion falla se marca con ⚠ y el detalle va en el title.
   const el = $('#proveedor-etiqueta');
   if (!el) return;
   const codex = (lista || []).find((x) => x.proveedor === 'codex');
-  const partes = [claudeMal ? `${NOMBRE_PROVEEDOR} ⚠` : NOMBRE_PROVEEDOR];
-  if (codex && codex.instalado) partes.push(codex.conectado ? 'ChatGPT' : 'ChatGPT ⚠');
-  el.textContent = partes.join(' · ');
+  const codexMal = !!(codex && codex.instalado && !codex.conectado);
+  el.textContent = claudeMal || codexMal ? 'Ajustes ⚠' : 'Ajustes';
+  const b = $('#btn-proveedor');
+  if (b) b.title = claudeMal || codexMal
+    ? `Ajustes · ${[claudeMal && `${NOMBRE_PROVEEDOR} sin sesión`, codexMal && 'ChatGPT sin sesión'].filter(Boolean).join(' · ')}`
+    : 'Ajustes: proveedor de modelo, sesión, tema, icono y versión';
 }
 const COLORES = ['#5b9dff','#2bd4a0','#b98cff','#ffb020','#ff6b6b','#ff8fc7','#4fd1e8','#9ad14b','#c0893f','#8b93a7'];
 

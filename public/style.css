@@ -1770,3 +1770,6 @@ body.con-editor{overflow:hidden}
 @media (min-width:901px){#chat-face{display:none}}
 /* Sin la tarjeta de cuota quedan cuatro indicadores */
 .pp-indicadores{grid-template-columns:repeat(4,minmax(0,1fr))}
+/* «Ajustes» en la cabecera del chat, a la izquierda de Conversaciones */
+.chat-actions #btn-proveedor.btn-ajustes{display:inline-flex;align-items:center;gap:.3rem;padding:.3rem .65rem;font-size:.76rem;min-height:0;white-space:nowrap;margin-right:.2rem}
+.chat-actions #btn-proveedor.btn-ajustes.aviso{border-color:var(--err);color:var(--err)}
