@@ -7,6 +7,7 @@
 - **«Conversaciones» y «Tú ↔ …» en la cabecera del chat**, a la izquierda de los iconos; desaparece su fila y el chat gana altura.
 - **Reiniciar contexto funciona como un clear**: pide confirmación, el especialista olvida el contexto y el chat se repinta desde una marca de sistema (`meta.corte`); lo anterior no se borra y vuelve con «cargar mensajes anteriores». Las respuestas sugeridas ignoran lo anterior a la marca y se leen solo de la conversación con el usuario.
 - Caché `v4-shell-v33`. Validación: `test/respuestas.test.js` (5) y recorrido local a 1280×760.
+- Respuestas sugeridas: la instrucción a Groq cuenta también los ofrecimientos («si quieres X, te lo paso»), que antes devolvían `[]` (visto en zynervox con el mensaje real); si aun así no devuelve nada en una pregunta de sí o no, se usa el respaldo Sí/No. Comprobado con Groq real: «Sí, pásame la lista completa» / «No, gracias».
 
 ## 2026-12-11 — Respuestas según la pregunta, columna derecha ocultable, botones movibles, sin skills ni banner de completados
 

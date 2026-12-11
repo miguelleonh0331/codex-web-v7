@@ -22,12 +22,17 @@ const TOPE_OPCION = 70;
 const MAX_OPCIONES = 3;
 const CACHE = 300;
 
+// Visto en zynervox: con solo "si pregunta algo", el modelo devolvia [] ante
+// "Si quieres la lista completa, te la paso". Un ofrecimiento tambien espera
+// respuesta, y se le dice con ejemplos.
 const SISTEMA =
-  'Te paso el ultimo mensaje que un agente de IA le escribio a su usuario. Si pregunta algo o le pide '
-  + 'una decision, propone de 2 a 3 respuestas cortas que el usuario podria enviarle, en espanol, en '
-  + 'primera persona del usuario, concretas a lo que se pregunta (si ofrece opciones, una por opcion; '
-  + 'si es de si o no, una afirmativa con lo que implica y una negativa). Maximo 60 caracteres cada una. '
-  + 'Si no hay ninguna pregunta ni decision pendiente, devuelve []. Responde SOLO un array JSON de strings.';
+  'Te paso el ultimo mensaje que un agente de IA le escribio a su usuario. Fijate sobre todo en el final. '
+  + 'Si pregunta algo, pide una decision, propone algo u ofrece hacer algo (por ejemplo "si quieres X, te lo paso", '
+  + '"puedo hacer X", "¿lo hago?", "¿te paso...?", "dime si..."), propone de 2 a 3 respuestas cortas que el usuario '
+  + 'podria enviarle, en espanol, en primera persona del usuario y concretas a lo que se pregunta u ofrece: si ofrece '
+  + 'opciones, una por opcion; si es de si o no, una afirmativa que diga que acepta (p. ej. "Si, pasame la lista '
+  + 'completa") y una negativa. Maximo 60 caracteres cada una. Si el mensaje solo informa y no espera respuesta, '
+  + 'devuelve []. Responde SOLO un array JSON de strings, sin texto alrededor.';
 
 const PREGUNTA = /[?¿]|\b(si quieres|si prefieres|quieres que|prefieres|te parece|confirm(a|as|ame)|av[ií]same|dime (si|qu[eé]|c[oó]mo|cu[aá]l)|elige|escoge|decide|procedo|lo hago|sigo con|apruebas|autorizas|opci[oó]n (a|b|1|2))\b/i;
 const SI_NO = /¿?\s*(quieres|deseas|procedo|lo hago|sigo|contin[uú]o|apruebas|autorizas|te parece|confirmas|lo aplico|lo instalo|lo subo)\b[^?]*\?\s*$|si quieres[^.?!]*[.?!]?\s*$/i;
@@ -123,7 +128,8 @@ function leer(cfg, mensajes, { llamar = llamarGroq, ahora = Date.now } = {}) {
     .then((out) => {
       const op = opcionesDe(out);
       if (op == null) throw new Error('respuesta sin formato');
-      guardar(p.id, { opciones: op, ts: ahora() });
+      // Si el modelo no ve pregunta pero es claramente de si o no, el respaldo.
+      guardar(p.id, { opciones: op.length ? op : siNo(p.body), ts: ahora() });
     })
     .catch(() => guardar(p.id, { error: true, ts: ahora() }));
   return { mensajeId: p.id, opciones: [], pendiente: true };
