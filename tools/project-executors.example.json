@@ -1,0 +1,14 @@
+[
+  {
+    "projectId": "__PROJECT_ID__",
+    "agentId": "__AGENT_ID__",
+    "taskId": "__TASK_ID__",
+    "operations": [
+      "preflight",
+      "install",
+      "publish",
+      "start",
+      "status"
+    ]
+  }
+]

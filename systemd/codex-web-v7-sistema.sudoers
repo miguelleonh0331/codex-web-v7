@@ -1,0 +1,5 @@
+# Plantilla: install.sh --system-chat sustituye __USER__ por el usuario del servicio,
+# valida con visudo e instala en /etc/sudoers.d/<servicio>-sistema (root:root 0440).
+# El chat del sistema lanza cada turno con "sudo -n systemd-run" y su agente
+# administra con sudo libre: equivale a dar root al usuario del servicio.
+__USER__ ALL=(ALL) NOPASSWD: ALL

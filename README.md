@@ -78,6 +78,37 @@ terminar imprime la URL con el token.
 
 Opciones: `--name`, `--data-dir`, `--config-dir`, `--service-name`, `--group`, `--node`.
 
+Para reproducir una instalacion v7 completa (nombres de servicio y rutas propios):
+
+```bash
+sudo ./install.sh --user codex-web --service-name codex-web-v7 \
+  --data-dir /var/lib/codex-web-v7 --config-dir /etc/codex-web-v7 \
+  --project-name proyectos --project-path /opt/projects \
+  --chief-shell --system-chat
+```
+
+Opciones privilegiadas, todas opcionales e idempotentes (validan sudoers con `visudo`):
+
+| Opcion | Que instala | Sin ella |
+| --- | --- | --- |
+| `--chief-shell` | `/usr/local/sbin/codex-v7-chief-shell` y `/etc/sudoers.d/<servicio>-chief`: Jefe Maestro administra como root (`server_exec`) | `server_exec` falla con sudo denegado |
+| `--project-exec-helper RUTA` | el helper revisado de un proyecto en `/usr/local/sbin/codex-v7-project-exec` y `/etc/sudoers.d/<servicio>-project-exec` | `project_exec` desactivado |
+| `--project-executors RUTA` | la concesion en `/etc/codex-web-v7-project-executors.json` | `project_exec` desactivado |
+| `--system-chat` | `/etc/sudoers.d/<servicio>-sistema`: el usuario del servicio con sudo sin contrasena para todo. El **chat del sistema** (`/sistema.html`) lanza cada turno con `sudo -n systemd-run` y su agente es root | ese chat no arranca, salvo que el usuario ya tuviera ese sudo (el instalador lo comprueba y lo dice) |
+
+Plantillas en `tools/project-exec.example.py` y `tools/project-executors.example.json`;
+detalle en [docs/WHATSAPP_AUTONOMIA.md](docs/WHATSAPP_AUTONOMIA.md).
+
+Lo demas no necesita pasos: el **baul de cuentas** (`<data-dir>/cuentas`), las tablas
+nuevas (`cuentas`, `turn_runs`, `limites_proyecto`), el uso de Codex por cuenta y el
+**panel del orquestador** (`/orquestador.html?projectId=<id>`, Three.js servido en local),
+el **panel del proyecto** sobre el chat de Jefe Maestro, las tablas y carpetas del chat del
+sistema (`<data-dir>/sistema`, 700, con su registro diario), las de LILIT (`lilit_visto`,
+`lilit_resumenes`, `lilit_diario`) y la PWA (manifiesto, `sw.js`, `movil.js`) se crean o se
+sirven solos al arrancar. No hay dependencias npm. La clave de Groq para los resumenes de
+LILIT es opcional y se pone desde la web (queda en `<data-dir>/secretos/groq.key`, 600).
+La PWA y los avisos al telefono necesitan HTTPS: el instalador lo publica por Tailscale.
+
 Con varios servidores conviene darle nombre propio a cada uno (`--name "Masterchief ·
 vicibox05"`): asi la pestana, la barra lateral y el icono de la aplicacion instalada
 dicen en cual estas, en vez de tres ventanas identicas.
@@ -459,7 +490,8 @@ que dos agentes no pueden quedarse dandose las gracias indefinidamente.
 | `dataDir` | base de datos, sesion, workspaces y registros |
 | `model` | modelo por defecto; cada especialista puede llevar el suyo |
 | `effort` | esfuerzo de razonamiento por defecto: low, medium, high, xhigh, max |
-| `maxConcurrentTurns` | cuantos agentes trabajan a la vez |
+| `maxConcurrentTurns` | cuantos agentes trabajan a la vez en toda la instalacion |
+| `maxConcurrentTurnsPerProject` | tope de turnos simultaneos de cada proyecto (10 por defecto) |
 | `turnTimeoutMs` | corte de un turno que se cuelga |
 | `maxHops` | tope de mensajes encadenados entre agentes |
 | `dedupeWindowMs` | ventana para descartar mensajes identicos |
@@ -488,6 +520,17 @@ src/orchestrator.js  cola de turnos, entrega del correo, limite de concurrencia
 src/runner.js        lanza Claude por turno con la sesion compartida
 src/bridge/          servidor MCP que da las herramientas de colaboracion al agente
 src/db.js            esquema SQLite y consultas
+src/cuentas.js       baul de cuentas de proveedor reasignables entre proyectos
+src/codex-usage.js   uso y limites de Codex por cuenta (solo lectura)
+src/orquestador-metricas.js  tiempo, tokens y USD equivalentes por trabajo
+src/project-exec.js  autorizacion de project_exec (operaciones fijas delegadas)
+src/sistema.js       chat del sistema: agente root en su propia unidad systemd-run
+src/sistema-http.js  rutas /api/sistema del chat del sistema
+src/panel-proyecto.js  panel del proyecto (indicadores, skills, operaciones)
+src/lilit-*.js       LILIT: parte por proyecto, resumenes con Groq y resumen del dia
+public/orquestador.* panel del orquestador por proyecto (ver docs/ORQUESTADOR.md)
+public/sistema.*     pagina del chat del sistema
+public/movil.js      navegacion a una mano en el telefono
 public/              interfaz web sin dependencias (PWA: manifiesto, sw.js, iconos)
 public/faces.js      genera la cara animada de cada especialista
 tools/make-icons.py  genera los iconos PNG sin dependencias externas
