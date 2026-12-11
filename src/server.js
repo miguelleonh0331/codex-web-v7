@@ -43,6 +43,38 @@ const cfg = load();
 const store = new Store(cfg.dbPath);
 const orq = new Orchestrator(cfg, store);
 avance.iniciar(cfg);
+
+// Las sesiones conectadas desde la ventana de un proyecto tambien son
+// cuentas del baul (src/cuentas.js, registrarDelProyecto). Se registran al
+// conectarlas y, cada 10 minutos, se refresca la copia del baul con la
+// credencial vigente del proyecto (los tokens se renuevan solos).
+async function registrarSesionEnBaul(proyecto, proveedor) {
+  try {
+    const cfgP = { ...cfg, sessionDir: proyecto.session_dir, sessionDirCodex: proyecto.session_dir };
+    const datos = await cuentasPool.estadoDelProyecto(cfgP, proveedor);
+    const r = cuentasPool.registrarDelProyecto(store, cfg, proyecto, proveedor, datos, { nuevoId: () => uid('cuenta') });
+    if (r.registrada && r.accion !== 'refrescada') console.log(`[baul] ${proveedor} de ${proyecto.name}: cuenta ${r.accion} (${r.cuenta.etiqueta})`);
+    else if (!r.registrada && r.cuenta) console.warn(`[baul] ${proveedor} de ${proyecto.name}: ${r.motivo}`);
+    return r;
+  } catch (e) {
+    console.warn(`[baul] no se pudo registrar ${proveedor} de ${proyecto.name}: ${e.message}`);
+    return { registrada: false, motivo: e.message };
+  }
+}
+// Cerrar la sesion de un proyecto no borra la cuenta del baul: antes se
+// guarda su credencial en la carpeta de la cuenta y queda libre.
+function liberarDelBaulAntesDeCerrar(proyecto, proveedor) {
+  const c = store.listarCuentas().find((x) => x.project_id === proyecto.id && x.proveedor === proveedor && x.estado === 'asignada');
+  if (!c) return;
+  try { cuentasPool.liberar(store, c); } catch (e) { console.warn(`[baul] no se pudo liberar ${c.etiqueta}: ${e.message}`); }
+}
+async function sincronizarBaul() {
+  for (const proyecto of store.listProjects()) {
+    if (proyecto.archived) continue;
+    for (const proveedor of ['claude', 'codex']) await registrarSesionEnBaul(proyecto, proveedor);
+  }
+}
+setTimeout(() => { sincronizarBaul(); setInterval(sincronizarBaul, 10 * 60 * 1000).unref(); }, 20000).unref();
 // Chat de sistema: agente autonomo con root, fuera de proyectos y especialistas.
 const sistema = new Sistema({ cfg, store }).iniciar();
 const sistemaApi = sistemaHttp.crear(sistema);
@@ -1704,6 +1736,8 @@ async function api(req, res, url) {
     // escribio algo, y eso solo tiene sentido mirando la misma carpeta.
     const out = await auth.enviarCodigo(cfgDelProyecto(proyecto), body.codigo);
     store.event(out.ok ? 'proveedor.conectado' : 'proveedor.fallo', null, { proyecto: proyecto.name, cuenta: out.cuenta || null, error: out.error || null });
+    // La sesion conectada aqui tambien entra en el baul de sesiones.
+    if (out.ok) out.baul = await registrarSesionEnBaul(proyecto, 'claude');
     return json(res, out.ok ? 200 : 400, out);
   }
 
@@ -1716,6 +1750,7 @@ async function api(req, res, url) {
     const body = await readBody(req);
     const proyecto = proyectoDePeticion(body.projectId);
     if (!proyecto) return json(res, 400, { error: 'indica projectId' });
+    liberarDelBaulAntesDeCerrar(proyecto, 'claude');
     const out = await auth.cerrarSesion(cfgDelProyecto(proyecto));
     store.event('proveedor.desconectado', null, { proyecto: proyecto.name, ...out });
     return json(res, out.ok ? 200 : 400, out);
@@ -1737,6 +1772,7 @@ async function api(req, res, url) {
     if (!proyecto) return json(res, 400, { error: 'indica projectId' });
     const out = await authCodex.comprobar(cfgDelProyecto(proyecto));
     if (out.listo) store.event('proveedor.conectado', null, { proveedor: 'codex', proyecto: proyecto.name, cuenta: out.cuenta || null });
+    if (out.listo) out.baul = await registrarSesionEnBaul(proyecto, 'codex');
     return json(res, 200, out);
   }
 
@@ -1748,6 +1784,7 @@ async function api(req, res, url) {
     const body = await readBody(req);
     const proyecto = proyectoDePeticion(body.projectId);
     if (!proyecto) return json(res, 400, { error: 'indica projectId' });
+    liberarDelBaulAntesDeCerrar(proyecto, 'codex');
     const out = await authCodex.cerrarSesion(cfgDelProyecto(proyecto));
     store.event('proveedor.desconectado', null, { proveedor: 'codex', proyecto: proyecto.name, ...out });
     return json(res, out.ok ? 200 : 400, out);

@@ -1,5 +1,12 @@
 # Cambios de agentes
 
+## 2026-12-11 — Las sesiones conectadas desde un proyecto entran en el baúl
+
+- Antes, conectar Claude o Codex desde la ventana «Proveedor de modelo» de un proyecto solo dejaba la credencial en la carpeta de sesión del proyecto: no aparecía en el baúl, no se podía reasignar ni exportar y el widget no veía su cuenta. Ahora `cuentas.registrarDelProyecto` la da de alta en el baúl, asignada a ese proyecto, con copia de la credencial en `<dataDir>/cuentas/<id>/session`. Nombre por defecto: el correo de la cuenta.
+- Sin duplicados: con el mismo correo se refresca la ficha que ya hay o se enlaza una libre; si está asignada a otro proyecto no se toca. Si en el proyecto se conecta una cuenta distinta, la anterior queda libre conservando su propia credencial.
+- Cuándo: al terminar el login en la ventana del proyecto, a los 20 s de arrancar el servicio (así entran las sesiones que ya existían) y cada 10 min, cuando se refresca la copia del baúl con el token renovado. Al cerrar la sesión del proyecto, la cuenta del baúl se libera antes, guardando su credencial.
+- Validación: `test/baul-proyecto.test.js` (4).
+
 ## 2026-12-11 — «Mostrar panel» como asa propia, visible y clicable
 
 - La pestaña de la versión anterior era el icono de la cabecera movido con CSS: la cabecera lo recortaba y otros elementos quedaban encima, así que casi no se veía y no se podía pulsar. Ahora es un botón propio (`.panel-asa`) colgado del body, a la derecha y a media altura, con z-index por encima de todo (menos el modo editor, donde no aparece). El icono de la cabecera sigue igual. Caché `v4-shell-v35`.

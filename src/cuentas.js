@@ -96,4 +96,72 @@ function liberar(store, cuenta) {
   return { ok: true };
 }
 
-module.exports = { cfgDeCuenta, datosDeCuenta, asignar, liberar, archivoCredencial };
+/**
+ * Una sesion conectada desde la ventana de un proyecto ("Proveedor de
+ * modelo") tambien es una cuenta del baul: se registra asignada a ese
+ * proyecto y con copia de su credencial en una carpeta propia, para poder
+ * liberarla, reasignarla, exportarla y ver su consumo como las demas.
+ *
+ *  - Si el proyecto ya tiene una cuenta del baul de ese proveedor con el
+ *    mismo correo, solo se refresca su copia y sus datos.
+ *  - Si tiene otra con OTRO correo (se conecto una cuenta distinta en el
+ *    proyecto), esa se libera SIN copiar de vuelta: su carpeta conserva su
+ *    propia credencial, y la del proyecto ya es de la cuenta nueva.
+ *  - Si existe en el baul una cuenta libre con ese correo, se enlaza a ella.
+ *    Si esta asignada a otro proyecto, no se toca (no se duplica).
+ *  - Si no, se crea.
+ *
+ * `datos` = { conectado, cuenta (email), plan } del estado del proyecto.
+ */
+function registrarDelProyecto(store, cfg, proyecto, proveedor, datos, { nuevoId }) {
+  if (!datos || !datos.conectado) return { registrada: false, motivo: 'sin sesion conectada' };
+  if (!fs.existsSync(archivoCredencial(proveedor, proyecto.session_dir))) return { registrada: false, motivo: 'sin archivo de credencial' };
+  const email = datos.cuenta ? String(datos.cuenta).trim() : null;
+  const mismo = (c) => !!email && !!c.cuenta_email && c.cuenta_email.toLowerCase() === email.toLowerCase();
+  const todas = store.listarCuentas().filter((c) => c.proveedor === proveedor);
+  const extra = { cuenta_email: email, plan: datos.plan || null };
+
+  const asignada = todas.find((c) => c.project_id === proyecto.id && c.estado === 'asignada');
+  if (asignada) {
+    if (mismo(asignada) || !asignada.cuenta_email) {
+      copiarCredencial(proveedor, proyecto.session_dir, asignada.session_dir);
+      store.updateCuenta(asignada.id, extra);
+      return { registrada: true, cuenta: store.getCuenta(asignada.id), accion: 'refrescada' };
+    }
+    store.updateCuenta(asignada.id, { estado: 'libre', project_id: null });
+    store.event('cuenta.liberada', null, { cuenta_id: asignada.id, etiqueta: asignada.etiqueta, project_id_anterior: proyecto.id, motivo: 'otra cuenta conectada en el proyecto' });
+  }
+
+  const gemela = todas.find((c) => c.id !== (asignada && asignada.id) && mismo(c));
+  if (gemela) {
+    if (gemela.estado === 'asignada' && gemela.project_id !== proyecto.id) {
+      return { registrada: false, motivo: `la cuenta ${email} ya esta en el baul asignada a otro proyecto`, cuenta: gemela };
+    }
+    copiarCredencial(proveedor, proyecto.session_dir, gemela.session_dir);
+    store.updateCuenta(gemela.id, { ...extra, estado: 'asignada', project_id: proyecto.id });
+    store.event('cuenta.asignada', null, { cuenta_id: gemela.id, etiqueta: gemela.etiqueta, project_id: proyecto.id, desde: 'ventana del proyecto' });
+    return { registrada: true, cuenta: store.getCuenta(gemela.id), accion: 'enlazada' };
+  }
+
+  const id = nuevoId();
+  const sessionDir = path.join(cfg.dataDir, 'cuentas', id, 'session');
+  fs.mkdirSync(sessionDir, { recursive: true });
+  const etiqueta = email || `${proveedor === 'codex' ? 'codex' : 'claude'} de ${proyecto.name}`;
+  store.crearCuenta({ id, proveedor, etiqueta, sessionDir });
+  const r = copiarCredencial(proveedor, proyecto.session_dir, sessionDir);
+  if (!r.ok) {
+    store.borrarCuenta(id);
+    return { registrada: false, motivo: r.motivo };
+  }
+  store.updateCuenta(id, { ...extra, estado: 'asignada', project_id: proyecto.id });
+  store.event('cuenta.registrada', null, { cuenta_id: id, etiqueta, project_id: proyecto.id, desde: 'ventana del proyecto' });
+  return { registrada: true, cuenta: store.getCuenta(id), accion: 'creada' };
+}
+
+/** Estado de la sesion de un proveedor en la carpeta de un proyecto. */
+async function estadoDelProyecto(cfgP, proveedor) {
+  const est = proveedor === 'codex' ? await authCodex.estado(cfgP) : await auth.estado(cfgP);
+  return { conectado: !!est.conectado, cuenta: est.cuenta || null, plan: est.plan || null };
+}
+
+module.exports = { cfgDeCuenta, datosDeCuenta, asignar, liberar, archivoCredencial, registrarDelProyecto, estadoDelProyecto };
