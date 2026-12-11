@@ -8,10 +8,10 @@ const prompt = args[args.indexOf('-p') + 1] || '';
 const text = /NEEDS_HUMAN/.test(prompt) && !/Resultado aportado/.test(prompt) ? 'attention' : 'complete';
 async function main() {
   // Puntos de restauracion (test/puntos.test.js): el turno escribe un archivo del proyecto.
-  const punto = prompt.match(/PUNTO_TEST:(\S+)/);
-  if (punto) {
-    fs.mkdirSync(require('node:path').dirname(punto[1]), { recursive: true });
-    fs.writeFileSync(punto[1], 'escrito por el turno\n');
+  // Varios archivos por turno, con contenido opcional: PUNTO_TEST:<ruta>=<texto>.
+  for (const [, ruta, texto] of prompt.matchAll(/PUNTO_TEST:([^\s=]+)(?:=(\S+))?/g)) {
+    fs.mkdirSync(require('node:path').dirname(ruta), { recursive: true });
+    fs.writeFileSync(ruta, texto ? `${texto}\n` : 'escrito por el turno\n');
   }
   async function internal(path, body) {
     const r = await fetch(config.V4_API + path, { method:'POST',headers:{'content-type':'application/json','x-v4-bridge-token':config.V4_BRIDGE_TOKEN},body:JSON.stringify(body) });

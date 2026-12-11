@@ -325,7 +325,10 @@ const COLUMNAS_NUEVAS = [
   ['turns', 'tok_salida', 'INTEGER'],
   ['turns', 'tok_cache', 'INTEGER'],
   ['turns', 'proveedor', 'TEXT'],
-  ['turns', 'modelo', 'TEXT']
+  ['turns', 'modelo', 'TEXT'],
+  // Revision de un turno (fase 3): null = sin revisar | 'aprobado' | 'descartado'.
+  ['puntos', 'revision', 'TEXT'],
+  ['puntos', 'revisado_at', 'TEXT']
 ];
 
 function migrar(db) {
@@ -523,6 +526,17 @@ class Store {
 
   borrarPunto(id) {
     this.db.prepare('DELETE FROM puntos WHERE id = ?').run(Number(id));
+  }
+
+  /** Marca la revision de un turno: 'aprobado' | 'descartado' | null (volver a sin revisar). */
+  revisarPunto(id, revision) {
+    const v = ['aprobado', 'descartado'].includes(revision) ? revision : null;
+    this.db.prepare('UPDATE puntos SET revision = ?, revisado_at = ? WHERE id = ?').run(v, v ? now() : null, Number(id));
+  }
+
+  /** Turnos con cambios que nadie ha revisado todavia (fase 3). */
+  puntosSinRevisar(projectId) {
+    return this.db.prepare("SELECT COUNT(*) n FROM puntos WHERE project_id = ? AND tipo = 'turno' AND revision IS NULL").get(projectId).n;
   }
 
   incidentes(limite = 30) {

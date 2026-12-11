@@ -674,6 +674,9 @@
   }
 
   window.abrirEditor = abrir;
+  // La revision de un turno (revision.js) usa el mismo Monaco: cargarlo dos
+  // veces, o antes que xterm, romperia las consolas del editor.
+  window.cargarLibreriasEditor = cargarLibrerias;
   const boton = document.getElementById('editor-open');
   if (boton) boton.onclick = abrir;
 })();

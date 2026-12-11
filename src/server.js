@@ -2185,7 +2185,7 @@ async function api(req, res, url) {
     const proyecto = proyectoDePeticion(url.searchParams.get('projectId'));
     if (!proyecto) return json(res, 400, { error: 'indica projectId' });
     if (!proyecto.ruta_principal) return json(res, 200, { repo: false, sinCarpeta: true });
-    try { return json(res, 200, { ruta: proyecto.ruta_principal, ...(await gitProyecto.estado(proyecto.ruta_principal)) }); }
+    try { return json(res, 200, { ruta: proyecto.ruta_principal, sinRevisar: store.puntosSinRevisar(proyecto.id), ...(await gitProyecto.estado(proyecto.ruta_principal)) }); }
     catch (e) { return json(res, 200, { repo: false, error: e.message }); }
   }
   if (p === '/api/historial/activar' && m === 'POST') {
@@ -2205,7 +2205,85 @@ async function api(req, res, url) {
     const proyecto = proyectoDePeticion(url.searchParams.get('projectId'));
     if (!proyecto) return json(res, 400, { error: 'indica projectId' });
     const historial = !!proyecto.ruta_principal && await gitProyecto.esRepo(proyecto.ruta_principal);
-    return json(res, 200, { historial, ocupado: orq.proyectoOcupado(proyecto.id), puntos: store.listarPuntos(proyecto.id, 100) });
+    return json(res, 200, { historial, ocupado: orq.proyectoOcupado(proyecto.id), sinRevisar: store.puntosSinRevisar(proyecto.id), puntos: store.listarPuntos(proyecto.id, 100) });
+  }
+
+  // Revision de un turno (fase 3): diferencias, aprobar, descartar solo ese
+  // turno y devolver comentarios por linea al especialista que lo hizo.
+  if (p.startsWith('/api/puntos/') && ['/api/puntos/archivo', '/api/puntos/unificado', '/api/puntos/revisar', '/api/puntos/descartar', '/api/puntos/comentarios'].includes(p)) {
+    const body = m === 'POST' ? await readBody(req) : {};
+    const q = (k) => (m === 'POST' ? body[k] : url.searchParams.get(k));
+    const proyecto = proyectoDePeticion(q('projectId'));
+    if (!proyecto) return json(res, 400, { error: 'indica projectId' });
+    const punto = store.getPunto(q('id'));
+    if (!punto || punto.project_id !== proyecto.id) return json(res, 404, { error: 'ese punto no es de este proyecto' });
+    if (punto.tipo !== 'turno' || !punto.despues) return json(res, 400, { error: 'solo se revisan los turnos con cambios' });
+    const raiz = proyecto.ruta_principal;
+    if (!raiz || !(await gitProyecto.esRepo(raiz))) return json(res, 400, { error: 'el proyecto no tiene historial activo' });
+    try {
+      if (p === '/api/puntos/archivo' && m === 'GET') {
+        return json(res, 200, await gitProyecto.archivoEntre(raiz, punto.antes, punto.despues, String(q('ruta') || '')));
+      }
+      if (p === '/api/puntos/unificado' && m === 'GET') {
+        return json(res, 200, await gitProyecto.diffUnificado(raiz, punto.antes, punto.despues));
+      }
+      if (p === '/api/puntos/revisar' && m === 'POST') {
+        store.revisarPunto(punto.id, body.accion === 'reabrir' ? null : 'aprobado');
+        store.event('punto.revisado', punto.agent_id, { punto: punto.id, accion: body.accion || 'aprobar' });
+        return json(res, 200, { ok: true, sinRevisar: store.puntosSinRevisar(proyecto.id) });
+      }
+      if (p === '/api/puntos/comentarios' && m === 'POST') {
+        const lista = (Array.isArray(body.comentarios) ? body.comentarios : [])
+          .map((c) => ({ ruta: String(c.ruta || '').slice(0, 500), linea: Number(c.linea) || 0, lado: c.lado === 'antes' ? 'antes' : 'despues',
+            codigo: String(c.codigo || '').slice(0, 300), texto: String(c.texto || '').trim().slice(0, 4000) }))
+          .filter((c) => c.ruta && c.texto).slice(0, 100);
+        if (!lista.length) return json(res, 400, { error: 'no hay comentarios que enviar' });
+        const jefe = store.getArquitecto(proyecto.id);
+        if (!jefe) return json(res, 400, { error: 'el proyecto no tiene Jefe Maestro' });
+        const autorFila = punto.agent_id ? store.getAgent(punto.agent_id) : null;
+        const autor = autorFila && !autorFila.archived ? autorFila : jefe;
+        const texto = `Comentarios de revisión del usuario sobre tu ${punto.turn_id ? `turno #${punto.turn_id} (punto #${punto.id})` : `turno del punto #${punto.id}`}:\n`
+          + lista.map((c) => `- ${c.ruta}:${c.linea}${c.lado === 'antes' ? ' (versión anterior)' : ''} — ${c.texto}${c.codigo ? `\n    > ${c.codigo}` : ''}`).join('\n')
+          + '\n\nAplica cada comentario. Si alguno no se puede o no conviene, explícalo en tu resultado.';
+        const tarea = store.workflow.create(jefe, { owner: autor.id, title: `Revisión: ${lista.length} comentario(s) sobre el turno #${punto.turn_id || punto.id}`,
+          instructions: texto, acceptance: 'Cada comentario aplicado (o explicado por qué no) y el resultado comprobado.' });
+        store.addMessage(jefe.id, 'system', `📝 Enviaste ${lista.length} comentario(s) de revisión a ${autor.name} sobre su turno #${punto.turn_id || punto.id}.`, { task_id: tarea.id });
+        store.event('punto.comentarios', autor.id, { punto: punto.id, n: lista.length, task_id: tarea.id });
+        return json(res, 200, { ok: true, task_id: tarea.id, autor: autor.name, n: lista.length });
+      }
+      if (p === '/api/puntos/descartar' && m === 'POST') {
+        const ocupado = orq.proyectoOcupado(proyecto.id);
+        if (ocupado) return json(res, 409, { error: `${ocupado} está trabajando en este proyecto: espera a que termine o detenlo antes de descartar.` });
+        if (orq.restaurando.has(proyecto.id)) return json(res, 409, { error: 'ya hay una vuelta atrás en curso en este proyecto' });
+        orq.restaurando.add(proyecto.id);
+        try {
+          const ahora = await gitProyecto.foto(raiz, `antes de descartar el punto ${punto.id}`);
+          const delTurno = await gitProyecto.cambiosEntre(raiz, punto.antes, punto.despues);
+          // Si algo posterior cambio uno de estos archivos, descartar lo
+          // borraria tambien: no se hace a ciegas, se dice cuales.
+          const conflictos = [];
+          for (const c of delTurno) {
+            if (await gitProyecto.idArchivo(raiz, ahora.commit, c.ruta) !== await gitProyecto.idArchivo(raiz, punto.despues, c.ruta)) conflictos.push(c.ruta);
+          }
+          if (conflictos.length) {
+            return json(res, 409, { error: 'conflicto', conflictos,
+              mensaje: `Después de este turno se cambiaron ${conflictos.length} de sus archivos. Descartarlo borraría también esos cambios, así que no se ha tocado nada.` });
+          }
+          const rutas = delTurno.map((c) => c.ruta);
+          const r = await gitProyecto.restaurar(raiz, punto.antes, { actual: ahora.commit, solo: rutas });
+          const nuevo = await gitProyecto.foto(raiz, `descartado el turno del punto ${punto.id}`);
+          const id = store.registrarPunto({ projectId: proyecto.id, tipo: 'restauracion', antes: ahora.commit, despues: nuevo.commit,
+            archivos: r.cambios, detalle: { destino: punto.id, cual: 'descarte', turno: punto.turn_id } });
+          await gitProyecto.fijarPunto(raiz, id, ahora.commit, nuevo.commit);
+          store.revisarPunto(punto.id, 'descartado');
+          store.event('punto.descartado', punto.agent_id, { punto: punto.id, nuevo: id, escritos: r.escritos.length, borrados: r.borrados.length });
+          return json(res, 200, { ok: true, punto: id, escritos: r.escritos.length, borrados: r.borrados.length, sinRevisar: store.puntosSinRevisar(proyecto.id) });
+        } finally {
+          orq.restaurando.delete(proyecto.id);
+        }
+      }
+      return json(res, 405, { error: 'método no admitido' });
+    } catch (e) { return json(res, 500, { error: e.message }); }
   }
   if ((p === '/api/puntos/vista' || p === '/api/puntos/volver') && m === 'POST') {
     const body = await readBody(req);

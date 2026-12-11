@@ -920,6 +920,7 @@ async function pintarMensajes(force) {
   if (typeof updateConversations === 'function') updateConversations(datos);
   const nuevos = datos.messages || [];
   actualizarTarjetasPlan();   // el estado de un plan cambia aunque no lleguen mensajes
+  actualizarBotonesRevision();
   if (!force && !nuevos.length) return;          // nada que hacer: ni un repintado
 
   const actual = agents.find((x) => x.id === selected);
@@ -936,6 +937,7 @@ async function pintarMensajes(force) {
   // dejaria el scroll justo por encima de el.
   pintarTrabajando();
   actualizarTarjetasPlan();
+  actualizarBotonesRevision();
   if (force || atBottom) box.scrollTop = box.scrollHeight;
 }
 
@@ -1117,6 +1119,7 @@ function filaMensaje(m, actual) {
     el.style.setProperty('--color-quien', color);
     el.dataset.id = m.id;
     if (m.meta && m.meta.plan_task) enlazarTarjetaPlan(el);
+    if (m.role === 'assistant' && m.meta && m.meta.turn_id) el.dataset.turn = m.meta.turn_id;
     return el;
   }
 }
@@ -4452,7 +4455,11 @@ async function pintarHistorial(box, projectId) {
   if (h.repo) {
     const ult = h.ultimo ? ` · último: «${escapeHtml(h.ultimo.mensaje)}» (${escapeHtml(h.ultimo.hash)})` : ' · sin commits todavía';
     const cambios = h.cambios ? ` · <b>${h.cambios}</b> ${h.cambios === 1 ? 'cambio' : 'cambios'} sin guardar en git` : '';
-    linea(`<span class="pp-hist-ok">● Activo</span> rama <b>${escapeHtml(h.rama)}</b>${cambios}${ult}`);
+    const revisar = h.sinRevisar
+      ? ` <button type="button" class="pp-op pp-hist-revisar" title="Abrir «Versiones» para revisar qué cambió cada especialista">🔍 ${h.sinRevisar} ${h.sinRevisar === 1 ? 'turno sin revisar' : 'turnos sin revisar'}</button>` : '';
+    linea(`<span class="pp-hist-ok">● Activo</span> rama <b>${escapeHtml(h.rama)}</b>${cambios}${ult}${revisar}`);
+    const b = caja.querySelector('.pp-hist-revisar');
+    if (b) b.onclick = () => { const tab = document.querySelector('.tab[data-tab="versiones"]'); if (tab) tab.click(); };
     return;
   }
   if (h.dentroDe) {
@@ -4505,8 +4512,13 @@ function filaPunto(p, ocupado, todos = []) {
   const dis = ocupado ? ' disabled' : '';
   if (p.tipo === 'restauracion') {
     const det = p.detalle || {};
+    const deshace = (todos.find((x) => x.id === det.destino) || {}).tipo === 'restauracion' && det.cual !== 'despues';
+    const titulo = det.cual === 'descarte'
+      ? `✕ <b>Descartado</b> el turno del punto #${det.destino} (solo sus archivos)`
+      : deshace ? `↶ <b>Deshecha la vuelta atrás</b> #${det.destino}`
+        : `↶ <b>Vuelta atrás</b> al punto #${det.destino} (${det.cual === 'despues' ? 'como quedó' : 'antes del turno'})`;
     return `<div class="vs-punto vs-vuelta">
-      <div class="vs-cab"><span>↶ <b>${(todos.find((x) => x.id === det.destino) || {}).tipo === 'restauracion' && det.cual !== 'despues' ? 'Deshecha la vuelta atrás' : 'Vuelta atrás'}</b> ${(todos.find((x) => x.id === det.destino) || {}).tipo === 'restauracion' && det.cual !== 'despues' ? `#${det.destino}` : `al punto #${det.destino} (${det.cual === 'despues' ? 'como quedó' : 'antes del turno'})`}</span><span class="muted">#${p.id} · ${fechaCorta(p.created_at)}</span></div>
+      <div class="vs-cab"><span>${titulo}</span><span class="muted">#${p.id} · ${fechaCorta(p.created_at)}</span></div>
       <div class="vs-n">${p.n} ${p.n === 1 ? 'archivo' : 'archivos'}</div>${lista}
       <div class="vs-botones"><button type="button" data-vs-volver="${p.id}" data-vs-cual="antes"${dis} title="Dejar los archivos como estaban justo antes de esta vuelta atrás">Deshacer esta vuelta atrás</button></div>
     </div>`;
@@ -4516,8 +4528,10 @@ function filaPunto(p, ocupado, todos = []) {
   return `<div class="vs-punto">
     <div class="vs-cab"><span class="caritas">${caraDe(p.agent_id, p.agent_name || '?')} <b>${escapeHtml(p.agent_name || 'Especialista')}</b></span>
       <span class="muted">#${p.id} · ${fechaCorta(p.created_at)}</span></div>
-    <div class="vs-n">${p.n} ${p.n === 1 ? 'archivo cambiado' : 'archivos cambiados'}</div>${lista}${simult}
+    <div class="vs-n">${p.n} ${p.n === 1 ? 'archivo cambiado' : 'archivos cambiados'}
+      <span class="vs-rev vs-rev-${p.revision || 'pendiente'}">${{ aprobado: '✓ revisado', descartado: '✕ descartado' }[p.revision] || 'sin revisar'}</span></div>${lista}${simult}
     <div class="vs-botones">
+      <button type="button" class="vs-revisar" data-vs-revisar="${p.id}" title="Ver qué cambió, comentar líneas, aprobar o descartar este turno">🔍 Revisar cambios (${p.n})</button>
       <button type="button" data-vs-volver="${p.id}" data-vs-cual="antes"${dis} title="Dejar TODO el proyecto como estaba antes de este turno (también deshace lo posterior)">↶ Volver a antes de este turno</button>
       <button type="button" data-vs-volver="${p.id}" data-vs-cual="despues"${dis} title="Dejar TODO el proyecto como quedó al terminar este turno">Volver a como quedó</button>
     </div>
@@ -4538,12 +4552,51 @@ async function pintarVersiones(forzar = false) {
       Desde entonces, antes y después de cada turno de un especialista se guarda un punto al que puedes volver.</p>`;
     return;
   }
-  const aviso = d.ocupado ? `<div class="vs-aviso">${escapeHtml(d.ocupado)} está trabajando: para volver atrás, espera a que termine.</div>` : '';
+  const aviso = (d.ocupado ? `<div class="vs-aviso">${escapeHtml(d.ocupado)} está trabajando: para volver atrás, espera a que termine.</div>` : '')
+    + (d.sinRevisar ? `<div class="vs-sin-revisar">🔍 <b>${d.sinRevisar}</b> ${d.sinRevisar === 1 ? 'turno sin revisar' : 'turnos sin revisar'}</div>` : '');
   box.innerHTML = aviso + (d.puntos.length
     ? d.puntos.map((p) => filaPunto(p, !!d.ocupado, d.puntos)).join('')
     : '<p class="muted">Historial activo. Todavía ningún turno ha cambiado archivos del proyecto: cuando pase, aparecerá aquí.</p>')
     + '<p class="muted vs-pie">Se guardan los puntos de los últimos 14 días o los 200 más recientes. Lo que ignora git (.env, node_modules…) nunca se toca.</p>';
   box.querySelectorAll('[data-vs-volver]').forEach((b) => { b.onclick = () => volverAPunto(Number(b.dataset.vsVolver), b.dataset.vsCual); });
+  box.querySelectorAll('[data-vs-revisar]').forEach((b) => { b.onclick = () => revisarTurno(Number(b.dataset.vsRevisar)); });
+}
+
+/** Abre la revision de un turno (public/revision.js) y refresca lo que depende de ella al cerrar o decidir. */
+async function revisarTurno(puntoId) {
+  if (typeof window.abrirRevision !== 'function') return alert('La revisión no está cargada: recarga la página.');
+  const projectId = pisoActual;
+  try {
+    await window.abrirRevision(projectId, puntoId, { alCambiar: () => { cachePuntosChat.t = 0; pintarVersiones(true); actualizarBotonesRevision(true); } });
+  } catch (e) { alert(`No se pudo abrir la revisión: ${e.message}`); }
+}
+
+// Debajo de cada respuesta cuyo turno cambio archivos: «Revisar cambios (N)».
+let cachePuntosChat = { t: 0, proyecto: null, puntos: [] };
+async function actualizarBotonesRevision(forzar) {
+  const filas = [...document.querySelectorAll('#messages .msg.assistant[data-turn]')];
+  if (!filas.length || !pisoActual) return;
+  if (forzar || cachePuntosChat.proyecto !== pisoActual || Date.now() - cachePuntosChat.t > 8000) {
+    try {
+      const d = await api(`/api/puntos?projectId=${encodeURIComponent(pisoActual)}`);
+      cachePuntosChat = { t: Date.now(), proyecto: pisoActual, puntos: d.historial ? d.puntos : [] };
+    } catch { return; }
+  }
+  const porTurno = new Map(cachePuntosChat.puntos.filter((x) => x.tipo === 'turno' && x.turn_id).map((x) => [x.turn_id, x]));
+  for (const fila of filas) {
+    const punto = porTurno.get(Number(fila.dataset.turn));
+    let b = fila.querySelector('.msg-revisar');
+    if (!punto) { if (b) b.remove(); continue; }
+    if (!b) {
+      b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'msg-revisar';
+      fila.appendChild(b);
+    }
+    const marca = { aprobado: ' · ✓ revisado', descartado: ' · ✕ descartado' }[punto.revision] || '';
+    b.textContent = `🔍 Revisar cambios (${punto.n} ${punto.n === 1 ? 'archivo' : 'archivos'})${marca}`;
+    b.onclick = () => revisarTurno(punto.id);
+  }
 }
 
 async function volverAPunto(id, cual) {

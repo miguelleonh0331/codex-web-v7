@@ -41,16 +41,16 @@ const GITIGNORE = [
 // o no es del proyecto. Una aproximacion: basta para avisar de lo enorme.
 const NO_MEDIR = new Set(['.git', 'node_modules', 'dist', 'build', 'adjuntos']);
 
-function git(dir, args, { env = {}, timeout = TIMEOUT_MS, entrada = null } = {}) {
+function git(dir, args, { env = {}, timeout = TIMEOUT_MS, entrada = null, binario = false } = {}) {
   return new Promise((resolve, reject) => {
     const hijo = execFile('git', ['-c', `safe.directory=${dir}`, '-C', dir, ...args], {
       timeout,
       maxBuffer: 32 * 1024 * 1024,
-      encoding: 'utf8',
+      encoding: binario ? 'buffer' : 'utf8',
       env: { ...process.env, GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C', ...env }
     }, (err, stdout, stderr) => {
       if (err) {
-        const e = new Error((stderr || err.message || '').trim().split('\n').slice(-3).join(' ') || 'git fallo');
+        const e = new Error(String(stderr || err.message || '').trim().split('\n').slice(-3).join(' ') || 'git fallo');
         e.code = err.code;
         return reject(e);
       }
@@ -248,10 +248,13 @@ function limpiarVacias(real, desde) {
  * ignorado (.env, node_modules…) no se toca nunca. Rama e indice, tampoco.
  * `actual` = foto del estado de ahora (si ya se tiene).
  */
-async function restaurar(dir, objetivo, { actual = null } = {}) {
+async function restaurar(dir, objetivo, { actual = null, solo = null } = {}) {
   const real = carpetaValida(dir);
   const ahora = actual || (await foto(real, 'estado antes de volver atras')).commit;
-  const cambios = await cambiosEntre(real, ahora, objetivo);
+  // `solo`: lista de rutas. Se devuelven a `objetivo` solo esas, y el resto
+  // del proyecto se queda como esta (descartar un turno, fase 3).
+  const limite = solo ? new Set(solo) : null;
+  const cambios = (await cambiosEntre(real, ahora, objetivo)).filter((c) => !limite || limite.has(c.ruta));
   const borrar = cambios.filter((c) => c.estado === 'D').map((c) => c.ruta);
   const escribir = cambios.filter((c) => c.estado !== 'D').map((c) => c.ruta);
   for (const r of borrar) {
@@ -268,7 +271,49 @@ async function restaurar(dir, objetivo, { actual = null } = {}) {
   }
   return { escritos: escribir, borrados: borrar, cambios };
 }
+
+// ------------------------------------------------------------------
+// Revision de un turno (fase 3): el contenido de un archivo en un punto y
+// sus diferencias, sin tocar nada del proyecto.
+// ------------------------------------------------------------------
+
+const TOPE_REVISION = 2 * 1024 * 1024;   // por lado: mas grande no se pinta
+
+/** Identificador del contenido de `ruta` en `commit`, o null si no existe ahi. */
+async function idArchivo(dir, commit, ruta) {
+  const real = carpetaValida(dir);
+  try { return (await git(real, ['rev-parse', '-q', '--verify', `${commit}:${ruta}`])).trim() || null; } catch { return null; }
+}
+
+/** Contenido de `ruta` en `commit`: { existe, bytes, binario, grande, texto }. */
+async function leerEn(dir, commit, ruta) {
+  const real = carpetaValida(dir);
+  dentro(real, ruta);
+  const id = await idArchivo(real, commit, ruta);
+  if (!id) return { existe: false, bytes: 0, binario: false, grande: false, texto: null };
+  const bytes = Number((await git(real, ['cat-file', '-s', id])).trim()) || 0;
+  if (bytes > TOPE_REVISION) return { existe: true, bytes, binario: false, grande: true, texto: null };
+  const buf = await git(real, ['cat-file', 'blob', id], { binario: true });
+  // Igual que git: un byte 0 en los primeros 8000 lo hace binario.
+  const binario = buf.subarray(0, 8000).includes(0);
+  return { existe: true, bytes, binario, grande: false, texto: binario ? null : buf.toString('utf8') };
+}
+
+/** Las dos versiones de un archivo entre `a` y `b`, para el editor de diferencias. */
+async function archivoEntre(dir, a, b, ruta) {
+  const [antes, despues] = await Promise.all([leerEn(dir, a, ruta), leerEn(dir, b, ruta)]);
+  return { ruta, antes, despues, binario: antes.binario || despues.binario, grande: antes.grande || despues.grande };
+}
+
+/** Diferencias en formato unificado (la vista del movil). Recortadas a `tope` caracteres. */
+async function diffUnificado(dir, a, b, { tope = 400000 } = {}) {
+  const real = carpetaValida(dir);
+  const out = await git(real, ['-c', 'core.quotepath=off', 'diff', '--no-color', '--no-ext-diff', '--no-renames', '-U3', a, b]);
+  return out.length > tope ? { texto: out.slice(0, tope), recortado: true } : { texto: out, recortado: false };
+}
+
 module.exports = {
   git, estado, iniciar, medir, carpetaValida, AUTOR, GITIGNORE,
-  esRepo, foto, fijarPunto, soltarPunto, cambiosEntre, restaurar
+  esRepo, foto, fijarPunto, soltarPunto, cambiosEntre, restaurar,
+  idArchivo, leerEn, archivoEntre, diffUnificado, TOPE_REVISION
 };

@@ -1812,3 +1812,45 @@ body.con-editor{overflow:hidden}
 .composer-acciones{display:grid;grid-template-columns:repeat(2,auto);align-content:end;justify-content:end;gap:.4rem}
 .composer-acciones button[type=submit]{grid-column:1/-1}
 @media (max-width:900px){.composer-acciones{grid-template-columns:repeat(2,42px);gap:.35rem}.composer-acciones button[type=submit]{grid-column:auto}}
+/* Revisión de un turno (fase 3) */
+.revision{position:fixed;inset:0;z-index:85;background:#0d1117;color:var(--text);display:flex;flex-direction:column}
+.revision[hidden]{display:none}
+.rv-barra{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;padding:.5rem .8rem;border-bottom:1px solid var(--line);background:var(--bg2)}
+.rv-barra button{font-size:.8rem;padding:.3rem .7rem}
+.rv-hueco{flex:1}
+.rv-estado{font-size:.75rem;padding:.1rem .5rem;border-radius:999px;border:1px solid var(--line)}
+.rv-estado.rv-aprobado{border-color:#2bd4a0;color:#2bd4a0}.rv-estado.rv-descartado{border-color:#ff6b6b;color:#ff6b6b}.rv-estado.rv-pendiente{border-color:#ffb020;color:#ffb020}
+.rv-aprobar{background:var(--accent);color:#04140e;font-weight:600}
+.rv-descartar{border-color:#ff6b6b;color:#ff9b9b}
+.rv-cuerpo{flex:1;display:flex;min-height:0}
+.rv-lista{width:270px;flex:0 0 auto;overflow:auto;border-right:1px solid var(--line);padding:.4rem;display:flex;flex-direction:column;gap:.2rem}
+.rv-archivo{display:flex;align-items:center;gap:.4rem;text-align:left;font-size:.78rem;padding:.3rem .4rem;background:transparent;border:1px solid transparent;border-radius:6px;width:100%}
+.rv-archivo.activo{background:var(--bg3);border-color:var(--accent)}
+.rv-ruta{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;direction:rtl;text-align:left}
+.rv-n{font-size:.7rem}
+.rv-principal{flex:1;display:flex;flex-direction:column;min-width:0;min-height:0}
+.rv-ayuda{font-size:.75rem;padding:.3rem .7rem}
+.rv-aviso{font-size:.8rem;padding:.4rem .7rem;background:color-mix(in srgb,#ffb020 12%,transparent);border-bottom:1px solid var(--line)}
+.rv-editor{flex:1;min-height:0}
+.rv-editor[hidden]{display:none}
+.rv-unificado{flex:1;margin:0;overflow:auto;padding:.6rem .8rem;font:12px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;word-break:break-word}
+.rv-u-arch{color:#e6edf3;font-weight:700}.rv-u-pos{color:#79c0ff}.rv-u-meta{color:#8b949e}.rv-u-mas{color:#56d364;background:rgba(46,160,67,.12)}.rv-u-menos{color:#ff7b72;background:rgba(248,81,73,.12)}
+.rv-nuevo{display:flex;gap:.4rem;align-items:flex-end;padding:.5rem .7rem;border-top:1px solid var(--accent);background:var(--bg2)}
+.rv-nuevo[hidden]{display:none}
+.rv-nuevo textarea{flex:1}
+.rv-nuevo-donde{font-size:.75rem;font-family:ui-monospace,monospace;align-self:center;max-width:30%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rv-comentarios{list-style:none;margin:0;padding:0 .7rem;max-height:22vh;overflow:auto;border-top:1px solid var(--line)}
+.rv-comentarios:empty{display:none}
+.rv-comentarios li{display:flex;gap:.5rem;align-items:baseline;font-size:.8rem;padding:.25rem 0;border-bottom:1px dashed var(--line)}
+.rv-donde{font-family:ui-monospace,monospace;color:var(--accent);white-space:nowrap}.rv-texto{flex:1}
+.rv-comentarios button{padding:0 .4rem}
+.rv-glifo::before{content:"💬";font-size:11px}
+.rv-linea-comentada{background:rgba(255,176,32,.10)}
+.revision.rv-movil .rv-barra{gap:.35rem}.revision.rv-movil .rv-titulo{width:100%;font-size:.85rem}
+.vs-rev{margin-left:.4rem;font-size:.68rem;padding:0 .4rem;border-radius:999px;border:1px solid var(--line)}
+.vs-rev-aprobado{color:#2bd4a0;border-color:#2bd4a0}.vs-rev-descartado{color:#ff6b6b;border-color:#ff6b6b}.vs-rev-pendiente{color:#ffb020;border-color:#ffb020}
+.vs-sin-revisar{font-size:.8rem;margin:.2rem 0 .5rem}
+.versiones .vs-revisar{font-weight:600}
+.msg .msg-revisar{display:block;margin:.35rem 0 .1rem;font-size:.75rem;padding:.2rem .6rem}
+.revision .vs-letra{display:inline-block;width:1.1rem;text-align:center;font-weight:700}
+.revision .vs-A{color:#3fb950}.revision .vs-M{color:#d29922}.revision .vs-B{color:#f85149}

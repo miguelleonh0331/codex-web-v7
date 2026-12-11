@@ -99,15 +99,15 @@ Qué verá el usuario:
 - en cada turno con cambios, un botón «Revisar cambios (N archivos)»;
 - se abre el editor en modo diferencias (Monaco, a dos columnas o en línea), con la lista de archivos a la izquierda.
 
-- [ ] Diferencias entre `<turno>-antes` y `<turno>-despues`, con estado por archivo (nuevo, modificado, borrado, binario).
-- [ ] Comentarios por línea: haces clic en una línea, escribes «esto no, usa X» y se va acumulando.
+- [x] Diferencias entre `<turno>-antes` y `<turno>-despues`, con estado por archivo (nuevo, modificado, borrado, binario).
+- [x] Comentarios por línea: haces clic en una línea, escribes «esto no, usa X» y se va acumulando.
   - «Enviar comentarios» se los manda todos juntos al especialista autor, con archivo y línea, como un mensaje normal suyo.
-- [ ] Botones por turno:
+- [x] Botones por turno:
   - «Aprobar»: queda marcado como revisado;
   - «Descartar este turno»: devuelve **solo los archivos de ese turno** a como estaban. Si un turno posterior tocó los mismos archivos, avisa y no lo hace a ciegas.
-- [ ] Indicador «N turnos sin revisar» en la cabecera del proyecto.
-- [ ] En el móvil: vista en línea de solo lectura, con «Aprobar» y «Descartar».
-- [ ] Pruebas: diferencias correctas con archivos nuevos y borrados; comentarios que llegan al autor; descartar con y sin conflicto con un turno posterior.
+- [x] Indicador «N turnos sin revisar» en la cabecera del proyecto.
+- [x] En el móvil: vista en línea de solo lectura, con «Aprobar» y «Descartar».
+- [x] Pruebas: diferencias correctas con archivos nuevos y borrados; comentarios que llegan al autor; descartar con y sin conflicto con un turno posterior.
 
 Hecho cuando: puedes ver exactamente qué cambió un especialista, devolverle comentarios línea a línea y descartar su turno.
 
