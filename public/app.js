@@ -1091,6 +1091,11 @@ async function pintarNota(ref) {
 
 async function renderPanel() {
   const active = pestanaActiva();
+  // El avance se pide siempre, aunque la pestaña no este a la vista: el
+  // contador de la pestaña avisa, y el servidor necesita muestras seguidas
+  // para saber si un comando sigue vivo.
+  await refrescarAvance(active === 'avance');
+  if (active === 'avance') return;
   if (active === 'salida') return refrescarActividad(false);
 
   if (active === 'mailbox') {
@@ -1414,7 +1419,7 @@ document.querySelectorAll('.tab').forEach((t) => {
   t.onclick = () => {
     document.querySelectorAll('.tab').forEach((x) => x.classList.remove('active'));
     t.classList.add('active');
-    ['mailbox', 'salida', 'claims', 'vault', 'guardia', 'lilit', 'gasto', 'activity'].forEach((n) => { $(`#tab-${n}`).hidden = n !== t.dataset.tab; });
+    ['avance', 'mailbox', 'salida', 'claims', 'vault', 'guardia', 'lilit', 'gasto', 'activity'].forEach((n) => { $(`#tab-${n}`).hidden = n !== t.dataset.tab; });
     renderPanel();
   };
 });
@@ -4212,5 +4217,136 @@ async function pintarPanelProyecto(forzar = false) {
   } catch { /* se reintenta en el siguiente ciclo */ }
   finally { panelEnVuelo = false; }
 }
+
+// ------------------------------------------------------------ avance
+//
+// Pestaña «Avance»: descargas, compilaciones, copias, instalaciones y
+// pruebas en marcha. Para decidir de un vistazo si esperar o intervenir.
+// El % es REAL solo cuando el servidor ve un archivo recorriendose; por
+// tiempo es una estimacion y se dice.
+
+const AVANCE_TIPO = {
+  descarga: ['⬇️', 'Descarga'], compilacion: ['🛠️', 'Compilación'], copia: ['📄', 'Copia'],
+  instalacion: ['📦', 'Instalación'], pruebas: ['🧪', 'Pruebas'], otro: ['⚙️', 'Comando']
+};
+const AVANCE_ESTADO = {
+  avanzando: ['🟢', 'Avanzando: puedes esperar'],
+  lento: ['🟡', 'Más lento de lo normal, pero sigue activo'],
+  atascado: ['🔴', 'Parece atascado: revísalo']
+};
+const AVANCE_MIN_MS = 2000;    // lo mas corto no se pinta: solo parpadearia
+let avanceUltimo = null;
+
+function durHumana(ms) {
+  const s = Math.max(0, Math.round(ms / 1000));
+  if (s < 60) return `${s} s`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m} min${s % 60 ? ` ${s % 60} s` : ''}`;
+  return `${Math.floor(m / 60)} h ${m % 60} min`;
+}
+
+function bytesHumanos(n) {
+  if (n == null) return '';
+  if (n < 1024) return `${n} B`;
+  const u = ['KB', 'MB', 'GB', 'TB'];
+  let v = n / 1024; let i = 0;
+  while (v >= 1024 && i < u.length - 1) { v /= 1024; i += 1; }
+  return `${v.toLocaleString('es', { maximumFractionDigits: v < 10 ? 1 : 0 })} ${u[i]}`;
+}
+
+function tarjetaAvance(c) {
+  const [ico, tipo] = AVANCE_TIPO[c.tipo] || AVANCE_TIPO.otro;
+  const [punto, estado] = AVANCE_ESTADO[c.estado] || AVANCE_ESTADO.avanzando;
+  const pct = c.pct == null ? null : Math.max(0, Math.min(100, c.pct));
+  const barra = pct == null
+    ? '<div class="av-barra indet"><i></i></div>'
+    : `<div class="av-barra ${c.pctTipo === 'estimado' ? 'estimada' : ''}"><i style="width:${pct}%"></i></div>`;
+  const pctTxt = pct == null ? 'sin %'
+    : c.pctTipo === 'real' ? `${pct} %` : `≈ ${pct} % estimado`;
+
+  const tiempos = [`lleva ${durHumana(c.lleva)}`];
+  if (c.habitual) tiempos.push(`suele tardar ~${durHumana(c.habitual)}`);
+  else if (c.pctTipo !== 'real') tiempos.push('primera vez: aún no sé cuánto tarda');
+  if (c.faltan != null && c.estado !== 'atascado') tiempos.push(c.faltan > 0 ? `faltan ~${durHumana(c.faltan)}` : 'ya debería terminar');
+
+  const medida = [];
+  if (c.medido) {
+    if (c.cpu != null) medida.push(`CPU ${c.cpu} %`);
+    if (c.io != null) medida.push(`disco/red ${bytesHumanos(c.io)}/s`);
+    if (c.archivo) {
+      medida.push(c.archivo.modo === 'lee'
+        ? `${escapeHtml(c.archivo.nombre)}: ${bytesHumanos(c.archivo.pos)} de ${bytesHumanos(c.archivo.tam)}`
+        : `${escapeHtml(c.archivo.nombre)}: ${bytesHumanos(c.archivo.tam)}${c.velocidad ? ` (+${bytesHumanos(c.velocidad)}/s)` : ''}`);
+    }
+    if (c.memoria) medida.push(`RAM ${bytesHumanos(c.memoria)}`);
+    if (c.sinActividad >= 30000) medida.push(`<b>sin actividad hace ${durHumana(c.sinActividad)}</b>`);
+  }
+
+  return `<div class="av-tarjeta ${c.estado}">
+    <div class="av-cab"><span class="av-tipo">${ico} ${tipo}</span>
+      <span class="av-quien">${caraDe(c.agentId, c.agente)} ${escapeHtml(c.agente)}</span></div>
+    <div class="av-orden" title="${escapeHtml(c.orden)}">$ ${escapeHtml(c.orden)}</div>
+    ${barra}
+    <div class="av-pct"><b>${pctTxt}</b> · ${tiempos.join(' · ')}</div>
+    ${medida.length ? `<div class="av-medida">${medida.join(' · ')}</div>` : ''}
+    <div class="av-pie"><span class="av-estado">${punto} ${estado}</span>
+      <span class="av-acciones"><button type="button" data-av-ver="${escapeHtml(c.agentId)}">Ver chat</button>
+      <button type="button" class="peligro" data-av-parar="${escapeHtml(c.agentId)}" data-av-nombre="${escapeHtml(c.agente)}">Detener</button></span></div>
+  </div>`;
+}
+
+function pintarAvance(d) {
+  const host = $('#tab-avance');
+  if (!host) return;
+  const vivos = d.comandos.filter((c) => c.lleva >= AVANCE_MIN_MS);
+  const nota = d.medicion === 'tiempo'
+    ? '<p class="muted av-nota">Este servidor no deja medir los procesos: el avance es solo por tiempo.</p>' : '';
+  const cuerpo = vivos.length ? vivos.map(tarjetaAvance).join('')
+    : `<p class="muted">Nada en marcha ahora. Cuando un especialista lance una descarga, compilación, copia, instalación o pruebas, aquí verás cuánto lleva, cuánto suele tardar y si sigue vivo.</p>`;
+  const recientes = d.recientes.length ? `<h4 class="av-sub">Terminados hace poco</h4>${d.recientes.map((r) => {
+    const [ico] = AVANCE_TIPO[r.tipo] || AVANCE_TIPO.otro;
+    const cmp = r.habitual ? ` <span class="muted">(suele ~${durHumana(r.habitual)})</span>` : '';
+    const marca = r.cortado ? '⏹' : r.ok ? '✓' : '✗';
+    return `<div class="av-reciente ${r.ok ? '' : 'mal'}" title="${escapeHtml(r.orden)}">${marca} ${ico} <b>${durHumana(r.ms)}</b>${cmp} · ${escapeHtml(r.agente)} · <code>${escapeHtml(r.orden.slice(0, 80))}</code></div>`;
+  }).join('')}` : '';
+  host.innerHTML = nota + cuerpo + recientes;
+}
+
+function contarAvance(d) {
+  const el = $('#avance-cuenta');
+  const tab = document.querySelector('.tab[data-tab="avance"]');
+  if (!el || !tab) return;
+  const vivos = d ? d.comandos.filter((c) => c.lleva >= AVANCE_MIN_MS) : [];
+  el.hidden = !vivos.length;
+  el.textContent = vivos.length ? ` ${vivos.length}` : '';
+  const peor = vivos.some((c) => c.estado === 'atascado') ? 'atascado' : vivos.some((c) => c.estado === 'lento') ? 'lento' : '';
+  tab.classList.toggle('av-atascado', peor === 'atascado');
+  tab.classList.toggle('av-lento', peor === 'lento');
+}
+
+async function refrescarAvance(visible) {
+  if (!pisoActual) return;
+  try {
+    avanceUltimo = await api(`/api/avance?projectId=${encodeURIComponent(pisoActual)}`);
+  } catch { return; }
+  contarAvance(avanceUltimo);
+  if (visible) pintarAvance(avanceUltimo);
+}
+
+// Un solo manejador para los botones: la pestaña se repinta entera cada pocos segundos.
+(function accionesAvance() {
+  const host = $('#tab-avance');
+  if (!host) return;
+  host.addEventListener('click', async (e) => {
+    const ver = e.target.closest('[data-av-ver]');
+    if (ver) { selectAgent(ver.dataset.avVer); return; }
+    const parar = e.target.closest('[data-av-parar]');
+    if (!parar) return;
+    if (!confirm(`¿Detener el turno de ${parar.dataset.avNombre}? Se corta lo que está haciendo ahora.`)) return;
+    parar.disabled = true;
+    try { await api(`/api/agents/${encodeURIComponent(parar.dataset.avParar)}/stop`, { method: 'POST' }); } catch { /* se ve en el siguiente refresco */ }
+    renderPanel();
+  });
+})();
 
 boot();

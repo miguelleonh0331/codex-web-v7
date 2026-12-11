@@ -79,3 +79,8 @@ El usuario trabaja con unas 15 cuentas y necesita llevarlas a otro servidor sin 
 ## 2026-12-11 - Resumen en vivo con Groq de lo que hace el especialista
 
 El usuario pidio ver, junto a la animacion de "esta trabajando", un resumen del analisis tecnico en curso; eligio la opcion de un modelo barato (Groq) frente a traducir comandos por reglas o pedirselo al propio agente. Amplia la excepcion de 2026-12-10: ademas de la respuesta de Jefe Maestro, a Groq salen los ultimos comandos que lanza un especialista (nunca su salida), pasados por ocultarSecretos. Solo mientras alguien mira y con ritmo acotado (8 s por especialista).
+
+
+## 2026-12-11 - Pestaña Avance: % real solo cuando se mide, si no estimado y dicho
+
+El usuario quiere saber si esperar o intervenir durante descargas, compilaciones y copias. Claude y Codex no entregan la salida de un comando hasta que termina, asi que el progreso que pintan curl o git no llega. Se mide por fuera con /proc (solo lectura): % real cuando se ve un archivo recorriendose, actividad de CPU y disco para detectar atascos (2 min quieto), y una estimacion por tiempo segun lo que tardo ese tipo de comando antes, marcada como estimada y con tope del 95 %. Avance pasa a ser la pestaña por defecto, como pidio el usuario.

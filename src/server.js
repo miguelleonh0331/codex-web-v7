@@ -25,6 +25,7 @@ const actualizar = require('./actualizar');
 const iconos = require('./iconos');
 const cliVivo = require('./cli-vivo');
 const narrador = require('./narrador');
+const avance = require('./avance');
 const permisos = require('./permisos');
 const crypto = require('node:crypto');
 const workflowHttp = require('./workflow-http');
@@ -37,6 +38,7 @@ const sistemaHttp = require('./sistema-http');
 const cfg = load();
 const store = new Store(cfg.dbPath);
 const orq = new Orchestrator(cfg, store);
+avance.iniciar(cfg);
 // Chat de sistema: agente autonomo con root, fuera de proyectos y especialistas.
 const sistema = new Sistema({ cfg, store }).iniciar();
 const sistemaApi = sistemaHttp.crear(sistema);
@@ -2057,6 +2059,22 @@ async function api(req, res, url) {
   if (p === '/api/panel' && m === 'GET') {
     const datos = panelProyecto.panel(store, cfg, url.searchParams.get('projectId') || '', { teEspera: (a) => teEsperaAgente(a) });
     return datos ? json(res, 200, datos) : json(res, 404, { error: 'Proyecto no encontrado.' });
+  }
+
+  // Pestaña «Avance»: comandos largos en marcha del proyecto, con su % real
+  // o estimado y si siguen vivos. Solo lee (/proc y memoria).
+  if (p === '/api/avance' && m === 'GET') {
+    const projectId = url.searchParams.get('projectId') || null;
+    const lista = projectId ? store.listAgents(projectId) : [];
+    const raizDe = (agentId) => {
+      for (const [turnId, aid] of orq.active) {
+        if (aid !== agentId) continue;
+        const proc = orq.procesos.get(turnId);
+        if (proc && proc.pid) return proc.pid;
+      }
+      return null;
+    };
+    return json(res, 200, avance.vista(lista, raizDe));
   }
 
   // Encargos frecuentes por proyecto. Sin guardados, se ofrecen tres de ejemplo.

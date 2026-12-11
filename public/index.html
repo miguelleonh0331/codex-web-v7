@@ -203,7 +203,8 @@ try {
 
   <aside class="panel">
     <div class="tabs">
-      <button class="tab active" data-tab="mailbox">Entre agentes</button>
+      <button class="tab active" data-tab="avance" title="Descargas, compilaciones, copias: cuánto llevan y si siguen vivas">Avance<span id="avance-cuenta" class="tab-cuenta" hidden></span></button>
+      <button class="tab" data-tab="mailbox">Entre agentes</button>
       <button class="tab" data-tab="salida">Salida</button>
       <button class="tab" data-tab="claims">Reservas</button>
       <button class="tab" data-tab="vault">Vault</button>
@@ -213,7 +214,8 @@ try {
       <button class="tab" data-tab="activity">Sistema</button>
       <button id="panel-ancho" class="expandir" title="Ver a pantalla completa" aria-label="Ver a pantalla completa">⛶</button>
     </div>
-    <div id="tab-mailbox" class="tab-body"></div>
+    <div id="tab-avance" class="tab-body avance"></div>
+    <div id="tab-mailbox" class="tab-body" hidden></div>
     <!-- Consola del CLI en vivo. La cabecera no se desplaza con el texto:
          el reloj de "sin novedad" es lo que dice si algo se atasco, y mirarlo
          no puede depender de donde este el scroll. -->

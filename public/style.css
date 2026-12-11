@@ -1642,3 +1642,32 @@ html[data-tema="claro"] dialog{box-shadow:0 10px 40px rgba(16,24,40,.18)}
 .trabajando .trab-txt{display:flex;flex-direction:column;gap:.2rem;min-width:0}
 .trabajando .narra{color:var(--text);font-size:.82rem;line-height:1.4;opacity:.92;transition:opacity .3s}
 .trabajando .narra.viejo{opacity:.6}
+/* Pestaña «Avance»: descargas, compilaciones y copias en marcha */
+.tab .tab-cuenta{font-weight:700;color:var(--accent)}
+.tab.av-lento .tab-cuenta{color:#ffb020}
+.tab.av-atascado .tab-cuenta{color:var(--mal)}
+.av-tarjeta{border:1px solid var(--line);border-left:4px solid var(--accent2);border-radius:10px;padding:.6rem .7rem;display:flex;flex-direction:column;gap:.35rem}
+.av-tarjeta.lento{border-left-color:#ffb020}
+.av-tarjeta.atascado{border-left-color:var(--mal)}
+.av-cab{display:flex;justify-content:space-between;align-items:center;gap:.5rem;font-size:.8rem}
+.av-tipo{font-weight:600}
+.av-quien{display:inline-flex;align-items:center;gap:.3rem;color:var(--muted);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.av-orden{font-family:var(--mono,monospace);font-size:.74rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.av-barra{height:10px;border-radius:6px;background:var(--bg3,#262b36);overflow:hidden;position:relative}
+.av-barra i{display:block;height:100%;background:var(--accent2);border-radius:6px;transition:width .6s ease}
+.av-tarjeta.lento .av-barra i{background:#ffb020}
+.av-tarjeta.atascado .av-barra i{background:var(--mal)}
+.av-barra.estimada i{background-image:repeating-linear-gradient(45deg,#ffffff33 0 6px,transparent 6px 12px)}
+.av-barra.indet i{width:30%;position:absolute;animation:av-ida 1.6s ease-in-out infinite}
+@keyframes av-ida{0%{left:-30%}100%{left:100%}}
+@media (prefers-reduced-motion:reduce){.av-barra.indet i{animation:none;left:0;width:100%;opacity:.35}}
+.av-pct{font-size:.78rem}
+.av-medida{font-size:.74rem;color:var(--muted)}
+.av-medida b{color:var(--mal);font-weight:600}
+.av-pie{display:flex;justify-content:space-between;align-items:center;gap:.5rem;flex-wrap:wrap;font-size:.78rem}
+.av-acciones{display:flex;gap:.4rem}
+.av-acciones button{font-size:.74rem;padding:.25rem .6rem}
+.av-sub{margin:.6rem 0 .1rem;font-size:.76rem;color:var(--muted);font-weight:600}
+.av-reciente{font-size:.74rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.av-reciente.mal{color:var(--mal)}
+.av-nota{font-size:.74rem}

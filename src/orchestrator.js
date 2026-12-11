@@ -5,6 +5,7 @@ const { runTurn } = require('./runner');
 const { uid } = require('./db');
 const { cuandoVuelve } = require('./cuota');
 const cliVivo = require('./cli-vivo');
+const avance = require('./avance');
 const proveedores = require('./proveedores');
 const guardia = require('./guardia');
 const sesion = require('./session');
@@ -401,6 +402,7 @@ class Orchestrator {
     // Lo primero y aparte de todo lo demas: la consola en vivo tiene que ver
     // el evento aunque luego este se descarte por ser un aviso de limite.
     try { cliVivo.anotar(agent.id, turn.id, ev); } catch { /* nunca tumba el turno */ }
+    try { avance.anotar(agent.id, ev); } catch { /* idem */ }
 
     // Cada proveedor avisa de los limites de uso a su manera.
     const limite = proveedores.paraAgente(agent, this.cfg).limiteDe(ev);
@@ -569,6 +571,7 @@ class Orchestrator {
     this.store.event('turn.started', agent.id, { turn_id: turn.id, origin: turn.origin });
     // La consola en vivo se vacia: solo se mira lo que esta pasando ahora.
     cliVivo.empezar(agent.id, turn.id);
+    try { avance.empezarTurno(agent.id, turn.id, agent.project_id); } catch { /* solo informativo */ }
 
     // Lo que el prompt necesita para saber de que piso es, que puede
     // escribir y a quien pedirle lo que no tiene. Se lee AQUI, al arrancar
@@ -627,6 +630,7 @@ class Orchestrator {
 
     this.active.delete(turn.id);
     this.procesos.delete(turn.id);
+    try { avance.terminarTodos(agent.id, !!(out && out.ok)); } catch { /* idem */ }
 
     // Y la comprobacion. Se hace pase lo que pase con el turno: un turno que
     // fallo o que se corto a medias es justo cuando mas probable es que haya

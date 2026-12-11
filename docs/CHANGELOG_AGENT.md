@@ -1,5 +1,12 @@
 # Cambios de agentes
 
+## 2026-12-11 — Pestaña «Avance»: descargas, compilaciones y copias en marcha
+
+- Nueva pestaña **Avance**, la primera del panel derecho y abierta por defecto (antes era «Entre agentes»), con contador en la pestaña (ámbar si algo va lento, rojo si parece atascado). Por cada comando largo en marcha del proyecto: tipo (descarga, compilación, copia, instalación, pruebas), quién, el comando, una barra, cuánto lleva, cuánto suele tardar, cuánto falta y el estado: 🟢 avanzando, 🟡 más lento de lo normal (>1,5× lo habitual), 🔴 parece atascado (2 min sin CPU ni disco). Botones «Ver chat» y «Detener». Debajo, los terminados hace poco con su duración frente a la habitual.
+- Los CLI solo entregan la salida al terminar, así que el % se saca por fuera (`src/medir-procesos.js`, Linux /proc, solo lectura): procesos del comando (hijos del CLI nacidos tras empezar, no los MCP), CPU, bytes de E/S, RAM y archivos abiertos. **% real** cuando un archivo grande se está recorriendo (pos/tamaño: copias, empaquetados); en descargas, lo escrito y la velocidad. **% estimado** (rayado, «≈») por lo que tardó la mediana de las últimas 10 veces del mismo tipo de comando en el proyecto (`<dataDir>/avance-duraciones.json`), con tope del 95 %. Sin historial ni archivo: barra indeterminada.
+- `src/avance.js` sigue los comandos con los eventos del CLI (tool_use/tool_result de Claude, item.started/completed de Codex) y el fin de turno; API `GET /api/avance?projectId=`; caché `v4-shell-v31`.
+- Validación: `test/avance.test.js` (clasificación y firma, Claude y Codex, aprendizaje y estimación, % real, actividad y atasco, y medición real de /proc solo en Linux) y recorrido local de la pestaña con datos de ejemplo.
+
 ## 2026-12-11 — Resumen en vivo de lo que está haciendo el especialista
 
 - Debajo de «<nombre> está trabajando…» aparece una o dos frases (🔍) con el análisis técnico en curso y para qué, p. ej. «Revisando RAM, disco, procesos y servicios fallidos (free, df, ps, systemctl)». Se actualiza con cada paso nuevo; la tira EJECUTANDO sigue mostrando el comando tal cual.
