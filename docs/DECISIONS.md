@@ -84,3 +84,8 @@ El usuario pidio ver, junto a la animacion de "esta trabajando", un resumen del 
 ## 2026-12-11 - Pestaña Avance: % real solo cuando se mide, si no estimado y dicho
 
 El usuario quiere saber si esperar o intervenir durante descargas, compilaciones y copias. Claude y Codex no entregan la salida de un comando hasta que termina, asi que el progreso que pintan curl o git no llega. Se mide por fuera con /proc (solo lectura): % real cuando se ve un archivo recorriendose, actividad de CPU y disco para detectar atascos (2 min quieto), y una estimacion por tiempo segun lo que tardo ese tipo de comando antes, marcada como estimada y con tope del 95 %. Avance pasa a ser la pestaña por defecto, como pidio el usuario.
+
+
+## 2026-12-11 - Respuestas sugeridas por Groq en vez de encargos fijos
+
+El usuario prefiere respuestas que se escriban segun la pregunta del agente y que no aparezca nada si no pregunta. Groq recibe el ultimo mensaje del agente (con ocultarSecretos), una vez por mensaje. Las respuestas solo se escriben en el cuadro: enviar sigue siendo decision del usuario. Los encargos guardados no se borran, solo dejan de mostrarse. El banner de trabajo queda solo para lo que exige intervenir (pruebas pendientes).

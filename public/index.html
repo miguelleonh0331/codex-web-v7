@@ -141,6 +141,9 @@ try {
         <button id="compactar" class="ico" hidden title="Compactar: resume la conversacion y libera contexto, conservando lo importante" aria-label="Compactar la conversacion">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22v-6"/><path d="M12 8V2"/><path d="M4 12H2"/><path d="M10 12H8"/><path d="M16 12h-2"/><path d="M22 12h-2"/><path d="m15 19-3-3-3 3"/><path d="m15 5-3 3-3-3"/></svg>
         </button>
+        <button id="panel-mostrar" class="ico" hidden title="Mostrar la columna derecha (Avance, Entre agentes, Salida…)" aria-label="Mostrar la columna derecha">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M15 3v18"/><path d="m10 15-3-3 3-3"/></svg>
+        </button>
         <button id="reset-session" class="ico" hidden title="Reiniciar contexto: el especialista empieza de cero" aria-label="Reiniciar contexto">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
         </button>
@@ -185,7 +188,7 @@ try {
     <form id="send-form" class="composer" hidden>
       <div class="composer-cuerpo">
         <!-- Encargos frecuentes: un toque y quedan escritos, listos para enviar. -->
-        <div id="atajos" class="atajos" aria-label="Encargos frecuentes"></div>
+        <div id="atajos" class="atajos" aria-label="Respuestas sugeridas a la pregunta del agente" hidden></div>
         <div id="adjuntos-pendientes" class="adjuntos" hidden></div>
         <div class="caja-escribir">
           <textarea id="send-text" rows="3" placeholder="Escribe una tarea…  @ para mencionar · Enter envia · Mayus+Enter salta de linea"></textarea>
@@ -213,6 +216,7 @@ try {
       <button class="tab" data-tab="gasto">Gasto</button>
       <button class="tab" data-tab="activity">Sistema</button>
       <button id="panel-ancho" class="expandir" title="Ver a pantalla completa" aria-label="Ver a pantalla completa">⛶</button>
+      <button id="panel-ocultar" class="expandir" title="Ocultar esta columna (el chat gana el espacio)" aria-label="Ocultar esta columna">⇥</button>
     </div>
     <div id="tab-avance" class="tab-body avance"></div>
     <div id="tab-mailbox" class="tab-body" hidden></div>

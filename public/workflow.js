@@ -108,11 +108,12 @@ async function refreshWorkflow() {
     const attention = data.notices.filter(n => n.kind === 'attention');
     const complete = data.notices.filter(n => n.kind === 'completed');
     const banner = $('#work-banner');
-    banner.hidden = !data.notices.length;
+    // El banner solo sale cuando el usuario tiene que intervenir (pedido
+    // 2026-12-11). Lo completado al 100 % y lo que Jefe Maestro esta
+    // revisando sigue en «Trabajo y avisos», sin ocupar la cabecera del chat.
+    banner.hidden = !attention.length;
     banner.classList.toggle('needs-attention', attention.length > 0);
-    banner.textContent = attention.length ? `🟠 ${attention.length} prueba(s) necesitan tu respuesta — abrir bandeja`
-      : complete.length ? `🟢 ${complete.length} trabajo(s) completados al 100 % — ver resultados`
-      : 'Hay trabajos bloqueados: ver seguimiento de Jefe Maestro';
+    banner.textContent = attention.length ? `🟠 ${attention.length} prueba(s) necesitan tu respuesta — abrir bandeja` : '';
     $('#work-open').textContent = attention.length ? `🟠 Necesita tu prueba (${attention.length})` : complete.length ? `🟢 Completado al 100 % (${complete.length})` : 'Trabajo y avisos' + (data.notices.length ? ` (${data.notices.length})` : '');
     $('#work-open').classList.toggle('needs-attention', attention.length > 0);
     for (const n of data.notices) {

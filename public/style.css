@@ -1671,3 +1671,18 @@ html[data-tema="claro"] dialog{box-shadow:0 10px 40px rgba(16,24,40,.18)}
 .av-reciente{font-size:.74rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .av-reciente.mal{color:var(--mal)}
 .av-nota{font-size:.74rem}
+.atajo-pensando{font-size:.72rem;color:var(--muted);padding:.3rem .2rem;white-space:nowrap}
+.atajos[hidden]{display:none}
+/* Columna derecha oculta: el chat gana el espacio (solo escritorio) */
+@media (min-width:901px){
+  body.sin-panel #app{grid-template-columns:260px 1fr}
+  body.sin-panel .panel{display:none}
+}
+@media (min-width:1600px){
+  body.sin-panel #app{grid-template-columns:300px 1fr}
+}
+@media (max-width:900px){#panel-mostrar,#panel-ocultar{display:none}}
+/* Botones flotantes movibles (Sistema, Orquestador, Trabajo y avisos) */
+.work-actions .work-open{touch-action:none}
+.work-actions .work-open.movido{position:fixed;z-index:51;margin:0;right:auto;bottom:auto}
+.work-actions .work-open.arrastrando{cursor:grabbing;opacity:.85;box-shadow:0 8px 24px #0008}

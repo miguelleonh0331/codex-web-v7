@@ -26,6 +26,7 @@ const iconos = require('./iconos');
 const cliVivo = require('./cli-vivo');
 const narrador = require('./narrador');
 const avance = require('./avance');
+const respuestas = require('./respuestas');
 const permisos = require('./permisos');
 const crypto = require('node:crypto');
 const workflowHttp = require('./workflow-http');
@@ -1548,6 +1549,17 @@ async function api(req, res, url) {
     const a = store.getAgent(id);
     if (!a) return json(res, 404, { error: 'agente no encontrado' });
     return json(res, 200, narrador.leer(cfg, id, { trabajando: a.status === 'working' }));
+  }
+
+  // Respuestas rapidas segun la pregunta del ultimo mensaje del agente.
+  // Mientras trabaja no hay nada que contestar todavia.
+  mm = p.match(/^\/api\/agents\/([^/]+)\/respuestas$/);
+  if (mm && m === 'GET') {
+    const id = decodeURIComponent(mm[1]);
+    const a = store.getAgent(id);
+    if (!a) return json(res, 404, { error: 'agente no encontrado' });
+    if (a.status === 'working') return json(res, 200, { mensajeId: null, opciones: [] });
+    return json(res, 200, respuestas.leer(cfg, store.listMessages(id, { limite: 12 })));
   }
 
   mm = p.match(/^\/api\/agents\/([^/]+)\/compact$/);

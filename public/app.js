@@ -145,7 +145,6 @@ async function refreshAllInterno() {
       <span class="cifra" title="Trabajos en cola">⏳ <b>${state.pending}</b></span>`;
     $('#status-line').title = `${agents.length} especialistas · ${state.running}/${cap} en ejecución · ${state.pending} en cola`;
     pintarSelectorPisos(state.projects || [], state.project || null);
-    pintarAtajos();
     pintarPanelProyecto();
     PROYECTO = state.project || null;
     if (state.project && state.project.name) {
@@ -192,6 +191,7 @@ async function refreshAllInterno() {
         refrescarNarracion();
       }
       await renderMessages();
+      pintarRespuestas();
     }
     await renderPanel();
     if (typeof refreshWorkflow === 'function') await refreshWorkflow();
@@ -445,6 +445,8 @@ async function selectAgent(id) {
   setView('chat');
   setTimeout(() => MATRIZ.remedir(), 50);   // el lienzo cambia de tamano al abrir el chat
   await renderMessages(true);
+  respDe = null;
+  pintarRespuestas();
 }
 
 // ------------------------------------------------- trabajando / compositor
@@ -1414,6 +1416,28 @@ if (botonAncho) {
   botonAncho.onclick = () => ponerAncho(!anchoOn());
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && anchoOn()) ponerAncho(false); });
 }
+
+// Ocultar la columna derecha: el chat se queda con el espacio (util con la
+// ventana partida en varias). Se recuerda por servidor. En el movil no
+// aplica: alli el panel ya es una vista aparte.
+(function ocultarPanel() {
+  const CLAVE = 'v4-sin-panel';
+  const ocultar = $('#panel-ocultar');
+  const mostrar = $('#panel-mostrar');
+  if (!ocultar || !mostrar) return;
+  const poner = (v) => {
+    document.body.classList.toggle('sin-panel', v);
+    if (v) document.body.classList.remove('panel-ancho');
+    mostrar.hidden = !v;
+    try { if (v) localStorage.setItem(CLAVE, '1'); else localStorage.removeItem(CLAVE); } catch { /* sin almacenamiento */ }
+    setTimeout(() => MATRIZ.remedir(), 50);
+  };
+  let guardado = false;
+  try { guardado = localStorage.getItem(CLAVE) === '1'; } catch { /* sin almacenamiento */ }
+  poner(guardado);
+  ocultar.onclick = () => poner(true);
+  mostrar.onclick = () => poner(false);
+})();
 
 document.querySelectorAll('.tab').forEach((t) => {
   t.onclick = () => {
@@ -3922,44 +3946,54 @@ async function lilitEstadoAvisos() {
   } catch { return null; }
 }
 
-// ======================================================= encargos frecuentes
+// ===================================================== respuestas rapidas
+//
+// Encima del cuadro de escribir: 2 o 3 respuestas pensadas para la pregunta
+// del ultimo mensaje del agente (las redacta Groq en el servidor). Si el
+// agente no pregunta nada, no aparece nada. Tocar una la escribe en el
+// cuadro; no se envia sola. Sustituye a los encargos fijos (2026-12-11): los
+// guardados siguen en la base de datos, solo dejaron de mostrarse.
 
-let atajosDe = undefined;
+let respDe = null;
+let respEnVuelo = false;
 
-async function pintarAtajos(forzar = false) {
+async function pintarRespuestas() {
   const box = $('#atajos');
-  if (!box || (!forzar && atajosDe === pisoActual)) return;
-  atajosDe = pisoActual;
-  let lista = [];
-  try { lista = (await api('/api/atajos?projectId=' + encodeURIComponent(pisoActual || ''))).atajos; } catch { /* sin atajos */ }
-  const corto = (t) => (t.length > 40 ? `${t.slice(0, 38)}…` : t);
-  box.innerHTML = lista.map((a) => `
-    <span class="atajo${a.defecto ? ' defecto' : ''}">
-      <button type="button" class="atajo-usar" title="${escapeHtml(a.texto)}">${escapeHtml(corto(a.texto))}</button>
-      ${a.id ? `<button type="button" class="atajo-borrar" data-id="${a.id}" title="Borrar este encargo" aria-label="Borrar este encargo">×</button>` : ''}
-    </span>`).join('')
-    + '<button type="button" class="atajo-guardar" title="Guardar lo que has escrito como encargo frecuente">＋ Guardar</button>';
-  box.querySelectorAll('.atajo-usar').forEach((b, k) => {
-    b.onclick = () => {
-      const t = $('#send-text');
-      t.value = lista[k].texto;
-      t.dispatchEvent(new Event('input'));
-      t.focus();
-    };
-  });
-  box.querySelectorAll('.atajo-borrar').forEach((b) => {
-    b.onclick = async () => {
-      await api(`/api/atajos/${b.dataset.id}`, { method: 'DELETE' }).catch((e) => alert(e.message));
-      pintarAtajos(true);
-    };
-  });
-  box.querySelector('.atajo-guardar').onclick = async () => {
-    const texto = $('#send-text').value.trim();
-    if (!texto) { alert('Escribe primero el encargo en el cuadro y luego pulsa Guardar.'); return; }
-    await api('/api/atajos', { method: 'POST', body: JSON.stringify({ texto, projectId: pisoActual || null }) })
-      .catch((e) => alert(e.message));
-    pintarAtajos(true);
-  };
+  if (!box) return;
+  const a = agents.find((x) => x.id === selected);
+  if (!a || activeConversation !== 'user' || a.status === 'working') {
+    box.hidden = true;
+    box.innerHTML = '';
+    respDe = null;
+    return;
+  }
+  if (respEnVuelo) return;
+  respEnVuelo = true;
+  try {
+    const d = await api(`/api/agents/${encodeURIComponent(a.id)}/respuestas`);
+    if (selected !== a.id) return;
+    const opciones = d.opciones || [];
+    const clave = `${a.id}|${d.mensajeId}|${d.pendiente ? 1 : 0}|${opciones.join('|')}`;
+    if (clave === respDe) return;
+    respDe = clave;
+    if (!opciones.length) {
+      box.hidden = !d.pendiente;
+      box.innerHTML = d.pendiente ? '<span class="atajo-pensando">Preparando respuestas…</span>' : '';
+      return;
+    }
+    box.hidden = false;
+    box.innerHTML = opciones.map((o, k) =>
+      `<span class="atajo"><button type="button" class="atajo-usar" data-k="${k}" title="Escribir esta respuesta en el cuadro">${escapeHtml(o)}</button></span>`).join('');
+    box.querySelectorAll('.atajo-usar').forEach((b) => {
+      b.onclick = () => {
+        const t = $('#send-text');
+        t.value = opciones[Number(b.dataset.k)];
+        t.dispatchEvent(new Event('input'));
+        t.focus();
+      };
+    });
+  } catch { /* se reintenta en el siguiente ciclo */ }
+  finally { respEnVuelo = false; }
 }
 
 // ================================================================= dictado
@@ -4155,12 +4189,12 @@ function panelHtml(d) {
   </div>`;
 
   const grupo = (titulo, botones) => botones ? `<div class="pp-grupo"><span class="pp-gtit">${titulo}</span><div class="pp-botones">${botones}</div></div>` : '';
-  const skills = d.skills.map((s, k) => `<button type="button" class="pp-skill" data-skill="${k}" title="${escapeHtml(s.descripcion || s.nombre)}">✦ ${escapeHtml(s.nombre)}</button>`).join('');
+  // La fila de skills se retiro de la pantalla a peticion del usuario
+  // (2026-12-11). /api/panel las sigue devolviendo (d.skills) por si vuelve.
   const acciones = PANEL_ACCIONES.map((a, k) => `<button type="button" class="pp-accion" data-accion="${k}" title="${escapeHtml(a.texto)}">${escapeHtml(a.t)}</button>`).join('');
   const ops = d.operaciones.filter((o) => PANEL_OPERACIONES[o]).map((o) =>
     `<button type="button" class="pp-op" data-op="${escapeHtml(o)}">${escapeHtml(PANEL_OPERACIONES[o])}</button>`).join('');
   const atajos = `<div class="pp-acciones">
-    ${grupo('Skills', skills || '<span class="muted pp-vacio">Este proyecto no tiene skills instaladas.</span>')}
     ${grupo('Pedir a Jefe Maestro', acciones)}
     ${grupo('Operaciones', ops)}
   </div>`;
@@ -4185,9 +4219,6 @@ function panelEnlazar(box, d) {
       if (tab) tab.click();
       if (esMovil()) setView('panel');
     };
-  });
-  box.querySelectorAll('.pp-skill').forEach((b) => {
-    b.onclick = () => panelEscribir(`Usa la skill «${d.skills[Number(b.dataset.skill)].nombre}» para `);
   });
   box.querySelectorAll('.pp-accion').forEach((b) => {
     b.onclick = () => panelEscribir(PANEL_ACCIONES[Number(b.dataset.accion)].texto);
@@ -4347,6 +4378,99 @@ async function refrescarAvance(visible) {
     try { await api(`/api/agents/${encodeURIComponent(parar.dataset.avParar)}/stop`, { method: 'POST' }); } catch { /* se ve en el siguiente refresco */ }
     renderPanel();
   });
+})();
+
+// ------------------------------------------------- botones flotantes movibles
+//
+// «Sistema», «Orquestador» y «Trabajo y avisos» se pueden arrastrar a
+// cualquier sitio de la ventana. La posicion se guarda en proporcion a la
+// ventana (asi sigue en su sitio si DisplayFusion la cambia de tamaño) y por
+// servidor. Clic derecho: vuelve a su sitio de siempre.
+
+(function botonesMovibles() {
+  const caja = document.querySelector('.work-actions');
+  if (!caja) return;
+  const CLAVE = 'v4-pos-botones';
+  const UMBRAL = 5;
+  let pos = {};
+  try { pos = JSON.parse(localStorage.getItem(CLAVE) || '{}') || {}; } catch { pos = {}; }
+  const guardar = () => { try { localStorage.setItem(CLAVE, JSON.stringify(pos)); } catch { /* sin almacenamiento */ } };
+  const botones = [...caja.querySelectorAll('.work-open')].filter((b) => b.id);
+
+  const colocar = (b) => {
+    const p = pos[b.id];
+    if (!p) { b.classList.remove('movido'); b.style.left = ''; b.style.top = ''; return; }
+    b.classList.add('movido');
+    const libreX = Math.max(0, window.innerWidth - b.offsetWidth);
+    const libreY = Math.max(0, window.innerHeight - b.offsetHeight);
+    b.style.left = `${Math.round(Math.min(1, Math.max(0, p.fx)) * libreX)}px`;
+    b.style.top = `${Math.round(Math.min(1, Math.max(0, p.fy)) * libreY)}px`;
+  };
+
+  let arrastre = null;
+  let anularClic = false;
+
+  for (const b of botones) {
+    b.title = `${b.title ? `${b.title} · ` : ''}Arrástralo para moverlo · clic derecho: devolverlo a su sitio`;
+    b.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      const r = b.getBoundingClientRect();
+      arrastre = { b, x0: e.clientX, y0: e.clientY, dx: e.clientX - r.left, dy: e.clientY - r.top, movido: false, id: e.pointerId };
+      // Captura desde el principio: si no, un movimiento rapido llega al
+      // elemento que haya debajo del puntero y el boton no se entera.
+      try { b.setPointerCapture(e.pointerId); } catch { /* puntero ya suelto */ }
+    });
+    b.addEventListener('pointermove', (e) => {
+      if (!arrastre || arrastre.b !== b || arrastre.id !== e.pointerId) return;
+      if (!arrastre.movido && Math.hypot(e.clientX - arrastre.x0, e.clientY - arrastre.y0) < UMBRAL) return;
+      if (!arrastre.movido) { arrastre.movido = true; b.classList.add('movido', 'arrastrando'); }
+      const x = Math.min(Math.max(0, e.clientX - arrastre.dx), window.innerWidth - b.offsetWidth);
+      const y = Math.min(Math.max(0, e.clientY - arrastre.dy), window.innerHeight - b.offsetHeight);
+      b.style.left = `${x}px`;
+      b.style.top = `${y}px`;
+    });
+    const soltar = (e) => {
+      if (!arrastre || arrastre.b !== b) return;
+      if (b.hasPointerCapture(e.pointerId)) b.releasePointerCapture(e.pointerId);
+      if (arrastre.movido) {
+        b.classList.remove('arrastrando');
+        const r = b.getBoundingClientRect();
+        pos[b.id] = {
+          fx: r.left / Math.max(1, window.innerWidth - r.width),
+          fy: r.top / Math.max(1, window.innerHeight - r.height)
+        };
+        guardar();
+        anularClic = true;          // soltar no debe abrir el panel
+        // Si el navegador no manda ese clic, el siguiente de verdad no se pierde.
+        setTimeout(() => { anularClic = false; }, 400);
+      }
+      arrastre = null;
+    };
+    b.addEventListener('pointerup', soltar);
+    b.addEventListener('pointercancel', soltar);
+    b.addEventListener('contextmenu', (e) => {
+      if (!pos[b.id]) return;
+      e.preventDefault();
+      delete pos[b.id];
+      guardar();
+      colocar(b);
+    });
+  }
+
+  // En captura sobre la caja: llega antes que el onclick del propio boton.
+  caja.addEventListener('click', (e) => {
+    if (!anularClic) return;
+    anularClic = false;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  }, true);
+
+  const recolocar = () => botones.forEach(colocar);
+  window.addEventListener('resize', recolocar);
+  recolocar();
+  // El texto del boton cambia (p. ej. «Completado al 100 % (5)») y con el su
+  // ancho: se vuelve a encajar para que no se salga de la ventana.
+  new MutationObserver(recolocar).observe(caja, { subtree: true, characterData: true, childList: true });
 })();
 
 boot();

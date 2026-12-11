@@ -1,5 +1,14 @@
 # Cambios de agentes
 
+## 2026-12-11 — Respuestas según la pregunta, columna derecha ocultable, botones movibles, sin skills ni banner de completados
+
+- **Respuestas rápidas dinámicas** encima del cuadro de escribir (sustituyen a los encargos fijos y a «＋ Guardar»; los guardados siguen en la base de datos y en `/api/atajos`, solo dejaron de mostrarse). Si el último mensaje de la conversación es del agente y pregunta algo o pide una decisión, Groq propone 2 o 3 respuestas para esa pregunta, una sola vez por mensaje (`src/respuestas.js`, `GET /api/agents/:id/respuestas`, sin secretos). Si no pregunta nada, o el agente está trabajando, no aparece nada. Sin clave o si Groq falla: solo «Sí, adelante.» / «No, por ahora no.» en preguntas de sí o no. Tocar una la escribe en el cuadro; no se envía sola.
+- **Ocultar la columna derecha**: botón ⇥ en la barra de pestañas; el chat se queda el espacio y un botón en la cabecera del chat la vuelve a mostrar. Se recuerda por servidor (`v4-sin-panel`). Solo en escritorio.
+- **Sistema, Orquestador y Trabajo y avisos movibles**: se arrastran a cualquier sitio; la posición se guarda en proporción a la ventana (sigue en su sitio al cambiar el tamaño, p. ej. con DisplayFusion), por servidor (`v4-pos-botones`). Soltar no abre el panel; clic derecho lo devuelve a su sitio.
+- **Fila de skills retirada** del panel del proyecto (la API la sigue devolviendo).
+- **El banner de trabajo solo aparece cuando hay que intervenir** (pruebas que esperan tu respuesta). Lo completado al 100 % y lo que Jefe Maestro está revisando sigue en «Trabajo y avisos».
+- Caché `v4-shell-v32`. Validación: `test/respuestas.test.js` (4 pruebas con Groq simulado) y recorrido local a 1280×760: respuestas para la pregunta, columna oculta y recordada tras recargar, botón arrastrado, recordado y devuelto con clic derecho, clic normal que sigue abriendo el Orquestador, banner oculto sin pruebas pendientes.
+
 ## 2026-12-11 — Pestaña «Avance»: descargas, compilaciones y copias en marcha
 
 - Nueva pestaña **Avance**, la primera del panel derecho y abierta por defecto (antes era «Entre agentes»), con contador en la pestaña (ámbar si algo va lento, rojo si parece atascado). Por cada comando largo en marcha del proyecto: tipo (descarga, compilación, copia, instalación, pruebas), quién, el comando, una barra, cuánto lleva, cuánto suele tardar, cuánto falta y el estado: 🟢 avanzando, 🟡 más lento de lo normal (>1,5× lo habitual), 🔴 parece atascado (2 min sin CPU ni disco). Botones «Ver chat» y «Detener». Debajo, los terminados hace poco con su duración frente a la habitual.
