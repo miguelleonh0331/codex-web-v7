@@ -74,3 +74,12 @@ test('Sin clave o si Groq falla: solo Si/No en preguntas de si o no', async (t) 
   assert.deepEqual(r.opciones, ['Sí, adelante.', 'No, por ahora no.'], 'tras un fallo, el respaldo');
   assert.equal(llamadas, 1);
 });
+
+test('Tras «Reiniciar contexto» la pregunta anterior ya no cuenta', () => {
+  const antes = [msg(1, 'assistant', '¿Lo instalo?')];
+  assert.equal(respuestas.preguntaPendiente(antes).id, 1);
+  const corte = { id: 2, role: 'system', body: '— Contexto reiniciado —', meta: { corte: true } };
+  assert.equal(respuestas.preguntaPendiente([...antes, corte]), null);
+  assert.equal(respuestas.preguntaPendiente([...antes, { ...corte, meta: '{"corte":true}' }]), null, 'meta como texto');
+  assert.equal(respuestas.preguntaPendiente([...antes, corte, msg(3, 'assistant', '¿Seguimos con el CSS?')]).id, 3);
+});

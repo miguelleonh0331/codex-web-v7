@@ -1,5 +1,13 @@
 # Cambios de agentes
 
+## 2026-12-11 — Pestañas en desplegable, widget de uso, Conversaciones en la cabecera y reiniciar como clear
+
+- **Pestañas del panel derecho como desplegable** (`#tab-select`): con 9 pestañas no cabían y los botones ⛶ y ⇥ quedaban fuera de la vista. Los botones `.tab` siguen debajo, ocultos; el desplegable los pulsa y refleja el contador de Avance (borde ámbar/rojo) y los avisos ●.
+- **Widget flotante de uso** (`#uso-open`, movible como los demás botones): barra y «37% · queda 63% · 11 dic, 15:40» de la ventana de 5 horas de la cuenta asignada al proyecto; clic abre una tarjeta con todas las ventanas, cuenta, plan y cuenta atrás al reinicio. Sin % informado (Claude a veces), muestra el estado y la hora. API `GET /api/uso?projectId=` (solo base de datos).
+- **«Conversaciones» y «Tú ↔ …» en la cabecera del chat**, a la izquierda de los iconos; desaparece su fila y el chat gana altura.
+- **Reiniciar contexto funciona como un clear**: pide confirmación, el especialista olvida el contexto y el chat se repinta desde una marca de sistema (`meta.corte`); lo anterior no se borra y vuelve con «cargar mensajes anteriores». Las respuestas sugeridas ignoran lo anterior a la marca y se leen solo de la conversación con el usuario.
+- Caché `v4-shell-v33`. Validación: `test/respuestas.test.js` (5) y recorrido local a 1280×760.
+
 ## 2026-12-11 — Respuestas según la pregunta, columna derecha ocultable, botones movibles, sin skills ni banner de completados
 
 - **Respuestas rápidas dinámicas** encima del cuadro de escribir (sustituyen a los encargos fijos y a «＋ Guardar»; los guardados siguen en la base de datos y en `/api/atajos`, solo dejaron de mostrarse). Si el último mensaje de la conversación es del agente y pregunta algo o pide una decisión, Groq propone 2 o 3 respuestas para esa pregunta, una sola vez por mensaje (`src/respuestas.js`, `GET /api/agents/:id/respuestas`, sin secretos). Si no pregunta nada, o el agente está trabajando, no aparece nada. Sin clave o si Groq falla: solo «Sí, adelante.» / «No, por ahora no.» en preguntas de sí o no. Tocar una la escribe en el cuadro; no se envía sola.

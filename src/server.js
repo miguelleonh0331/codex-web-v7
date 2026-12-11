@@ -1465,12 +1465,19 @@ async function api(req, res, url) {
 
       const channel = url.searchParams.get('conversation') || 'user';
       if (!store.workflow.channels(a).some(c => c.id === channel)) return json(res, 400, { error: 'Conversación inválida' });
-      const msgs = store.workflow.conversation(a, channel, { after: desde, before: antes, limit: limite });
+      let msgs = store.workflow.conversation(a, channel, { after: desde, before: antes, limit: limite });
       const total = channel === 'user' || channel === 'legacy'
         ? store.db.prepare('SELECT COUNT(*) n FROM messages WHERE agent_id=? AND conversation_id=?').get(id, channel).n
         : store.db.prepare('SELECT COUNT(*) n FROM messages WHERE conversation_id=?').get(channel).n;
+      // Al abrir la conversacion, solo desde el ultimo «Reiniciar contexto»:
+      // funciona como un clear. Lo anterior queda tras «cargar anteriores».
+      let cortado = false;
+      if (!desde && !antes && channel === 'user') {
+        const corte = store.db.prepare("SELECT MAX(id) id FROM messages WHERE agent_id=? AND conversation_id='user' AND json_extract(meta,'$.corte')=1").get(id).id;
+        if (corte) { const antesDe = msgs.length; msgs = msgs.filter((x) => x.id >= corte); cortado = msgs.length < antesDe || msgs.length < total; }
+      }
       return json(res, 200, { messages: msgs, status: a.status, total, conversations: store.workflow.channels(a),
-        hayAnteriores: !desde && msgs.length > 0 && msgs.length < total });
+        hayAnteriores: !desde && msgs.length > 0 && (cortado || msgs.length < total) });
     }
 
     if (m === 'POST') {
@@ -1559,7 +1566,7 @@ async function api(req, res, url) {
     const a = store.getAgent(id);
     if (!a) return json(res, 404, { error: 'agente no encontrado' });
     if (a.status === 'working') return json(res, 200, { mensajeId: null, opciones: [] });
-    return json(res, 200, respuestas.leer(cfg, store.listMessages(id, { limite: 12 })));
+    return json(res, 200, respuestas.leer(cfg, store.workflow.conversation(a, 'user', { limit: 12 })));
   }
 
   mm = p.match(/^\/api\/agents\/([^/]+)\/compact$/);
@@ -1579,6 +1586,9 @@ async function api(req, res, url) {
     const id = decodeURIComponent(mm[1]);
     store.updateAgent(id, { session_id: null });
     store.workflow.saveSession(id, 'user', null);
+    // Como un "clear": el chat empieza limpio desde esta marca. Lo anterior
+    // no se borra; se puede volver a cargar con «cargar mensajes anteriores».
+    store.addMessage(id, 'system', '— Contexto reiniciado: conversación nueva —', { corte: true });
     store.event('session.reset', id, { motivo: 'peticion del usuario' });
     return json(res, 200, { ok: true });
   }
@@ -1608,6 +1618,32 @@ async function api(req, res, url) {
     const id = idOQuery ? String(idOQuery).trim() : '';
     if (!id) return null;
     return store.getProject(id);
+  }
+
+  // Widget flotante de uso: la cuenta asignada al proyecto y sus ventanas
+  // (5 horas, 7 dias). Solo lee la base de datos: se puede pedir a menudo.
+  if (p === '/api/uso' && m === 'GET') {
+    const proyecto = proyectoDePeticion(url.searchParams.get('projectId'));
+    if (!proyecto) return json(res, 400, { error: 'indica projectId' });
+    const prov = proyecto.proveedor === 'codex' ? 'codex' : 'claude';
+    const ahora = Math.floor(Date.now() / 1000);
+    const cuenta = store.listarCuentas().find((c) => c.project_id === proyecto.id && c.proveedor === prov && c.estado === 'asignada') || null;
+    const limites = store.listarLimites(proyecto.id, prov).map((l) => ({
+      tipo: l.tipo,
+      etiqueta: l.tipo === 'five_hour' ? '5 horas' : l.tipo === 'seven_day' ? '7 días'
+        : l.tipo.startsWith('seven_day_') ? `7 días (${l.tipo.slice(10).replace(/_/g, ' ')})` : l.tipo,
+      usado_pct: l.utilizacion === null || l.utilizacion === undefined ? null : Math.round(l.utilizacion * 100),
+      reinicia_en: l.reinicia_en || null,
+      faltan_seg: l.reinicia_en ? Math.max(0, l.reinicia_en - ahora) : null,
+      estado: l.estado || null,
+      sobreuso: !!l.sobreuso,
+      visto_en: l.visto_en || null
+    }));
+    return json(res, 200, {
+      proveedor: prov,
+      cuenta: cuenta ? { etiqueta: cuenta.etiqueta, email: cuenta.cuenta_email, plan: cuenta.plan } : null,
+      limites
+    });
   }
 
   if (p === '/api/providers' && m === 'GET') {

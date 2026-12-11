@@ -38,7 +38,12 @@ let ultimaGlobal = -Infinity;
 
 /** La pregunta pendiente: el ultimo mensaje de la conversacion, si es del agente y pregunta. */
 function preguntaPendiente(mensajes) {
-  const conv = (mensajes || []).filter((m) => m.role === 'user' || m.role === 'assistant');
+  const lista = mensajes || [];
+  // Tras «Reiniciar contexto» lo anterior ya no cuenta: el chat empieza limpio.
+  const esCorte = (m) => { const meta = typeof m.meta === 'string' ? (() => { try { return JSON.parse(m.meta); } catch { return null; } })() : m.meta; return !!(meta && meta.corte); };
+  let desde = 0;
+  lista.forEach((m, i) => { if (esCorte(m)) desde = i + 1; });
+  const conv = lista.slice(desde).filter((m) => m.role === 'user' || m.role === 'assistant');
   const ultimo = conv[conv.length - 1];
   if (!ultimo || ultimo.role !== 'assistant') return null;
   const cola = String(ultimo.body || '').trim().slice(-700);

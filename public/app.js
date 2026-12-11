@@ -1417,6 +1417,37 @@ if (botonAncho) {
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && anchoOn()) ponerAncho(false); });
 }
 
+// Las pestañas del panel como desplegable. Refleja lo que muestran los
+// botones (contador de Avance, aviso ●) y pulsa el boton elegido, asi que
+// toda la logica de pestañas sigue igual.
+(function pestanasDesplegable() {
+  const sel = $('#tab-select');
+  if (!sel) return;
+  const tabs = [...document.querySelectorAll('.tabs .tab')];
+  const sincronizar = () => {
+    const activa = document.querySelector('.tabs .tab.active');
+    sel.innerHTML = tabs.map((t) => {
+      const txt = t.textContent.replace(/\s+/g, ' ').trim() + (t.classList.contains('avisa') ? ' ●' : '');
+      return `<option value="${escapeHtml(t.dataset.tab)}">${escapeHtml(txt)}</option>`;
+    }).join('');
+    if (activa) sel.value = activa.dataset.tab;
+    const av = document.querySelector('.tabs .tab[data-tab="avance"]');
+    sel.classList.toggle('av-lento', !!av && av.classList.contains('av-lento'));
+    sel.classList.toggle('av-atascado', !!av && av.classList.contains('av-atascado'));
+  };
+  sel.onchange = () => { const t = tabs.find((x) => x.dataset.tab === sel.value); if (t) t.click(); };
+  let pendiente = false;
+  // Se observa cada boton, no la barra: el propio desplegable esta en la
+  // barra y reescribirlo dispararia el observador otra vez, sin fin.
+  const obs = new MutationObserver(() => {
+    if (pendiente) return;
+    pendiente = true;
+    requestAnimationFrame(() => { pendiente = false; sincronizar(); });
+  });
+  tabs.forEach((t) => obs.observe(t, { subtree: true, attributes: true, attributeFilter: ['class', 'hidden'], characterData: true, childList: true }));
+  sincronizar();
+})();
+
 // Ocultar la columna derecha: el chat se queda con el espacio (util con la
 // ventana partida en varias). Se recuerda por servidor. En el movil no
 // aplica: alli el panel ya es una vista aparte.
@@ -2673,6 +2704,7 @@ if ($('#piso-select')) $('#piso-select').addEventListener('change', (e) => {
   selected = null;          // el especialista abierto puede ser de otro piso
   pintarVacioChat();
   refreshAll();
+  refrescarUso();           // el widget de uso es de la cuenta de este piso
 });
 
 /** Una fila "ruta/servicio + quitar", para los botones "+" del formulario. */
@@ -2912,8 +2944,13 @@ $('#compactar').onclick = async () => {
 
 $('#reset-session').onclick = async () => {
   if (!selected) return;
+  if (!confirm('¿Empezar una conversación nueva? El especialista olvida el contexto y el chat se limpia. Lo anterior no se borra: se puede volver a ver con «cargar mensajes anteriores».')) return;
   await api(`/api/agents/${selected}/reset`, { method: 'POST' });
-  alert('Contexto reiniciado: el proximo mensaje empieza una conversacion nueva.');
+  // Como un clear: se repinta desde la marca de reinicio.
+  ultimoMsgId = 0;
+  respDe = null;
+  await renderMessages(true);
+  pintarRespuestas();
 };
 
 const NOMBRE_PROVEEDOR = 'Claudio';   // como se llama de cara al usuario
@@ -4471,6 +4508,115 @@ async function refrescarAvance(visible) {
   // El texto del boton cambia (p. ej. «Completado al 100 % (5)») y con el su
   // ancho: se vuelve a encajar para que no se salga de la ventana.
   new MutationObserver(recolocar).observe(caja, { subtree: true, characterData: true, childList: true });
+})();
+
+// ------------------------------------------------- widget flotante de uso
+//
+// Un boton flotante (movible como los demas) con la ventana de uso de la
+// cuenta asignada al proyecto: barra, % usado, lo que queda y cuando se
+// reinicia. Clic: tarjeta con todas las ventanas. El % solo sale cuando la
+// cuenta lo informa (Codex siempre; Claude a veces solo estado y reinicio).
+
+let usoDatos = null;
+let usoRecibido = 0;
+
+function usoColor(pct) {
+  if (pct == null) return 'var(--muted)';
+  return pct >= 85 ? 'var(--mal)' : pct >= 60 ? '#ffb020' : 'var(--accent2)';
+}
+
+function usoFecha(seg) {
+  if (!seg) return '';
+  return new Date(seg * 1000).toLocaleString('es', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+}
+
+function usoFaltan(l) {
+  if (l.faltan_seg == null) return null;
+  return Math.max(0, l.faltan_seg - Math.floor((Date.now() - usoRecibido) / 1000));
+}
+
+function usoPrincipal(d) {
+  if (!d || !d.limites.length) return null;
+  return d.limites.find((l) => l.tipo === 'five_hour') || d.limites[0];
+}
+
+function pintarUsoWidget() {
+  const b = $('#uso-open');
+  if (!b) return;
+  const txt = b.querySelector('.uso-txt');
+  const barra = b.querySelector('.uso-barra i');
+  const l = usoPrincipal(usoDatos);
+  if (!l) {
+    txt.textContent = usoDatos ? 'uso: sin datos aún' : 'uso…';
+    barra.style.width = '0';
+    return;
+  }
+  const pct = l.usado_pct;
+  barra.style.width = `${pct == null ? 0 : Math.min(100, pct)}%`;
+  barra.style.background = usoColor(pct);
+  const cuando = usoFecha(l.reinicia_en);
+  txt.textContent = pct == null
+    ? `${l.estado === 'rejected' ? 'agotado' : 'sin %'}${cuando ? ` · reinicia ${cuando}` : ''}`
+    : `${pct}% · queda ${Math.max(0, 100 - pct)}%${cuando ? ` · ${cuando}` : ''}`;
+  b.classList.toggle('agotado', l.estado === 'rejected' || (pct != null && pct >= 100));
+}
+
+function pintarUsoCard() {
+  const c = $('#uso-card');
+  if (!c || c.hidden) return;
+  const d = usoDatos;
+  const nombre = d ? (d.proveedor === 'codex' ? 'ChatGPT (Codex)' : 'Claude') : '';
+  const cuenta = d && d.cuenta ? `${escapeHtml(d.cuenta.etiqueta)}${d.cuenta.email ? ` · ${escapeHtml(d.cuenta.email)}` : ''}${d.cuenta.plan ? ` · ${escapeHtml(d.cuenta.plan)}` : ''}` : 'cuenta del proyecto';
+  const filas = d && d.limites.length ? d.limites.map((l) => {
+    const pct = l.usado_pct;
+    const f = usoFaltan(l);
+    return `<div class="uso-fila">
+      <div class="uso-cab"><b>${escapeHtml(l.etiqueta)}</b><span>${pct == null ? (l.estado === 'rejected' ? 'agotado' : 'sin % informado') : `${pct}% · queda ${Math.max(0, 100 - pct)}%`}</span></div>
+      <div class="uso-barra grande"><i style="width:${pct == null ? 0 : Math.min(100, pct)}%;background:${usoColor(pct)}"></i></div>
+      <div class="uso-nota">${l.reinicia_en ? `reinicia ${escapeHtml(usoFecha(l.reinicia_en))}${f != null ? ` (en ${formatoReloj(f)})` : ''}` : 'sin hora de reinicio'}${l.sobreuso ? ' · usando sobreconsumo' : ''}</div>
+    </div>`;
+  }).join('') : '<p class="muted">Todavía no hay datos de uso: llegan cuando un especialista trabaja con esta cuenta.</p>';
+  c.innerHTML = `<div class="uso-tit"><span>${nombre} · ${cuenta}</span><button type="button" class="uso-cerrar" aria-label="Cerrar">✕</button></div>${filas}`;
+  c.querySelector('.uso-cerrar').onclick = () => { c.hidden = true; };
+}
+
+function colocarUsoCard() {
+  const c = $('#uso-card');
+  const b = $('#uso-open');
+  if (!c || !b || c.hidden) return;
+  const r = b.getBoundingClientRect();
+  const w = c.offsetWidth;
+  const h = c.offsetHeight;
+  const x = Math.min(Math.max(8, r.right - w), window.innerWidth - w - 8);
+  const y = r.top - h - 8 >= 8 ? r.top - h - 8 : Math.min(r.bottom + 8, window.innerHeight - h - 8);
+  c.style.left = `${x}px`;
+  c.style.top = `${y}px`;
+}
+
+async function refrescarUso() {
+  if (!pisoActual) return;
+  try {
+    usoDatos = await api(`/api/uso?projectId=${encodeURIComponent(pisoActual)}`);
+    usoRecibido = Date.now();
+  } catch { return; }
+  pintarUsoWidget();
+  pintarUsoCard();
+  colocarUsoCard();
+}
+
+(function widgetUso() {
+  const b = $('#uso-open');
+  const c = $('#uso-card');
+  if (!b || !c) return;
+  b.addEventListener('click', () => {
+    c.hidden = !c.hidden;
+    pintarUsoCard();
+    colocarUsoCard();
+  });
+  window.addEventListener('resize', colocarUsoCard);
+  setInterval(refrescarUso, 30000);
+  setInterval(() => { if (!c.hidden) pintarUsoCard(); }, 1000);
+  setTimeout(refrescarUso, 1500);
 })();
 
 boot();
