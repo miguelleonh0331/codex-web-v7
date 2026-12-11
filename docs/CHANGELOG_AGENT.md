@@ -1,5 +1,11 @@
 # Cambios de agentes
 
+## 2026-12-11 — Tab escribe tu último mensaje
+
+- En el PC, con el cuadro del chat vacío, el texto gris es tu último mensaje enviado («⇥ Tab: …», en una línea). Tab lo escribe entero, con el cursor al final; al escribir otra cosa el gris desaparece. Con texto ya escrito, o con Mayús+Tab, Tab mueve el foco como siempre. Con la lista de menciones abierta, Tab sigue eligiendo la mención.
+- Es uno solo, el último a quien fuera (los mensajes a un especialista acaban en el chat de Jefe Maestro), y se guarda en el navegador (`localStorage` `v4-ultimo-enviado`), así que sobrevive a recargar. En el móvil, sin tecla Tab, se mantiene la ayuda normal. Caché `v4-shell-v41`.
+- Validación: recorrido local con escritura, Enter y Tab reales; recarga; móvil 375×812.
+
 ## 2026-12-11 — El widget muestra siempre el uso de Claude (5 horas y 7 días)
 
 - Nuevo `src/claude-usage.js`: cada 2 minutos (primera ronda a los 35 s) pide a `https://api.anthropic.com/api/oauth/usage` el mismo dato de la página de uso de claude.ai, con el token de cada sesión de Claude (proyectos y cuentas del baúl). Antes el % solo llegaba en los turnos cerca del límite y el widget decía «sin %».

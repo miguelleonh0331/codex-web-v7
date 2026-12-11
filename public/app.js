@@ -466,6 +466,7 @@ let composerForzado = false;
  * de vista sin avisar, y eso no lo arregla ningun boton.
  */
 function ajustarCompositor() {
+  ajustarPistaEscribir();   // el gris (ultimo mensaje o la ayuda) segun movil o PC
   $('#compactar').hidden = activeConversation !== 'user';
   $('#reset-session').hidden = activeConversation !== 'user';
   if (activeConversation !== 'user') { $('#send-form').hidden = true; $('#ver-compositor').hidden = true; return; }
@@ -1638,6 +1639,7 @@ $('#send-form').addEventListener('submit', async (e) => {
     `No reconozco ${sueltas.map((x) => `"${x.trim()}"`).join(', ')} como especialista.\n\n¿Enviar igualmente?`)) return;
 
   $('#send-text').value = '';
+  if (text) { guardarUltimoEnviado(text); ajustarPistaEscribir(); }
   cerrarMenciones();
   adjuntos = [];
   pintarAdjuntos();
@@ -1668,14 +1670,41 @@ $('#send-text').addEventListener('input', () => {
   if (btn && !btn.hidden) ajustarCompositor();
 });
 
+/*
+ * Ultimo mensaje que enviaste (uno solo, a quien fuera: los mensajes a un
+ * especialista acaban en el chat de Jefe Maestro). Se ve en gris dentro del
+ * cuadro vacio y Tab lo escribe entero. En cuanto escribes algo, el gris desaparece
+ * (es el placeholder) y sigues con texto nuevo. Se guarda en este navegador.
+ */
+// Literal y no const: ajustarPistaEscribir() se llama al arrancar, antes de
+// que el script llegue a esta linea.
+function ultimoEnviado() {
+  try { return localStorage.getItem('v4-ultimo-enviado') || ''; } catch { return ''; }
+}
+function guardarUltimoEnviado(texto) {
+  if (!texto) return;
+  try { localStorage.setItem('v4-ultimo-enviado', texto.slice(0, 20000)); } catch { /* sin espacio: no pasa nada */ }
+}
+
 /**
  * En el movil Enter hace salto de linea (es lo que ofrece el teclado virtual)
  * y se envia con el boton, asi que el texto de ayuda no puede prometer lo
  * contrario. Se recalcula tambien al girar el telefono.
+ *
+ * En el PC, si ya enviaste algo, el gris es tu
+ * ultimo mensaje (en una linea) y Tab lo escribe entero.
  */
 function ajustarPistaEscribir() {
   const t = $('#send-text');
   if (!t) return;
+  const ultimo = esMovil() ? '' : ultimoEnviado();
+  if (ultimo) {
+    const linea = ultimo.replace(/\s+/g, ' ').trim();
+    t.placeholder = `⇥ Tab: ${linea.length > 220 ? linea.slice(0, 220) + '…' : linea}`;
+    t.title = 'Tab escribe tu último mensaje';
+    return;
+  }
+  t.removeAttribute('title');
   t.placeholder = esMovil()
     ? 'Escribe una tarea…  @ para mencionar · pulsa ➤ para enviar'
     : 'Escribe una tarea…  @ para mencionar · Enter envia · Mayus+Enter salta de linea';
@@ -1689,6 +1718,18 @@ $('#send-text').addEventListener('keydown', (e) => {
     if (e.key === 'ArrowUp') { e.preventDefault(); menIndice = (menIndice - 1 + menOpciones.length) % menOpciones.length; return pintarMenciones(); }
     if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); return elegirMencion(menIndice); }
     if (e.key === 'Escape') { e.preventDefault(); return cerrarMenciones(); }
+  }
+  // Cuadro vacio + Tab: escribe el ultimo mensaje enviado. Con texto, o con
+  // Mayus+Tab, Tab sigue moviendo el foco como siempre.
+  if (e.key === 'Tab' && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.target.value) {
+    const ultimo = ultimoEnviado();
+    if (ultimo) {
+      e.preventDefault();
+      e.target.value = ultimo;
+      e.target.setSelectionRange(ultimo.length, ultimo.length);
+      e.target.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    return;
   }
   if (e.key !== 'Enter') return;
   // Enter envia; Mayus+Enter hace salto de linea. En movil manda el boton:
