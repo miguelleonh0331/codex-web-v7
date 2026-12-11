@@ -349,6 +349,38 @@ Ejemplos del método ya usado aquí, que conviene repetir:
 
 ---
 
+## C-19 · «Qué hace ahora»: frase sin secretos, campos opcionales
+
+**Regla.** Cada acción de la consola en vivo lleva una frase en español (`actividad`,
+«Editando index.html», «Instalando dependencias y compilando») que escribe
+`src/actividad.js` —puro, sin red ni disco— y que se pinta bajo el avatar de cada
+especialista. Tres obligaciones:
+
+1. **La frase nunca lleva secretos.** Solo verbo + objeto (nombre de archivo, host, patrón
+   corto, servicio); nunca los argumentos de una orden desconocida (de ella sale solo el
+   nombre del programa). Todo objeto pasa por `pareceSecreto()` y la frase final otra vez.
+   Si se añade una regla que muestre un argumento nuevo, debe pasar por `objeto()`/`ruta()`.
+2. **El respaldo con modelo (`src/actividad-ia.js`) está apagado por defecto**
+   (`actividadIA: false`). Encendido, solo pregunta por órdenes largas que las reglas no
+   saben leer, nunca bloquea (la frase por reglas va primero), cachea por hash, respeta
+   `actividadIAPorMinuto` y manda la orden tras `limpiarSecretos()`.
+3. **Campos nuevos, siempre opcionales**, para no romper clientes viejos:
+
+| Dónde | Campo | Forma |
+| --- | --- | --- |
+| `GET /api/state` y `GET /api/orquestador` → `agents[]` | `ahora` | `null` si no trabaja; si no `{frase, orden, t, turno, enCurso, recientes:[{seq,t,frase,orden}]}` (≤10, la más nueva al final) |
+| `GET /api/agents/:id/cli` | `ahora` | igual; `frase:''` si no hay turno en marcha |
+| `GET /api/agents/:id/cli` → `lineas[]` (clase `herramienta`, también con `solo=ordenes`) | `actividad` (y `actividadIA:true` si la reescribió el modelo) | texto |
+| `GET /api/workflow/state` | `ahora` | `{ <agentId>: {frase, t} }` solo de quien trabaja |
+
+`cliVivo.anotar()` entiende también los eventos de Codex (`item.started`/`item.completed`
+con `command_execution`/`commandExecution`, `file_change`, `mcp_tool_call`, `web_search`,
+`agent_message`, `reasoning`, `todo_list`; `turn.completed`/`turn.failed`): ya no se pintan
+en crudo. La orden de cada línea se sigue guardando **tal cual** (`orden`); la frase la lee
+con un tokenizador que respeta comillas y heredocs, pero nunca la reescribe.
+
+---
+
 ## Checklist de cierre (vale para cualquier cambio)
 
 ```
@@ -358,6 +390,7 @@ Ejemplos del método ya usado aquí, que conviene repetir:
 [ ] ¿Columna nueva?            → en COLUMNAS_NUEVAS, y en la lista blanca si es editable (C-06, C-07)
 [ ] ¿Toca systemd o sudoers?   → leer aislamiento.md completo ANTES (C-11)
 [ ] ¿Toca el prompt?           → ¿cuánto cuesta por turno? ¿afecta a Codex sin caché? (C-17)
+[ ] ¿Regla nueva de actividad? → objeto por objeto()/ruta(), caso en test/actividad.test.js (C-19)
 [ ] node --check sobre lo tocado
 [ ] node test/selftest-proyectos.js → 29/29
 [ ] systemctl is-active codex-web codex-web-v4 codex-web-v6 → los tres active

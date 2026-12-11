@@ -31,6 +31,13 @@ const DEFAULTS = {
   // LILIT puede redactar sus avisos con un modelo externo. Opcional: sin
   // clave usa su diccionario propio y funciona igual.
   groqKeyFile: null,            // por defecto: <dataDir>/secretos/groq.key
+  // «Que hace ahora» bajo cada especialista: lo traducen reglas locales
+  // (src/actividad.js). Con true, las ordenes largas que las reglas solo
+  // saben llamar «Ejecutando …» se le preguntan a Groq (misma clave que
+  // LILIT), sin secretos, con cache y como mucho actividadIAPorMinuto
+  // llamadas por minuto. Apagado: no sale nada del servidor.
+  actividadIA: false,
+  actividadIAPorMinuto: 6,
   // Reglas de economia de contexto en el prompt de los especialistas: usar
   // rtk para reconocer, mantener su memoria de trabajo y reutilizar sus
   // herramientas. false las quita.

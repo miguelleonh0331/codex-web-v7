@@ -217,6 +217,16 @@ Detalles de diseño que no hay que deshacer:
 - **`seq` NO se reinicia** entre turnos (`empezar()` solo vacía el anillo), porque el
   navegador pide "lo posterior a N".
 - **`quietoMs` es el dato que de verdad dice si se atascó.**
+- **Cada línea `herramienta` lleva `actividad`**, la frase de `src/actividad.js`
+  («Editando index.html»). Ese módulo SÍ tokeniza la orden (comillas, `$(…)`, heredocs) y la
+  parte por `&&`/`||`/`;`/`|` para resumirla, pero solo la lee: `orden` sigue intacta.
+  `ahora(agentId)` da «qué hace ahora» (última acción del turno en curso, o «Pensando» /
+  «Redactando») y las últimas `RECIENTES=10` frases; `terminar()` lo apaga al acabar el turno
+  (`result`, `turn.completed`, o el orquestador tras el proceso). Ver CONTRATOS C-19.
+- **Codex entra por el mismo sitio:** `item.*` de `codex exec --json` se traduce a líneas
+  `herramienta`/`resultado`/`dice`/`pensando`; la orden se apunta una vez por `item.id`.
+- `usarIA(fn)` instala el respaldo opcional (`src/actividad-ia.js`, `actividadIA: true`):
+  nunca se espera por él; si responde, sustituye `actividad` en la misma fila.
 
 ---
 

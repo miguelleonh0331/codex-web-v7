@@ -95,7 +95,7 @@ Y dos documentos transversales:
 | `src/bridge/mcp-server.js`, `src/vault.js` | 7 · Puente MCP |
 | `public/*` (todo), `src/iconos.js`, `src/iconos-datos.js`, `src/trazo.js`, `src/push.js` | 8 · Interfaz |
 | `src/lilit.js`, `src/lilit-frases.js`, `src/lilit-groq.js`, `src/nombres-arquitecto.js` | 9 · LILIT |
-| `src/actualizar.js`, `src/cli-vivo.js`, `bin/v4ctl.js`, `install.sh`, `instalar-remoto.sh`, `tools/`, `systemd/`, `test/` | 10 · Operación |
+| `src/actualizar.js`, `src/cli-vivo.js`, `src/actividad.js`, `src/actividad-ia.js`, `bin/v4ctl.js`, `install.sh`, `instalar-remoto.sh`, `tools/`, `systemd/`, `test/` | 10 · Operación |
 
 **Fronteras que cruzan a dos dueños** (hay que leer ambos `.md`):
 
