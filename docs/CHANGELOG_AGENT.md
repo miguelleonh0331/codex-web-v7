@@ -1,5 +1,12 @@
 # Cambios de agentes
 
+## 2026-12-11 — El widget muestra siempre el uso de Claude (5 horas y 7 días)
+
+- Nuevo `src/claude-usage.js`: cada 2 minutos (primera ronda a los 35 s) pide a `https://api.anthropic.com/api/oauth/usage` el mismo dato de la página de uso de claude.ai, con el token de cada sesión de Claude (proyectos y cuentas del baúl). Antes el % solo llegaba en los turnos cerca del límite y el widget decía «sin %».
+- Solo lectura: nunca renueva el token (lo hace Claude Code al trabajar); con el token caducado se salta y queda el último dato. El token solo va a api.anthropic.com y no se guarda ni se registra. Una cuenta con dos copias de sesión (proyecto y baúl) se consulta una vez por ronda; un 429 la deja descansar 10 min; un fallo no tumba la ronda.
+- `limites_proyecto`: un `rate_limit_event` del turno sin % ya no borra el % leído si es la misma ventana (reinicio a menos de 5 min).
+- Validación: consulta real en zynervox (HTTP 200, 5 h 0 %, 7 días 18 %); 5 pruebas nuevas en `test/claude-usage.test.js`; en Windows, los mismos 22 fallos de siempre antes y después.
+
 ## 2026-12-11 — Editor: botón «Guardar» y autoguardado
 
 - Barra superior del editor: botón «💾 Guardar» (azul cuando la pestaña abierta tiene cambios, apagado si no) y casilla «Autoguardado», activada por defecto y recordada en `localStorage` (`v4-em-autoguardado`). Ctrl+S sigue funcionando.

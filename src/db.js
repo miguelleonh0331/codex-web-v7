@@ -609,7 +609,14 @@ class Store {
       this.db.prepare(`INSERT INTO limites_proyecto
         (project_id,proveedor,tipo,utilizacion,reinicia_en,estado,sobreuso,visto_en)
         VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(project_id,proveedor,tipo) DO UPDATE SET
-        utilizacion=excluded.utilizacion,reinicia_en=excluded.reinicia_en,
+        utilizacion=CASE
+          -- Un aviso del turno sin % (Claude solo lo da cerca del limite) no borra
+          -- el % leido de la pagina de uso si sigue siendo la misma ventana.
+          WHEN excluded.utilizacion IS NULL AND limites_proyecto.utilizacion IS NOT NULL
+           AND (limites_proyecto.reinicia_en IS NULL OR excluded.reinicia_en IS NULL
+                OR ABS(limites_proyecto.reinicia_en - excluded.reinicia_en) < 300)
+          THEN limites_proyecto.utilizacion ELSE excluded.utilizacion END,
+        reinicia_en=excluded.reinicia_en,
         estado=excluded.estado,sobreuso=excluded.sobreuso,visto_en=excluded.visto_en`)
         .run(projectId, proveedor, String(info.rateLimitType),
           typeof info.utilization === 'number' ? info.utilization : null,

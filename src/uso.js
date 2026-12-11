@@ -8,7 +8,8 @@
  * reciente entre la del proyecto (lo que vio su sesion) y la de la cuenta
  * del baul asignada (si la hay).
  *
- * Claude solo informa del % cerca del limite; Codex lo da siempre.
+ * Claude: el % lo lee cada 2 min src/claude-usage.js (pagina de uso de
+ * Anthropic); los turnos solo lo traen cerca del limite. Codex: codex-usage.js.
  */
 const ETIQUETAS = { five_hour: '5 horas', seven_day: '7 días' };
 

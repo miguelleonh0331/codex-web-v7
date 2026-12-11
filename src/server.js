@@ -32,6 +32,7 @@ const crypto = require('node:crypto');
 const workflowHttp = require('./workflow-http');
 const metricasOrquestador = require('./orquestador-metricas');
 const codexUsage = require('./codex-usage');
+const claudeUsage = require('./claude-usage');
 const cuentasPool = require('./cuentas');
 const { Sistema } = require('./sistema');
 const sistemaHttp = require('./sistema-http');
@@ -2675,6 +2676,15 @@ setTimeout(() => {
     codexUsage.actualizarTodos(cfg, store).catch((e) => console.error('[v4] codex_usage:', e.message));
   }, 10 * 60 * 1000).unref();
 }, 30000).unref();
+
+// Ventana de uso real de Claude (la de la pagina de uso de claude.ai, ver
+// src/claude-usage.js): una peticion HTTP ligera por cuenta, cada 2 minutos.
+// Primera ronda a los 35 s, aparte de la de Codex.
+setTimeout(() => {
+  const ronda = () => claudeUsage.actualizarTodos(store).catch((e) => console.error('[v4] claude_usage:', e.message));
+  ronda();
+  setInterval(ronda, 2 * 60 * 1000).unref();
+}, 35000).unref();
 
 function shutdown(sig) {
   console.log(`[v4] ${sig}: cerrando`);
