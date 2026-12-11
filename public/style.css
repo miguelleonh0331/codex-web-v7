@@ -1712,8 +1712,6 @@ html[data-tema="claro"] dialog{box-shadow:0 10px 40px rgba(16,24,40,.18)}
 .uso-cerrar{border:none;background:transparent;color:var(--muted);padding:0 .2rem;cursor:pointer}
 .uso-cab{display:flex;justify-content:space-between;gap:.5rem;margin-bottom:.25rem}
 .uso-nota{color:var(--muted);font-size:.72rem;margin-top:.2rem}
-/* Con la columna derecha oculta, el boton para volver a mostrarla es una pestaña visible en el borde derecho */
-@media (min-width:901px){body.sin-panel #panel-mostrar:not([hidden]){position:fixed;right:0;top:50%;transform:translateY(-50%);z-index:45;width:auto;height:auto;padding:.7rem .35rem;border-radius:10px 0 0 10px;background:var(--accent);color:#fff;border:none;box-shadow:0 4px 16px #0008;writing-mode:vertical-rl;display:flex;align-items:center;gap:.4rem;font-size:.75rem;font-weight:600}body.sin-panel #panel-mostrar:not([hidden])::after{content:"Mostrar panel"}body.sin-panel #panel-mostrar svg{transform:rotate(90deg)}}
 /* Modo editor (solo PC) */
 @media (min-width:901px){#ask-team{display:none}}
 @media (max-width:900px){#editor-open{display:none}}
@@ -1758,3 +1756,9 @@ body.con-editor{overflow:hidden}
 .em-term{position:absolute;inset:4px 6px;display:none}.em-term.activa{display:block}
 .uso-grupo{display:flex;flex-direction:column;gap:.45rem;padding-top:.5rem;border-top:1px solid var(--line)}
 .uso-prov{font-size:.78rem}
+/* Asa para volver a mostrar la columna derecha: cuelga del body, encima de todo */
+.panel-asa{position:fixed;right:0;top:42%;z-index:90;display:none;flex-direction:column;align-items:center;gap:.5rem;padding:.9rem .45rem;border:none;border-radius:12px 0 0 12px;background:var(--accent);color:#fff;box-shadow:-4px 4px 18px #000a;cursor:pointer;font-size:.8rem;font-weight:700;letter-spacing:.03em}
+.panel-asa span{writing-mode:vertical-rl;transform:rotate(180deg)}
+.panel-asa b{font-size:1rem;line-height:1}
+.panel-asa:hover{padding-right:.7rem;filter:brightness(1.15)}
+@media (min-width:901px){body.sin-panel:not(.con-editor) .panel-asa{display:flex}}

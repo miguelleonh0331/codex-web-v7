@@ -1,5 +1,10 @@
 # Cambios de agentes
 
+## 2026-12-11 — «Mostrar panel» como asa propia, visible y clicable
+
+- La pestaña de la versión anterior era el icono de la cabecera movido con CSS: la cabecera lo recortaba y otros elementos quedaban encima, así que casi no se veía y no se podía pulsar. Ahora es un botón propio (`.panel-asa`) colgado del body, a la derecha y a media altura, con z-index por encima de todo (menos el modo editor, donde no aparece). El icono de la cabecera sigue igual. Caché `v4-shell-v35`.
+- Validación: recorrido local a 1280×760 con clic real del ratón; `elementFromPoint` confirma que nada lo tapa.
+
 ## 2026-12-11 — El widget de uso lee todos los proveedores del proyecto
 
 - En zynervox el widget decía «sin %» aunque había datos: solo miraba el proveedor por defecto del proyecto (Claude), y el Jefe Maestro de «whatsappnometa» usa Codex (5 h 0 %, 7 días 38 %). Ahora `src/uso.js` devuelve un bloque por proveedor en uso (el del proyecto y el de cada especialista) y, si hay una cuenta del baúl asignada, toma la vista más reciente entre la de la sesión del proyecto y la de la cuenta.

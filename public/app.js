@@ -1467,6 +1467,15 @@ if (botonAncho) {
   let guardado = false;
   try { guardado = localStorage.getItem(CLAVE) === '1'; } catch { /* sin almacenamiento */ }
   poner(guardado);
+  // El icono de la cabecera se perdia (la cabecera lo recorta): un asa
+  // propia, colgada del body y encima de todo, en el borde derecho.
+  const asa = document.createElement("button");
+  asa.type = "button";
+  asa.className = "panel-asa";
+  asa.title = "Mostrar la columna derecha (Avance, Entre agentes, Salida…)";
+  asa.innerHTML = "<b>◀</b><span>Mostrar panel</span>";
+  asa.onclick = () => poner(false);
+  document.body.appendChild(asa);
   ocultar.onclick = () => poner(true);
   mostrar.onclick = () => poner(false);
 })();
