@@ -1,5 +1,8 @@
 # Cambios de agentes
 
+## 2026-12-12 — Chat de Sistema: Enter envía
+
+- En `/sistema.html`, Enter envía el mensaje y Mayús+Enter salta de línea, como en el chat principal (antes solo Ctrl+Enter, que sigue funcionando). Mientras se compone un carácter (acentos, IME) Enter no envía.
 ## 2026-12-12 — Elegir la ruta principal de un proyecto
 
 - En la ficha del proyecto, cada ruta secundaria tiene «Hacer principal»: pasa a ser la carpeta donde trabajan los especialistas, la que abre el editor y donde se escriben los contratos legibles (se regeneran allí; los datos de los contratos no cambian). La anterior queda como una ruta más y se puede quitar. Solo si la carpeta existe en esa máquina y nadie del proyecto está trabajando. El historial de la carpeta anterior se queda en ella. `store.hacerPrincipal`, `POST /api/projects/<id>/paths/<ruta>/principal`; prueba en `test/rutas.test.js`.

@@ -395,7 +395,13 @@ $('#renombrar').onclick = () => {
 };
 $('#archivar').onclick = () => cambiar({ archived: !estado.chat.archived });
 $('#enviar').onclick = enviar;
-$('#texto').addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); enviar(); } });
+// Enter envía; Mayús+Enter salta de línea (como el chat principal). Ctrl+Enter también envía.
+// Mientras se compone un carácter con el teclado (acentos, IME), Enter no envía.
+$('#texto').addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter' || e.shiftKey || e.isComposing || e.keyCode === 229) return;
+  e.preventDefault();
+  enviar();
+});
 for (const b of document.querySelectorAll('.tab')) {
   b.onclick = () => {
     estado.tab = b.dataset.tab;
