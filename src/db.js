@@ -221,6 +221,29 @@ CREATE TABLE IF NOT EXISTS cuentas_borradas (
   borrada_en TEXT NOT NULL
 );
 
+-- Equipo de instalaciones (src/equipo.js): quién soy (id, claves, dirección),
+-- con quién comparto el baúl y qué credencial tiene ya cada uno.
+CREATE TABLE IF NOT EXISTS equipo_ajustes (
+  k TEXT PRIMARY KEY,
+  v TEXT
+);
+CREATE TABLE IF NOT EXISTS equipo (
+  id         TEXT PRIMARY KEY,
+  nombre     TEXT NOT NULL,
+  base       TEXT NOT NULL,
+  publica    TEXT NOT NULL,
+  estado     TEXT NOT NULL,     -- esperando | activo | solicitud
+  ultimo_ok  TEXT,
+  error      TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS equipo_huellas (
+  miembro_id TEXT NOT NULL,
+  cuenta_id  TEXT NOT NULL,
+  huella     TEXT NOT NULL,
+  PRIMARY KEY (miembro_id, cuenta_id)
+);
+
 -- Misma forma que limites_proyecto, pero para cuentas del pool que todavia
 -- no estan asignadas a ningun proyecto (o para ver su ventana sin depender
 -- de que proyecto las tiene ahora mismo).
@@ -415,7 +438,9 @@ const COLUMNAS_NUEVAS = [
   ['cuentas', 'remota', 'TEXT'],
   ['cuentas', 'cred_huella', 'TEXT'],
   ['cuentas', 'cred_at', 'TEXT'],
-  ['cuentas', 'huella_sync', 'TEXT']
+  ['cuentas', 'huella_sync', 'TEXT'],
+  // Equipo de instalaciones: cuándo cambió por última vez quién la usa.
+  ['cuentas', 'uso_at', 'TEXT']
 ];
 
 function migrar(db) {
@@ -837,6 +862,13 @@ class Store {
     const fuera = keys.filter((k) => !allowed.includes(k));
     if (fuera.length) throw new Error(`campos no permitidos en updateCuenta: ${fuera.join(', ')}`);
     if (!keys.length) return this.getCuenta(id);
+    // Equipo de instalaciones: tomarla o soltarla es un cambio de dueño, con su hora.
+    if ('estado' in fields) {
+      const antes = this.getCuenta(id);
+      if (antes && antes.estado !== fields.estado && (antes.estado === 'asignada' || fields.estado === 'asignada')) {
+        this.db.prepare('UPDATE cuentas SET uso_at = ?, remota = NULL WHERE id = ?').run(now(), id);
+      }
+    }
     const sets = keys.map((k) => `${k} = ?`).join(', ');
     this.db.prepare(`UPDATE cuentas SET ${sets}, updated_at = ? WHERE id = ?`)
       .run(...keys.map((k) => fields[k]), now(), id);
@@ -873,11 +905,59 @@ class Store {
    * la cuenta, así que no tocan updated_at.
    */
   marcarSyncCuenta(id, fields) {
-    const allowed = ['remota', 'cred_huella', 'cred_at', 'huella_sync'];
+    const allowed = ['remota', 'cred_huella', 'cred_at', 'huella_sync', 'uso_at'];
     const keys = Object.keys(fields).filter((k) => allowed.includes(k));
     if (!keys.length) return;
     this.db.prepare(`UPDATE cuentas SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`)
       .run(...keys.map((k) => fields[k]), id);
+  }
+
+  // ---------- equipo de instalaciones (src/equipo.js) ----------
+
+  ajusteEquipo(k) {
+    const r = this.db.prepare('SELECT v FROM equipo_ajustes WHERE k = ?').get(k);
+    return r ? r.v : null;
+  }
+
+  ponerAjusteEquipo(k, v) {
+    this.db.prepare('INSERT INTO equipo_ajustes (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v').run(k, v);
+  }
+
+  listarEquipo() {
+    return this.db.prepare('SELECT * FROM equipo ORDER BY created_at').all();
+  }
+
+  getMiembroEquipo(id) {
+    return this.db.prepare('SELECT * FROM equipo WHERE id = ?').get(id) || null;
+  }
+
+  guardarMiembroEquipo({ id, nombre, base, publica, estado }) {
+    this.db.prepare(`INSERT INTO equipo (id, nombre, base, publica, estado, created_at) VALUES (?,?,?,?,?,?)
+      ON CONFLICT(id) DO UPDATE SET nombre = excluded.nombre, base = excluded.base, publica = excluded.publica, estado = excluded.estado`)
+      .run(id, nombre, base, publica, estado, now());
+    return this.getMiembroEquipo(id);
+  }
+
+  actualizarMiembroEquipo(id, fields) {
+    const keys = Object.keys(fields).filter((k) => ['nombre', 'base', 'estado', 'ultimo_ok', 'error'].includes(k));
+    if (!keys.length) return;
+    this.db.prepare(`UPDATE equipo SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`)
+      .run(...keys.map((k) => fields[k]), id);
+  }
+
+  borrarMiembroEquipo(id) {
+    this.db.prepare('DELETE FROM equipo WHERE id = ?').run(id);
+    this.db.prepare('DELETE FROM equipo_huellas WHERE miembro_id = ?').run(id);
+  }
+
+  /** La huella de credencial que un miembro dijo tener de una cuenta. */
+  ponerHuellaEquipo(miembroId, cuentaId, huella) {
+    this.db.prepare(`INSERT INTO equipo_huellas (miembro_id, cuenta_id, huella) VALUES (?,?,?)
+      ON CONFLICT(miembro_id, cuenta_id) DO UPDATE SET huella = excluded.huella`).run(miembroId, cuentaId, huella);
+  }
+
+  huellasEquipo(miembroId) {
+    return new Map(this.db.prepare('SELECT cuenta_id, huella FROM equipo_huellas WHERE miembro_id = ?').all(miembroId).map((r) => [r.cuenta_id, r.huella]));
   }
 
   guardarLimiteCuenta(info, cuentaId, proveedor) {

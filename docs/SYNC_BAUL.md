@@ -1,51 +1,72 @@
-# Baúl sincronizado entre instalaciones (PC local ↔ VPS)
+# Equipo de instalaciones: el baúl compartido
 
-Objetivo: una cuenta añadida en el PC aparece en el VPS y al revés, sin volver
-a iniciar sesión, y una cuenta nunca se usa en dos sitios a la vez.
+Objetivo: varias instalaciones de codex-web (el PC, zynervox, contabo77…)
+comparten el baúl de cuentas por la red Tailscale. Una cuenta añadida en una
+aparece en las demás sin volver a iniciar sesión, y nunca se usa en dos sitios
+a la vez. Código: `src/equipo.js`. Pruebas: `test/equipo.test.js`.
 
-## Papeles
+## Iguales, sin principal
 
-- **Principal** (el VPS, zynervox): guarda el estado de referencia y atiende
-  `POST /api/cuentas/sync`. Se activa con `baulSync.clave` en su `config.json`.
-- **Cliente** (la app en el PC): cada 2 minutos, y al momento cuando cambia
-  algo de su baúl, manda su estado al principal y aplica la respuesta. Se activa
-  con `baulSync.url` (la dirección del principal por la red privada) y la misma
-  `baulSync.clave`.
+- Cada instalación muestra **Mi enlace** en el baúl («⇄ Equipo»):
+  `https://zynervox-ovh.tail4f0d24.ts.net:8446/#equipo:<id>:<clave pública>`.
+  Lleva su dirección en Tailscale (la que pones en «Dirección de esta
+  instalación»; se propone sola desde `tailscale status`), su id y su clave
+  pública X25519.
+- Para formar equipo, **cada una añade el enlace de la otra**. Si solo una lo
+  hizo, la otra ve una **solicitud** («quiere formar equipo contigo») que puede
+  aceptar o ignorar. Hasta entonces no se comparte nada.
+- Cualquiera inicia un intercambio con cada miembro: cada 2 minutos
+  (`equipoCadaSeg`) y a los 2 segundos de cualquier cambio de su baúl. Un cambio
+  llega a todas aunque no todas se conozcan entre sí (pasa por las demás).
+- Si una está apagada, las otras lo anotan («No responde») y siguen; al volver
+  se ponen al día solas.
 
-```json
-"baulSync": { "clave": "…la misma en los dos…", "url": "https://…:8446", "cadaSeg": 120 }
-```
+## Sin clave que escribir
 
-La clave la pone el usuario en los dos `config.json`; no aparece en la interfaz
-ni viaja nunca: cifra cada intercambio (scrypt + AES-256-GCM, el mismo cifrado
-que «Llevar el baúl a otro servidor») y quien no la tiene no puede leer ni
-escribir. Cada sobre lleva la hora y un número de un solo uso: uno de más de
-5 minutos o repetido se rechaza. No toca la autenticación de la app.
+Cada instalación guarda su par de claves X25519 (`equipo_ajustes`). La clave de
+cada pareja sale de un intercambio Diffie-Hellman (HKDF-SHA256): nunca viaja.
+Con ella va cifrado cada sobre (AES-256-GCM, con quién lo manda y a quién en
+los datos autenticados), con hora (±5 min) y número de un solo uso. El `hola`
+demuestra que quien manda tiene la clave privada de su enlace. No toca la
+autenticación de la app: las rutas `/api/equipo/*` son las de la API.
 
 ## Un dueño por cuenta
 
-Una sesión no puede usarse en dos máquinas a la vez: al renovar el acceso, el
-anterior deja de valer. Por eso:
+- La cuenta **asignada** a un proyecto en una instalación es de esa
+  instalación; las demás la ven «en uso en <nombre>» (`cuentas.remota`) y no la
+  asignan ni la eliminan. Cada cambio de dueño lleva su hora (`cuentas.uso_at`)
+  y gana el más reciente, también de paso por otras instalaciones.
+- Antes de asignar una cuenta se sincroniza con todo el equipo en ese momento.
+- La credencial buena es la del dueño (la del proyecto, que se renueva al
+  trabajar) y sube sola cuando cambia (huella SHA-256). Si nadie la usa, gana la
+  más reciente (`cred_at`). Cada instalación recuerda qué huella tiene cada
+  miembro (`equipo_huellas`) para no reenviar credenciales sin necesidad.
+- Solo el dueño consulta el uso de la cuenta; las demás reciben sus límites.
+- Si dos la asignaron a la vez (sin conexión), cada una conserva la suya y queda
+  un aviso en el baúl: hay que liberarla en una.
 
-- La cuenta **asignada** a un proyecto en una instalación es de esa instalación.
-  La otra la ve como «en uso en <instalación>» (`cuentas.remota`) y no puede
-  asignarla ni eliminarla hasta que se libere allí.
-- La credencial buena es la del dueño (la del proyecto, que es la que se
-  renueva al trabajar). El dueño la sube cuando cambia (huella SHA-256).
-- Una cuenta libre en las dos: gana la credencial más reciente (`cred_at`).
-- Antes de asignar una cuenta en el cliente se sincroniza en ese momento, para
-  no asignar una que el VPS acaba de tomar.
-- Si las dos la asignaron a la vez (sin conexión), cada una conserva la suya y
-  queda un aviso: hay que liberarla en una.
-- Solo el dueño consulta el uso de la cuenta; la otra instalación recibe sus
-  límites por la sincronización (consultar con una copia vieja podría forzar
-  una renovación y dejar al dueño sin acceso).
+## Qué viaja y qué no se pierde
 
-## Qué viaja
+Por cuenta: id (el mismo en todas), proveedor, etiqueta, correo, plan, quién la
+usa y desde cuándo, huella y fecha de la credencial, límites de uso, y la
+credencial solo cuando el otro no la tiene ya. Las cuentas «conectando» no
+viajan. Las eliminadas viajan como borradas (`cuentas_borradas`) y se eliminan
+en las demás, salvo donde estén asignadas.
 
-Por cuenta: id (el mismo en las dos), proveedor, etiqueta, correo, plan,
-asignada sí/no, huella y fecha de la credencial, sus límites de uso, y la
-credencial solo cuando la otra parte no la tiene ya. Las cuentas «conectando»
-(inicio de sesión a medias) no viajan. Las eliminadas viajan como «borradas»
-(`cuentas_borradas`) para que se eliminen también en la otra parte, salvo que
-allí estén asignadas.
+Al formar equipo no se borra nada: lo único que viaja de entrada son las cuentas
+que la otra no tiene. Una eliminación antigua solo afecta a una cuenta con ese
+mismo id.
+
+## Rutas
+
+| Ruta | Para |
+| --- | --- |
+| `GET /api/equipo` | Mi enlace, los miembros y su estado, conflictos |
+| `POST /api/equipo/yo` | Guardar la dirección de esta instalación |
+| `POST /api/equipo/miembros` | Añadir (o aceptar) el enlace de otra |
+| `DELETE /api/equipo/miembros/<id>` | Quitarla del equipo (las cuentas no se borran) |
+| `POST /api/equipo/ahora` | Sincronizar ya con todas |
+| `POST /api/equipo/hola`, `POST /api/equipo/sync` | Entre instalaciones |
+
+Sustituye al baúl sincronizado con principal y cliente (`src/sync-baul.js`,
+`baulSync` en config.json), que se retira.

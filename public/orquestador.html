@@ -53,8 +53,14 @@ a{color:#2bd4a0}
 .cuenta-fila .acciones{display:flex;gap:6px;margin-left:auto}
 .cuenta-fila .acciones button{font-size:11px;padding:3px 8px}
 .cuenta-vacio{color:#8b93a7;font-size:13px;padding:8px 0}
-.baul-sync-estado{font-size:12px;color:#8b93a7;margin:4px 0 8px}
-.baul-sync-estado.error{color:#e3b341}
+.equipo-lista{margin:6px 0}
+.equipo-miembro{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:13px;padding:6px 0;border-top:1px solid #2a3140}
+.equipo-miembro .nombre{font-weight:600}
+.equipo-miembro .base{color:#8b93a7;font-size:12px}
+.equipo-miembro .estado{font-size:12px;color:#8b93a7}
+.equipo-miembro .estado.ok{color:#3fb950}
+.equipo-miembro .estado.mal{color:#e3b341}
+.equipo-miembro button{margin-left:auto}
 .login-caja{margin-top:10px;padding:10px;border:1px dashed #2e3442;font-size:12px;color:#aab2c3}
 .login-caja code{background:#262b36;padding:2px 6px;color:#2bd4a0;font-size:13px}
 .login-caja input{margin-top:6px;width:100%}
@@ -266,19 +272,24 @@ pre,code,.cmd,.accion summary,.accion pre,.terminal-icon,.titlebar .icono,.secti
           </div>
           <div id="baul-resultado" class="baul-resultado" aria-live="polite"></div>
         </details>
-        <!-- Baúl sincronizado (docs/SYNC_BAUL.md): la misma clave en las dos instalaciones. -->
-        <details class="baul-mover" id="baul-sync">
-          <summary>⇄ Sincronizar este baúl con otra instalación</summary>
-          <p class="baul-nota">Las cuentas que añadas o elimines aquí aparecen o se eliminan en la otra, y al revés. Una cuenta asignada en una se ve «en uso» en la otra y no se puede usar allí hasta que la liberes. En el servidor principal (el VPS) escribe solo la clave; en el PC, la misma clave y la dirección del VPS. La clave no se vuelve a mostrar.</p>
+        <!-- Equipo de instalaciones (docs/SYNC_BAUL.md): el baúl compartido por Tailscale. -->
+        <details class="baul-mover" id="baul-equipo">
+          <summary>⇄ Equipo: compartir este baúl con otras instalaciones</summary>
+          <p class="baul-nota">Copia <b>Mi enlace</b> y pégalo en el baúl de la otra instalación; luego pega aquí el suyo. Cuando las dos se han añadido, las cuentas que añadas o elimines en una aparecen o se eliminan en las demás. Una cuenta asignada en una se ve «en uso» en las otras y no se puede usar allí hasta que la liberes. Todo va por tu red Tailscale, cifrado con una clave que acuerdan solas.</p>
           <div class="baul-fila">
-            <input type="password" id="sync-clave" autocomplete="new-password" placeholder="Clave de sincronización (mín. 10, la misma en las dos)">
-            <input type="text" id="sync-url" placeholder="Dirección del principal (vacío si esta es el VPS)">
+            <input type="text" id="equipo-base" placeholder="Dirección de esta instalación en Tailscale (https://…ts.net:puerto)">
+            <button type="button" id="equipo-base-guardar">Guardar</button>
           </div>
           <div class="baul-fila">
-            <button type="button" id="sync-guardar">Guardar y sincronizar</button>
-            <button type="button" id="sync-desactivar">Desactivar</button>
+            <input type="text" id="equipo-mio" readonly placeholder="Guarda primero la dirección de esta instalación">
+            <button type="button" id="equipo-copiar">Copiar mi enlace</button>
           </div>
-          <div id="sync-resultado" class="baul-resultado" aria-live="polite"></div>
+          <div class="baul-fila">
+            <input type="text" id="equipo-nuevo" placeholder="Pega aquí el enlace de la otra instalación">
+            <button type="button" id="equipo-anadir">Añadir al equipo</button>
+          </div>
+          <div id="equipo-lista" class="equipo-lista"></div>
+          <div id="equipo-resultado" class="baul-resultado" aria-live="polite"></div>
         </details>
         <div id="lista-cuentas"></div>
       </div>

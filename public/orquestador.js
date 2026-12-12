@@ -130,64 +130,106 @@ async function cargarCuentas() {
   } catch (e) {
     host.textContent = 'Error cargando cuentas: ' + e.message;
   }
-  pintarEstadoSync();
+  pintarEquipo();
 }
 
-// Baúl sincronizado (docs/SYNC_BAUL.md): una línea encima de la lista con
-// con quién se sincroniza, cuándo fue la última vez y los conflictos.
-async function pintarEstadoSync() {
-  const host = $('#lista-cuentas');
-  if (!host) return;
-  let s;
-  try { s = await peticion('/api/cuentas/sync'); } catch { return; }
-  let linea = document.getElementById('baul-sync-estado');
-  if (!s || !s.rol) { if (linea) linea.remove(); return; }
-  if (!linea) {
-    linea = document.createElement('div');
-    linea.id = 'baul-sync-estado';
-    linea.className = 'baul-sync-estado';
-    host.before(linea);
+// ---------------------------------------------------------------- Equipo
+// Instalaciones que comparten el baúl (docs/SYNC_BAUL.md). Cada una muestra su
+// enlace; se pega en la otra, y cuando las dos se han añadido, forman equipo.
+
+const ESTADO_EQUIPO = {
+  activo: 'en el equipo',
+  esperando: 'esperando a que te añada (pega allí tu enlace)',
+  solicitud: 'quiere formar equipo contigo'
+};
+
+function haceRato(iso) {
+  if (!iso) return '';
+  const min = Math.round((Date.now() - Date.parse(iso)) / 60000);
+  return min < 1 ? 'ahora' : min < 60 ? `hace ${min} min` : new Date(iso).toLocaleString('es-PE', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' });
+}
+
+async function pintarEquipo() {
+  const lista = $('#equipo-lista');
+  if (!lista) return;
+  let d;
+  try { d = await peticion('/api/equipo'); } catch { return; }
+  const base = $('#equipo-base');
+  if (document.activeElement !== base) base.value = d.yo.base || d.sugerencia || (/\.ts\.net$/.test(location.hostname) ? location.origin : '');
+  $('#equipo-mio').value = d.yo.enlace || '';
+  $('#equipo-copiar').disabled = !d.yo.enlace;
+  lista.replaceChildren();
+  for (const m of d.miembros) {
+    const fila = document.createElement('div'); fila.className = 'equipo-miembro';
+    const nombre = document.createElement('span'); nombre.className = 'nombre'; nombre.textContent = m.nombre;
+    const dir = document.createElement('span'); dir.className = 'base'; dir.textContent = m.base;
+    const est = document.createElement('span');
+    est.className = 'estado ' + (m.error ? 'mal' : m.estado === 'activo' ? 'ok' : '');
+    est.textContent = m.error ? `✕ ${m.error}`
+      : m.estado === 'activo' ? `✓ ${ESTADO_EQUIPO.activo}${m.ultimo_ok ? ' · sincronizado ' + haceRato(m.ultimo_ok) : ''}`
+      : ESTADO_EQUIPO[m.estado] || m.estado;
+    fila.append(nombre, dir, est);
+    if (m.estado === 'solicitud') {
+      const aceptar = document.createElement('button'); aceptar.type = 'button'; aceptar.textContent = 'Aceptar';
+      aceptar.title = 'Añadirla a tu equipo: compartiréis el baúl';
+      aceptar.onclick = () => equipoAccion(() => peticion('/api/equipo/miembros', { method: 'POST', body: JSON.stringify({ enlace: `${m.base}/#equipo:${m.id}:${m.publica || ''}` }) }), 'Aceptada.');
+      fila.append(aceptar);
+    }
+    const quitar = document.createElement('button'); quitar.type = 'button';
+    quitar.textContent = m.estado === 'solicitud' ? 'Ignorar' : 'Quitar';
+    quitar.onclick = () => {
+      if (m.estado !== 'solicitud' && !confirm(`¿Quitar «${m.nombre}» del equipo? Las cuentas no se borran: solo dejan de sincronizarse con ella.`)) return;
+      equipoAccion(() => peticion(`/api/equipo/miembros/${m.id}`, { method: 'DELETE' }), 'Quitada del equipo.');
+    };
+    fila.append(quitar);
+    lista.append(fila);
   }
-  const cuando = s.ultimoOk ? new Date(s.ultimoOk).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' }) : null;
-  const quien = s.rol === 'cliente' ? `con ${s.con || 'el principal'}` : 'como principal';
-  linea.textContent = '⇄ Baúl sincronizado ' + quien
-    + (s.error ? ` · ✕ ${s.error}` : cuando ? ` · última vez ${cuando}` : ' · todavía sin sincronizar')
-    + ((s.conflictos || []).length ? ` · ⚠ ${s.conflictos.join(' ')}` : '');
-  linea.classList.toggle('error', !!s.error || !!(s.conflictos || []).length);
+  if (d.miembros.some((m) => m.estado === 'activo')) {
+    const ahora = document.createElement('button'); ahora.type = 'button'; ahora.textContent = '⟳ Sincronizar ahora';
+    ahora.onclick = () => equipoAccion(() => peticion('/api/equipo/ahora', { method: 'POST' }), 'Sincronizado.');
+    lista.append(ahora);
+  }
+  if ((d.conflictos || []).length) {
+    const aviso = document.createElement('p'); aviso.className = 'baul-nota'; aviso.textContent = '⚠ ' + d.conflictos.join(' ');
+    lista.append(aviso);
+  }
 }
 
-// Formulario del baúl sincronizado. La clave viaja solo en el cuerpo de la
-// petición (nunca en la URL) y no se vuelve a mostrar.
-(function formularioSync() {
-  const guardarBtn = $('#sync-guardar');
-  if (!guardarBtn) return;
-  const clave = $('#sync-clave');
-  const url = $('#sync-url');
-  const salida = $('#sync-resultado');
-  const enviar = async (cuerpo) => {
-    salida.textContent = 'Guardando…';
-    try {
-      const s = await peticion('/api/cuentas/sync/config', { method: 'POST', body: JSON.stringify(cuerpo) });
-      clave.value = '';
-      salida.textContent = !s.rol ? 'Desactivado.'
-        : s.rol === 'principal' ? '✓ Esta instalación es la principal: espera a que el PC se conecte.'
-        : s.error ? `✕ Guardado, pero no se pudo sincronizar: ${s.error}` : '✓ Guardado y sincronizado.';
-      cargarCuentas();
-    } catch (e) { salida.textContent = '✕ ' + e.message; }
+async function equipoAccion(fn, ok) {
+  const salida = $('#equipo-resultado');
+  salida.textContent = '…';
+  try {
+    await fn();
+    salida.textContent = ok;
+  } catch (e) { salida.textContent = '✕ ' + e.message; }
+  await pintarEquipo();
+  cargarCuentasSinEquipo();
+}
+
+// Recargar la lista de cuentas sin volver a pintar el equipo (evita el bucle).
+async function cargarCuentasSinEquipo() {
+  try { const { cuentas } = await peticion('/api/cuentas'); pintarCuentas(cuentas); } catch { /* da igual */ }
+}
+
+(function formularioEquipo() {
+  if (!$('#baul-equipo')) return;
+  $('#equipo-base-guardar').onclick = () => equipoAccion(
+    () => peticion('/api/equipo/yo', { method: 'POST', body: JSON.stringify({ base: $('#equipo-base').value.trim() }) }),
+    'Dirección guardada: ya puedes copiar tu enlace.');
+  $('#equipo-copiar').onclick = async () => {
+    const t = $('#equipo-mio').value;
+    try { await navigator.clipboard.writeText(t); $('#equipo-resultado').textContent = 'Enlace copiado: pégalo en el baúl de la otra instalación.'; }
+    catch { $('#equipo-mio').select(); $('#equipo-resultado').textContent = 'Selecciónalo y cópialo con Ctrl+C.'; }
   };
-  peticion('/api/cuentas/sync').then((s) => {
-    if (s && s.url) url.value = s.url;
-    if (s && s.configurado) clave.placeholder = 'Clave guardada (escribe otra solo para cambiarla)';
-  }).catch(() => {});
-  guardarBtn.onclick = () => {
-    const cuerpo = { url: url.value.trim() };
-    if (clave.value) cuerpo.clave = clave.value;
-    enviar(cuerpo);
+  $('#equipo-anadir').onclick = () => {
+    const enlace = $('#equipo-nuevo').value.trim();
+    if (!enlace) return;
+    equipoAccion(async () => { await peticion('/api/equipo/miembros', { method: 'POST', body: JSON.stringify({ enlace }) }); $('#equipo-nuevo').value = ''; },
+      'Añadida. Si todavía no te ha añadido, pega tu enlace en su baúl.');
   };
-  $('#sync-desactivar').onclick = () => {
-    if (confirm('¿Desactivar la sincronización del baúl en esta instalación? Las cuentas se quedan como están.')) enviar({ clave: '' });
-  };
+  $('#baul-equipo').addEventListener('toggle', () => { if ($('#baul-equipo').open) pintarEquipo(); });
 })();
+
 
 function pintarCuentas(cuentas) {
   const host = $('#lista-cuentas');

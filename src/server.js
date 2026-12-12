@@ -52,10 +52,10 @@ const { Programadas, EVENTOS: EVENTOS_PROG } = require('./programadas');
 // Vista previa de la web del proyecto (fase 6), servida aislada bajo /vista/.
 const { Vista } = require('./vista');
 const vista = new Vista(store, cfg);
-const { SyncBaul } = require('./sync-baul');
-// Baúl sincronizado PC <-> VPS (docs/SYNC_BAUL.md): sin baulSync en config.json no hace nada.
-const syncBaul = new SyncBaul(store, cfg);
-store.alCambiarCuenta = () => syncBaul.pronto();
+const { Equipo } = require('./equipo');
+// Equipo de instalaciones (docs/SYNC_BAUL.md): el baúl compartido con otras instalaciones por Tailscale.
+const equipo = new Equipo(store, cfg);
+store.alCambiarCuenta = () => equipo.pronto();
 const programadas = new Programadas(store, cfg, {
   avisar: (c) => avisar({ ...c, insignia: store.listAllAgents().filter((a) => a.status === 'idle').length })
 });
@@ -1883,30 +1883,46 @@ async function api(req, res, url) {
     } catch (e) { return json(res, e.http || 500, { error: e.message }); }
   }
 
-  // Baúl sincronizado (docs/SYNC_BAUL.md). POST: el intercambio, cifrado con
-  // baulSync.clave (sin ella no se lee ni se escribe nada). GET: su estado.
-  if (p === '/api/cuentas/sync' && m === 'POST') {
+  // Equipo de instalaciones (src/equipo.js, docs/SYNC_BAUL.md). Entre
+  // instalaciones: hola (formar equipo) y sync (el intercambio), cifrados con
+  // la clave de cada pareja. Para el usuario: ver, añadir, quitar, aceptar.
+  if (p === '/api/equipo/hola' && m === 'POST') {
     const body = await readBody(req);
     try {
-      return json(res, 200, { sobre: syncBaul.atender(body && body.sobre).sobre });
+      const out = equipo.atenderHola(body || {});
+      return json(res, out.status, out.cuerpo);
     } catch (e) { return json(res, e.http || 500, { error: e.message }); }
   }
-  if (p === '/api/cuentas/sync' && m === 'GET') {
-    if (url.searchParams.get('ahora') === '1' && syncBaul.rol === 'cliente') {
-      try { await syncBaul.ahora(); } catch { /* el error queda en el estado */ }
-    }
-    return json(res, 200, syncBaul.resumen());
+  if (p === '/api/equipo/sync' && m === 'POST') {
+    const body = await readBody(req);
+    try { return json(res, 200, equipo.atenderSync(body || {})); } catch (e) { return json(res, e.http || 500, { error: e.message }); }
   }
-  // La clave la escribe el usuario en el navegador de cada instalación; se
-  // guarda en su config.json y nunca se devuelve.
-  if (p === '/api/cuentas/sync/config' && m === 'POST') {
+  if (p === '/api/equipo' && m === 'GET') {
+    return json(res, 200, { ...equipo.resumen(), sugerencia: equipo.base() ? null : await equipo.sugerencia() });
+  }
+  if (p === '/api/equipo/yo' && m === 'POST') {
     const body = await readBody(req);
     try {
-      const baulSync = syncBaul.configurar({ clave: body.clave, url: body.url });
-      guardar({ baulSync });
-      if (syncBaul.rol === 'cliente') { try { await syncBaul.ahora(); } catch { /* queda en el estado */ } }
-      return json(res, 200, syncBaul.resumen());
+      equipo.ponerBase(body.base);
+      equipo.conTodos();   // los que esperaban a tener mi dirección
+      return json(res, 200, equipo.resumen());
     } catch (e) { return json(res, e.http || 500, { error: e.message }); }
+  }
+  if (p === '/api/equipo/miembros' && m === 'POST') {
+    const body = await readBody(req);
+    try {
+      await equipo.anadir(body.enlace);
+      return json(res, 200, equipo.resumen());
+    } catch (e) { return json(res, e.http || 500, { error: e.message }); }
+  }
+  if (p === '/api/equipo/ahora' && m === 'POST') {
+    await equipo.conTodos();
+    return json(res, 200, equipo.resumen());
+  }
+  const mmEquipo = p.match(/^\/api\/equipo\/miembros\/(inst-[0-9a-f]{12})$/);
+  if (mmEquipo && m === 'DELETE') {
+    equipo.quitar(mmEquipo[1]);
+    return json(res, 200, equipo.resumen());
   }
 
   let mmCuenta = p.match(/^\/api\/cuentas\/([^/]+)$/);
@@ -1983,10 +1999,10 @@ async function api(req, res, url) {
     const body = await readBody(req);
     let cuenta = store.getCuenta(String(body.cuentaId || ''));
     if (!cuenta) return json(res, 404, { error: 'cuenta no encontrada' });
-    // Cliente del baúl sincronizado: antes de tomarla, se pregunta al principal
-    // si la acaba de tomar él (si no se puede preguntar, se sigue con lo último sabido).
-    if (syncBaul.rol === 'cliente') {
-      try { await syncBaul.ahora(); } catch { /* sin conexión */ }
+    // Equipo de instalaciones: antes de tomarla, se pregunta a las demás si
+    // la acaba de tomar alguna (si no responden, se sigue con lo último sabido).
+    if (store.listarEquipo().some((x) => x.estado === 'activo')) {
+      await equipo.conTodos();
       cuenta = store.getCuenta(cuenta.id) || cuenta;
     }
     try {
@@ -2970,7 +2986,7 @@ console.log(`[v4] claude: ${cfg.claudeBin || 'NO ENCONTRADO'}`);
 
 orq.start();
 if (!cfg.sinRelojProgramadas) programadas.arrancar();
-syncBaul.arrancar();
+equipo.arrancar();
 
 // Ventana de uso real de Codex (account/rateLimits/read via codex app-server):
 // solo lectura, nunca dentro de la ruta de un turno. Una ronda fallida o

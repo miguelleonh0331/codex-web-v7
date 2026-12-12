@@ -1,5 +1,11 @@
 # Cambios de agentes
 
+## 2026-12-12 — Equipo de instalaciones: el baúl compartido entre iguales
+
+- Sustituye al baúl sincronizado con principal y cliente: ahora cada instalación es igual. En el baúl, «⇄ Equipo» muestra **Mi enlace** (dirección en Tailscale + id + clave pública); para formar equipo cada una pega el enlace de la otra (o acepta su solicitud). Cualquiera sincroniza con todas cada 2 minutos y tras cada cambio; se pueden sumar varias (PC, zynervox, contabo77…) y los cambios llegan también de paso por otra.
+- Sin clave que escribir: X25519 + HKDF por pareja (la clave nunca viaja), sobres AES-256-GCM con hora y número de un solo uso. No toca la autenticación.
+- Un dueño por cuenta con hora de cambio (`cuentas.uso_at`): la asignada en una se ve «en uso en …» en las demás. Credencial del dueño o la más reciente; huellas por miembro (`equipo_huellas`) para no reenviar. Al formar equipo no se borra nada.
+- `src/equipo.js`, rutas `/api/equipo/*`, tablas `equipo`, `equipo_ajustes`, `equipo_huellas`; diseño en `docs/SYNC_BAUL.md`; 6 pruebas en `test/equipo.test.js` (tres instalaciones, una de ellas de puente). Retirados `src/sync-baul.js` y sus rutas.
 ## 2026-12-12 — Proyectos con rutas de Windows (app en el PC)
 
 - Al crear un proyecto o añadirle una ruta se acepta la ruta absoluta del sistema donde corre la app: `C:\Proyectos\mi-web` en Windows, `/srv/...` en Linux (antes solo rutas que empezaban por `/`). En el VPS no cambia nada. Ejemplos de los formularios con los dos casos. Prueba en `test/rutas.test.js`; en Windows la batería pasa de 22 fallos a 1.
