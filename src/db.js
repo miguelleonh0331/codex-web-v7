@@ -1,6 +1,7 @@
 'use strict';
 const { DatabaseSync } = require('node:sqlite');
 const crypto = require('node:crypto');
+const path = require('node:path');
 
 const SCHEMA = `
 PRAGMA journal_mode = WAL;
@@ -959,7 +960,8 @@ class Store {
   /** El boton "+" de rutas. `concedida` empieza en 0: el acceso real de sistema es un paso aparte. */
   addProjectPath(projectId, ruta, principal = false) {
     const limpia = String(ruta || '').trim();
-    if (!limpia.startsWith('/')) throw new Error('la ruta debe ser absoluta');
+    // Absoluta según el sistema: /srv/... en Linux; C:\... (o /...) en Windows.
+    if (!path.isAbsolute(limpia)) throw new Error('la ruta debe ser absoluta');
     try {
       this.db.prepare(`INSERT INTO project_paths (project_id,ruta,principal,created_at) VALUES (?,?,?,?)`)
         .run(projectId, limpia, principal ? 1 : 0, now());

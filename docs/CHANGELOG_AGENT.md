@@ -1,5 +1,8 @@
 # Cambios de agentes
 
+## 2026-12-12 — Proyectos con rutas de Windows (app en el PC)
+
+- Al crear un proyecto o añadirle una ruta se acepta la ruta absoluta del sistema donde corre la app: `C:\Proyectos\mi-web` en Windows, `/srv/...` en Linux (antes solo rutas que empezaban por `/`). En el VPS no cambia nada. Ejemplos de los formularios con los dos casos. Prueba en `test/rutas.test.js`; en Windows la batería pasa de 22 fallos a 1.
 ## 2026-12-12 — Baúl sincronizado entre instalaciones (PC local ↔ VPS)
 
 - Nuevo `src/sync-baul.js` (diseño en `docs/SYNC_BAUL.md`): una cuenta añadida, renovada o eliminada en una instalación aparece igual en la otra. El VPS es el principal (`POST /api/cuentas/sync`); el PC, el cliente: sincroniza cada 2 minutos y al momento tras cada cambio del baúl.

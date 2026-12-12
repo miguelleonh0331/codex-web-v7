@@ -1248,7 +1248,8 @@ async function api(req, res, url) {
       const nombre = String(body.name || '').trim();
       const rutaPrincipal = String(body.rutaPrincipal || '').trim();
       if (!nombre) return json(res, 400, { error: 'el proyecto necesita un nombre' });
-      if (!rutaPrincipal.startsWith('/')) return json(res, 400, { error: 'la ruta principal debe ser una ruta absoluta' });
+      // Absoluta según el sistema (en el PC con Windows: C:\Proyectos\mi-web).
+      if (!path.isAbsolute(rutaPrincipal)) return json(res, 400, { error: process.platform === 'win32' ? 'la ruta principal debe ser absoluta, por ejemplo C:\\Proyectos\\mi-web' : 'la ruta principal debe ser una ruta absoluta' });
       const proveedor = body.proveedor === 'codex' ? 'codex' : 'claude';
 
       const limites = projectLimits(body);
