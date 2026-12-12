@@ -139,7 +139,7 @@
     await window.cargarLibreriasEditor();
     const monaco = window.monaco;
     diff = monaco.editor.createDiffEditor($r('#revision .rv-editor'), {
-      readOnly: true, originalEditable: false, automaticLayout: true, theme: 'vs-dark',
+      readOnly: true, originalEditable: false, automaticLayout: true, theme: window.temaMonaco ? window.temaMonaco() : 'vs-dark',
       renderSideBySide: !estado.enLinea, glyphMargin: true, fontSize: 13, minimap: { enabled: false }
     });
     const alPulsar = (editor, lado) => editor.onMouseDown((e) => {

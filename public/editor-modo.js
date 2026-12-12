@@ -393,12 +393,59 @@
     }
   }
 
+  // ------------------------------------------------------------ tema
+  // El editor, la revisión (revision.js) y las consolas siguen el tema de la
+  // app (html[data-tema]: oscuro | claro | matrix) y cambian al momento.
+
+  let temaMatrix = false;
+  const temaApp = () => document.documentElement.dataset.tema || 'oscuro';
+
+  function temaMonaco() {
+    const t = temaApp();
+    if (t === 'claro') return 'vs';
+    if (t === 'matrix' && window.monaco) {
+      if (!temaMatrix) {
+        window.monaco.editor.defineTheme('codex-matrix', {
+          base: 'vs-dark', inherit: true,
+          rules: [
+            { token: '', foreground: '8cffb9' }, { token: 'comment', foreground: '3f8f63' },
+            { token: 'string', foreground: '7bff9e' }, { token: 'keyword', foreground: '2bd4a0' },
+            { token: 'number', foreground: 'c6ffdc' }
+          ],
+          colors: {
+            'editor.background': '#000500', 'editor.foreground': '#8cffb9',
+            'editorLineNumber.foreground': '#3f8f63', 'editorLineNumber.activeForeground': '#8cffb9',
+            'editor.selectionBackground': '#0d3a1c', 'editor.lineHighlightBackground': '#031007',
+            'editorCursor.foreground': '#2bd4a0', 'minimap.background': '#000500'
+          }
+        });
+        temaMatrix = true;
+      }
+      return 'codex-matrix';
+    }
+    return 'vs-dark';
+  }
+
+  function temaConsola() {
+    const t = temaApp();
+    if (t === 'claro') return { background: '#ffffff', foreground: '#1a1f29', cursor: '#1f6feb', cursorAccent: '#ffffff', selectionBackground: '#cfe0ff' };
+    if (t === 'matrix') return { background: '#000500', foreground: '#8cffb9', cursor: '#2bd4a0', cursorAccent: '#000500', selectionBackground: '#0d3a1c' };
+    return { background: '#0d1117', foreground: '#e6e9ef', cursor: '#5b9dff', cursorAccent: '#0d1117', selectionBackground: '#264f78' };
+  }
+
+  function aplicarTemaEditor() {
+    if (window.monaco) window.monaco.editor.setTheme(temaMonaco());   // también la revisión: el tema de Monaco es uno solo
+    for (const c of consolas) c.term.options.theme = temaConsola();
+  }
+  new MutationObserver(aplicarTemaEditor).observe(document.documentElement, { attributes: true, attributeFilter: ['data-tema'] });
+  window.temaMonaco = temaMonaco;
+
   // ------------------------------------------------------------ editor
 
   function crearEditor() {
     if (ed) return;
     ed = window.monaco.editor.create($e('#editor-modo .em-editor'), {
-      theme: 'vs-dark',
+      theme: temaMonaco(),
       automaticLayout: false,
       fontSize: 13,
       minimap: { enabled: true },
@@ -633,7 +680,7 @@
       fontSize: 13,
       fontFamily: 'Consolas, "Cascadia Mono", Menlo, monospace',
       scrollback: 5000,
-      theme: { background: '#0d1117' }
+      theme: temaConsola()
     });
     const fit = new window.FitAddon.FitAddon();
     term.loadAddon(fit);

@@ -1,5 +1,8 @@
 # Cambios de agentes
 
+## 2026-12-12 — El editor sigue el tema de la app
+
+- El modo editor (Monaco, lista de archivos, pestañas, vista previa), sus consolas y la revisión de cambios toman el tema de la app (oscuro, claro o Matrix) al abrirse y cambian al momento al cambiar de tema, sin recargar. Antes el editor y las consolas se quedaban siempre en oscuro. Monaco: `vs` / `vs-dark` / un tema «codex-matrix»; colores del armazón en variables (`--em-fondo`, `--em-panel`, `--em-activa`, `--em-velo`) por tema.
 ## 2026-12-12 — Chat de Sistema: Enter envía
 
 - En `/sistema.html`, Enter envía el mensaje y Mayús+Enter salta de línea, como en el chat principal (antes solo Ctrl+Enter, que sigue funcionando). Mientras se compone un carácter (acentos, IME) Enter no envía.
