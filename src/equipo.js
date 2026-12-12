@@ -251,6 +251,10 @@ class Equipo {
   /** Dirección probable de esta instalación en Tailscale (su nombre y el puerto de la app). */
   sugerencia() {
     if (this.base()) return Promise.resolve(this.base());
+    // Si solo escucha dentro de la máquina (como el VPS, detrás de `tailscale
+    // serve`), su nombre en Tailscale con este puerto no llevaría a ningún sitio.
+    const hosts = this.cfg.bindHosts || ['127.0.0.1'];
+    if (hosts.every((h) => /^(127\.|::1$|localhost$)/.test(String(h)))) return Promise.resolve(null);
     const bin = this.tailscaleBin || (process.platform === 'win32' ? 'C:\\Program Files\\Tailscale\\tailscale.exe' : 'tailscale');
     return new Promise((resolve) => {
       execFile(bin, ['status', '--json'], { timeout: 5000, windowsHide: true }, (err, stdout) => {

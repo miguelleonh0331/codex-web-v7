@@ -155,7 +155,9 @@ async function pintarEquipo() {
   let d;
   try { d = await peticion('/api/equipo'); } catch { return; }
   const base = $('#equipo-base');
-  if (document.activeElement !== base) base.value = d.yo.base || d.sugerencia || (/\.ts\.net$/.test(location.hostname) ? location.origin : '');
+  // Si abres el baúl por su dirección de Tailscale, esa es la que funciona: se propone primero.
+  const desdeTailscale = /\.ts\.net$/.test(location.hostname) ? location.origin : '';
+  if (document.activeElement !== base) base.value = d.yo.base || desdeTailscale || d.sugerencia || '';
   $('#equipo-mio').value = d.yo.enlace || '';
   $('#equipo-copiar').disabled = !d.yo.enlace;
   lista.replaceChildren();
