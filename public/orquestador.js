@@ -130,7 +130,64 @@ async function cargarCuentas() {
   } catch (e) {
     host.textContent = 'Error cargando cuentas: ' + e.message;
   }
+  pintarEstadoSync();
 }
+
+// Baúl sincronizado (docs/SYNC_BAUL.md): una línea encima de la lista con
+// con quién se sincroniza, cuándo fue la última vez y los conflictos.
+async function pintarEstadoSync() {
+  const host = $('#lista-cuentas');
+  if (!host) return;
+  let s;
+  try { s = await peticion('/api/cuentas/sync'); } catch { return; }
+  let linea = document.getElementById('baul-sync-estado');
+  if (!s || !s.rol) { if (linea) linea.remove(); return; }
+  if (!linea) {
+    linea = document.createElement('div');
+    linea.id = 'baul-sync-estado';
+    linea.className = 'baul-sync-estado';
+    host.before(linea);
+  }
+  const cuando = s.ultimoOk ? new Date(s.ultimoOk).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' }) : null;
+  const quien = s.rol === 'cliente' ? `con ${s.con || 'el principal'}` : 'como principal';
+  linea.textContent = '⇄ Baúl sincronizado ' + quien
+    + (s.error ? ` · ✕ ${s.error}` : cuando ? ` · última vez ${cuando}` : ' · todavía sin sincronizar')
+    + ((s.conflictos || []).length ? ` · ⚠ ${s.conflictos.join(' ')}` : '');
+  linea.classList.toggle('error', !!s.error || !!(s.conflictos || []).length);
+}
+
+// Formulario del baúl sincronizado. La clave viaja solo en el cuerpo de la
+// petición (nunca en la URL) y no se vuelve a mostrar.
+(function formularioSync() {
+  const guardarBtn = $('#sync-guardar');
+  if (!guardarBtn) return;
+  const clave = $('#sync-clave');
+  const url = $('#sync-url');
+  const salida = $('#sync-resultado');
+  const enviar = async (cuerpo) => {
+    salida.textContent = 'Guardando…';
+    try {
+      const s = await peticion('/api/cuentas/sync/config', { method: 'POST', body: JSON.stringify(cuerpo) });
+      clave.value = '';
+      salida.textContent = !s.rol ? 'Desactivado.'
+        : s.rol === 'principal' ? '✓ Esta instalación es la principal: espera a que el PC se conecte.'
+        : s.error ? `✕ Guardado, pero no se pudo sincronizar: ${s.error}` : '✓ Guardado y sincronizado.';
+      cargarCuentas();
+    } catch (e) { salida.textContent = '✕ ' + e.message; }
+  };
+  peticion('/api/cuentas/sync').then((s) => {
+    if (s && s.url) url.value = s.url;
+    if (s && s.configurado) clave.placeholder = 'Clave guardada (escribe otra solo para cambiarla)';
+  }).catch(() => {});
+  guardarBtn.onclick = () => {
+    const cuerpo = { url: url.value.trim() };
+    if (clave.value) cuerpo.clave = clave.value;
+    enviar(cuerpo);
+  };
+  $('#sync-desactivar').onclick = () => {
+    if (confirm('¿Desactivar la sincronización del baúl en esta instalación? Las cuentas se quedan como están.')) enviar({ clave: '' });
+  };
+})();
 
 function pintarCuentas(cuentas) {
   const host = $('#lista-cuentas');
@@ -170,6 +227,14 @@ function filaCuenta(c) {
     const liberar = document.createElement('button'); liberar.type = 'button'; liberar.textContent = 'Liberar';
     liberar.onclick = () => liberarCuenta(c);
     acciones.append(liberar);
+  } else if (c.estado === 'libre' && c.remota) {
+    // Baúl sincronizado: la usa la otra instalación. Aquí no se toca hasta que la libere.
+    badge.className = 'estado-badge asignada';
+    badge.textContent = 'en uso fuera';
+    const span = document.createElement('span'); span.className = 'email';
+    span.textContent = 'en uso en: ' + c.remota;
+    span.title = 'Baúl sincronizado: libérala en esa instalación para poder usarla aquí.';
+    acciones.append(span);
   } else if (c.estado === 'libre') {
     if (proyectoId) {
       const asignar = document.createElement('button'); asignar.type = 'button'; asignar.textContent = 'Asignar a este proyecto';

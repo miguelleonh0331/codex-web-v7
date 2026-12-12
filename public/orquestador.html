@@ -53,6 +53,8 @@ a{color:#2bd4a0}
 .cuenta-fila .acciones{display:flex;gap:6px;margin-left:auto}
 .cuenta-fila .acciones button{font-size:11px;padding:3px 8px}
 .cuenta-vacio{color:#8b93a7;font-size:13px;padding:8px 0}
+.baul-sync-estado{font-size:12px;color:#8b93a7;margin:4px 0 8px}
+.baul-sync-estado.error{color:#e3b341}
 .login-caja{margin-top:10px;padding:10px;border:1px dashed #2e3442;font-size:12px;color:#aab2c3}
 .login-caja code{background:#262b36;padding:2px 6px;color:#2bd4a0;font-size:13px}
 .login-caja input{margin-top:6px;width:100%}
@@ -263,6 +265,20 @@ pre,code,.cmd,.accion summary,.accion pre,.terminal-icon,.titlebar .icono,.secti
             <input type="file" id="baul-archivo" accept=".json,application/json" hidden>
           </div>
           <div id="baul-resultado" class="baul-resultado" aria-live="polite"></div>
+        </details>
+        <!-- Baúl sincronizado (docs/SYNC_BAUL.md): la misma clave en las dos instalaciones. -->
+        <details class="baul-mover" id="baul-sync">
+          <summary>⇄ Sincronizar este baúl con otra instalación</summary>
+          <p class="baul-nota">Las cuentas que añadas o elimines aquí aparecen o se eliminan en la otra, y al revés. Una cuenta asignada en una se ve «en uso» en la otra y no se puede usar allí hasta que la liberes. En el servidor principal (el VPS) escribe solo la clave; en el PC, la misma clave y la dirección del VPS. La clave no se vuelve a mostrar.</p>
+          <div class="baul-fila">
+            <input type="password" id="sync-clave" autocomplete="new-password" placeholder="Clave de sincronización (mín. 10, la misma en las dos)">
+            <input type="text" id="sync-url" placeholder="Dirección del principal (vacío si esta es el VPS)">
+          </div>
+          <div class="baul-fila">
+            <button type="button" id="sync-guardar">Guardar y sincronizar</button>
+            <button type="button" id="sync-desactivar">Desactivar</button>
+          </div>
+          <div id="sync-resultado" class="baul-resultado" aria-live="polite"></div>
         </details>
         <div id="lista-cuentas"></div>
       </div>

@@ -173,4 +173,4 @@ function importar(store, cfg, { sobre, clave, aplicar = false, modo = 'saltar', 
   return { ...resumen, aplicado: true, ...cuenta };
 }
 
-module.exports = { exportar, importar, descifrar, FORMATO, CLAVE_MIN };
+module.exports = { exportar, importar, cifrar, descifrar, credencialVigente, escribirCredencial, FORMATO, VERSION, CLAVE_MIN };

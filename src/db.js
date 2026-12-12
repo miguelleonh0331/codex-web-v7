@@ -213,6 +213,13 @@ CREATE TABLE IF NOT EXISTS cuentas (
 );
 CREATE INDEX IF NOT EXISTS idx_cuentas_proveedor ON cuentas(proveedor, estado, archived);
 
+-- Cuentas eliminadas, para que la otra instalación del baúl sincronizado las
+-- elimine también (docs/SYNC_BAUL.md).
+CREATE TABLE IF NOT EXISTS cuentas_borradas (
+  id         TEXT PRIMARY KEY,
+  borrada_en TEXT NOT NULL
+);
+
 -- Misma forma que limites_proyecto, pero para cuentas del pool que todavia
 -- no estan asignadas a ningun proyecto (o para ver su ventana sin depender
 -- de que proyecto las tiene ahora mismo).
@@ -401,7 +408,13 @@ const COLUMNAS_NUEVAS = [
   ['projects', 'revisor_id', 'TEXT'],
   ['projects', 'revisor_modo', 'TEXT'],
   ['projects', 'vista_puerto', 'INTEGER'],
-  ['projects', 'vista_comando', 'TEXT']
+  ['projects', 'vista_comando', 'TEXT'],
+  // Baúl sincronizado (docs/SYNC_BAUL.md): quién la usa fuera, y la huella y
+  // fecha de su credencial (la de aquí y la última que confirmó la otra parte).
+  ['cuentas', 'remota', 'TEXT'],
+  ['cuentas', 'cred_huella', 'TEXT'],
+  ['cuentas', 'cred_at', 'TEXT'],
+  ['cuentas', 'huella_sync', 'TEXT']
 ];
 
 function migrar(db) {
@@ -802,6 +815,7 @@ class Store {
                      VALUES (?,?,?,?,'conectando',?,?)`)
       .run(id, prov, et, sessionDir, ts, ts);
     this.event('cuenta.creada', null, { cuenta_id: id, proveedor: prov, etiqueta: et });
+    this.cuentaCambiada();
     return this.getCuenta(id);
   }
 
@@ -817,7 +831,7 @@ class Store {
   }
 
   updateCuenta(id, fields) {
-    const allowed = ['etiqueta', 'estado', 'project_id', 'cuenta_email', 'plan', 'archived'];
+    const allowed = ['etiqueta', 'estado', 'project_id', 'cuenta_email', 'plan', 'archived', 'remota', 'cred_huella', 'cred_at', 'huella_sync'];
     const keys = Object.keys(fields);
     const fuera = keys.filter((k) => !allowed.includes(k));
     if (fuera.length) throw new Error(`campos no permitidos en updateCuenta: ${fuera.join(', ')}`);
@@ -825,12 +839,44 @@ class Store {
     const sets = keys.map((k) => `${k} = ?`).join(', ');
     this.db.prepare(`UPDATE cuentas SET ${sets}, updated_at = ? WHERE id = ?`)
       .run(...keys.map((k) => fields[k]), now(), id);
+    this.cuentaCambiada();
     return this.getCuenta(id);
   }
 
   borrarCuenta(id) {
     this.db.prepare('DELETE FROM cuentas WHERE id = ?').run(id);
     this.db.prepare('DELETE FROM limites_cuenta WHERE cuenta_id = ?').run(id);
+    // Para el baúl sincronizado: la otra instalación la elimina también.
+    this.db.prepare('INSERT INTO cuentas_borradas (id, borrada_en) VALUES (?, ?) ON CONFLICT(id) DO NOTHING').run(id, now());
+    this.cuentaCambiada();
+  }
+
+  /** El baúl cambió: el cliente del baúl sincronizado lo manda al principal (server.js lo engancha). */
+  cuentaCambiada() {
+    if (typeof this.alCambiarCuenta === 'function' && !this.aplicandoSync) {
+      try { this.alCambiarCuenta(); } catch { /* la sincronización nunca tumba una escritura */ }
+    }
+  }
+
+  /** Eliminadas en este baúl (o recibidas como eliminadas), para la sincronización. */
+  listarCuentasBorradas() {
+    return this.db.prepare('SELECT id, borrada_en FROM cuentas_borradas ORDER BY borrada_en').all();
+  }
+
+  cuentaBorrada(id) {
+    return !!this.db.prepare('SELECT 1 FROM cuentas_borradas WHERE id = ?').get(id);
+  }
+
+  /**
+   * Datos de la sincronización (remota, huellas): no cuentan como cambio de
+   * la cuenta, así que no tocan updated_at.
+   */
+  marcarSyncCuenta(id, fields) {
+    const allowed = ['remota', 'cred_huella', 'cred_at', 'huella_sync'];
+    const keys = Object.keys(fields).filter((k) => allowed.includes(k));
+    if (!keys.length) return;
+    this.db.prepare(`UPDATE cuentas SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`)
+      .run(...keys.map((k) => fields[k]), id);
   }
 
   guardarLimiteCuenta(info, cuentaId, proveedor) {
@@ -843,6 +889,19 @@ class Store {
       .run(cuentaId, proveedor, String(info.rateLimitType),
         typeof info.utilization === 'number' ? info.utilization : null,
         Number(info.resetsAt) || null, String(info.status || ''), info.isUsingOverage ? 1 : 0, now());
+  }
+
+  /** Límite recibido por la sincronización: conserva cuándo se vio y no pisa uno más nuevo. */
+  guardarLimiteCuentaSync(l, cuentaId, proveedor) {
+    if (!l || !l.tipo || !l.visto_en) return;
+    this.db.prepare(`INSERT INTO limites_cuenta
+      (cuenta_id,proveedor,tipo,utilizacion,reinicia_en,estado,sobreuso,visto_en)
+      VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(cuenta_id,proveedor,tipo) DO UPDATE SET
+      utilizacion=excluded.utilizacion,reinicia_en=excluded.reinicia_en,
+      estado=excluded.estado,sobreuso=excluded.sobreuso,visto_en=excluded.visto_en
+      WHERE excluded.visto_en > limites_cuenta.visto_en`)
+      .run(cuentaId, proveedor, String(l.tipo), typeof l.utilizacion === 'number' ? l.utilizacion : null,
+        Number(l.reinicia_en) || null, String(l.estado || ''), l.sobreuso ? 1 : 0, String(l.visto_en));
   }
 
   listarLimitesCuenta(cuentaId, proveedor) {

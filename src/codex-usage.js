@@ -197,7 +197,9 @@ async function ronda(cfg, store) {
   // asignadas): asi el bano muestra su ventana real aunque no esten en uso
   // en este momento, que es justo cuando mas interesa saber si ya tienen
   // cupo para poder reasignarlas.
-  const cuentasCodex = store.listarCuentas().filter((c) => c.proveedor === 'codex' && c.estado !== 'conectando');
+  // Sin las que usa otra instalación (baúl sincronizado): consultarlas con una copia
+  // vieja podría renovar su acceso y dejar sin él al dueño.
+  const cuentasCodex = store.listarCuentas().filter((c) => c.proveedor === 'codex' && c.estado !== 'conectando' && !c.remota);
   for (const c of cuentasCodex) {
     try {
       const { rateLimits } = await consultarUso(cfg.codexBin || 'codex', c.session_dir);

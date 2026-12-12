@@ -52,6 +52,10 @@ const { Programadas, EVENTOS: EVENTOS_PROG } = require('./programadas');
 // Vista previa de la web del proyecto (fase 6), servida aislada bajo /vista/.
 const { Vista } = require('./vista');
 const vista = new Vista(store, cfg);
+const { SyncBaul } = require('./sync-baul');
+// Baúl sincronizado PC <-> VPS (docs/SYNC_BAUL.md): sin baulSync en config.json no hace nada.
+const syncBaul = new SyncBaul(store, cfg);
+store.alCambiarCuenta = () => syncBaul.pronto();
 const programadas = new Programadas(store, cfg, {
   avisar: (c) => avisar({ ...c, insignia: store.listAllAgents().filter((a) => a.status === 'idle').length })
 });
@@ -1833,7 +1837,7 @@ async function api(req, res, url) {
     const lista = store.listarCuentas();
     const ahora = Math.floor(Date.now() / 1000);
     const conLimites = lista.map((c) => ({
-      ...c,
+      ...c, cred_huella: undefined, cred_at: undefined, huella_sync: undefined,
       limites: store.listarLimitesCuenta(c.id, c.proveedor).map((l) => ({
         tipo: l.tipo,
         etiqueta: l.tipo === 'five_hour' ? '5 horas' : l.tipo.startsWith('seven_day') ? '7 dias' : l.tipo,
@@ -1878,11 +1882,38 @@ async function api(req, res, url) {
     } catch (e) { return json(res, e.http || 500, { error: e.message }); }
   }
 
+  // Baúl sincronizado (docs/SYNC_BAUL.md). POST: el intercambio, cifrado con
+  // baulSync.clave (sin ella no se lee ni se escribe nada). GET: su estado.
+  if (p === '/api/cuentas/sync' && m === 'POST') {
+    const body = await readBody(req);
+    try {
+      return json(res, 200, { sobre: syncBaul.atender(body && body.sobre).sobre });
+    } catch (e) { return json(res, e.http || 500, { error: e.message }); }
+  }
+  if (p === '/api/cuentas/sync' && m === 'GET') {
+    if (url.searchParams.get('ahora') === '1' && syncBaul.rol === 'cliente') {
+      try { await syncBaul.ahora(); } catch { /* el error queda en el estado */ }
+    }
+    return json(res, 200, syncBaul.resumen());
+  }
+  // La clave la escribe el usuario en el navegador de cada instalación; se
+  // guarda en su config.json y nunca se devuelve.
+  if (p === '/api/cuentas/sync/config' && m === 'POST') {
+    const body = await readBody(req);
+    try {
+      const baulSync = syncBaul.configurar({ clave: body.clave, url: body.url });
+      guardar({ baulSync });
+      if (syncBaul.rol === 'cliente') { try { await syncBaul.ahora(); } catch { /* queda en el estado */ } }
+      return json(res, 200, syncBaul.resumen());
+    } catch (e) { return json(res, e.http || 500, { error: e.message }); }
+  }
+
   let mmCuenta = p.match(/^\/api\/cuentas\/([^/]+)$/);
   if (mmCuenta && m === 'DELETE') {
     const cuenta = store.getCuenta(decodeURIComponent(mmCuenta[1]));
     if (!cuenta) return json(res, 404, { error: 'cuenta no encontrada' });
     if (cuenta.estado === 'asignada') return json(res, 400, { error: 'esta cuenta esta asignada a un proyecto: liberala primero' });
+    if (cuenta.remota) return json(res, 400, { error: `esta cuenta está en uso en «${cuenta.remota}»: libérala allí primero` });
     try { fs.rmSync(cuenta.session_dir, { recursive: true, force: true }); } catch { /* da igual */ }
     store.borrarCuenta(cuenta.id);
     return json(res, 200, { ok: true });
@@ -1949,8 +1980,14 @@ async function api(req, res, url) {
     const proyecto = store.getProject(decodeURIComponent(mm[1]));
     if (!proyecto) return json(res, 404, { error: 'proyecto no encontrado' });
     const body = await readBody(req);
-    const cuenta = store.getCuenta(String(body.cuentaId || ''));
+    let cuenta = store.getCuenta(String(body.cuentaId || ''));
     if (!cuenta) return json(res, 404, { error: 'cuenta no encontrada' });
+    // Cliente del baúl sincronizado: antes de tomarla, se pregunta al principal
+    // si la acaba de tomar él (si no se puede preguntar, se sigue con lo último sabido).
+    if (syncBaul.rol === 'cliente') {
+      try { await syncBaul.ahora(); } catch { /* sin conexión */ }
+      cuenta = store.getCuenta(cuenta.id) || cuenta;
+    }
     try {
       const out = cuentasPool.asignar(store, cuenta, proyecto);
       return json(res, 200, { ...out, cuenta: store.getCuenta(cuenta.id) });
@@ -2932,6 +2969,7 @@ console.log(`[v4] claude: ${cfg.claudeBin || 'NO ENCONTRADO'}`);
 
 orq.start();
 if (!cfg.sinRelojProgramadas) programadas.arrancar();
+syncBaul.arrancar();
 
 // Ventana de uso real de Codex (account/rateLimits/read via codex app-server):
 // solo lectura, nunca dentro de la ruta de un turno. Una ronda fallida o

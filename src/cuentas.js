@@ -63,6 +63,7 @@ function asignar(store, cuenta, proyecto) {
     return { ok: true, sinCambios: true };
   }
   if (cuenta.estado === 'asignada') throw new Error('esta cuenta ya esta asignada a otro proyecto; liberala primero.');
+  if (cuenta.remota) throw new Error(`esta cuenta está en uso en «${cuenta.remota}»: libérala allí primero (baúl sincronizado).`);
 
   // Si el proyecto ya tenia una cuenta del pool para este proveedor, se libera
   // sola (sync-back incluido) antes de instalar la nueva.

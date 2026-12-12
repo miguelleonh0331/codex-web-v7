@@ -1,5 +1,12 @@
 # Cambios de agentes
 
+## 2026-12-12 — Baúl sincronizado entre instalaciones (PC local ↔ VPS)
+
+- Nuevo `src/sync-baul.js` (diseño en `docs/SYNC_BAUL.md`): una cuenta añadida, renovada o eliminada en una instalación aparece igual en la otra. El VPS es el principal (`POST /api/cuentas/sync`); el PC, el cliente: sincroniza cada 2 minutos y al momento tras cada cambio del baúl.
+- Cada intercambio va cifrado con una clave que el usuario escribe en el baúl de cada instalación («⇄ Sincronizar este baúl con otra instalación»): scrypt + AES-256-GCM, con hora y número de un solo uso. Se guarda en su `config.json` y la API nunca la devuelve. No toca la autenticación de la app.
+- Un dueño por cuenta: la asignada en una instalación se ve «en uso en …» en la otra, que no puede asignarla ni eliminarla. La credencial buena es la del dueño (la renovada en su proyecto) y sube sola; si nadie la usa, gana la más reciente. Solo el dueño consulta su uso; la otra recibe sus límites.
+- Eliminar se propaga (tabla `cuentas_borradas`), salvo si en la otra está asignada: entonces se conserva y queda un aviso. Columnas nuevas `cuentas.remota`, `cred_huella`, `cred_at`, `huella_sync`.
+- Pruebas en `test/sync-baul.test.js` (la de punta a punta por HTTP, solo en Linux).
 ## 2026-12-12 — Uso de Codex cada 2 minutos
 
 - El servidor consulta la ventana de uso de Codex cada 2 minutos (antes 10), igual que la de Claude, para que el widget de escritorio y el baúl muestren datos frescos. Se cambia con `codexUsoCadaMin` en la configuración.
