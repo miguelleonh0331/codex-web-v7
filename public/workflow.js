@@ -106,18 +106,17 @@ async function refreshWorkflow() {
     }
     workState = data;
     const attention = data.notices.filter(n => n.kind === 'attention');
-    const complete = data.notices.filter(n => n.kind === 'completed');
     const banner = $('#work-banner');
     // El banner solo sale cuando el usuario tiene que intervenir (pedido
-    // 2026-12-11). Lo completado al 100 % y lo que Jefe Maestro esta
-    // revisando sigue en «Trabajo y avisos», sin ocupar la cabecera del chat.
+    // 2026-12-11). Lo que termina bien ya no avisa (2026-12-12); lo que Jefe
+    // Maestro esta revisando sigue en «Trabajo y avisos».
     banner.hidden = !attention.length;
     banner.classList.toggle('needs-attention', attention.length > 0);
     banner.textContent = attention.length ? `🟠 ${attention.length} prueba(s) necesitan tu respuesta — abrir bandeja` : '';
-    $('#work-open').textContent = attention.length ? `🟠 Necesita tu prueba (${attention.length})` : complete.length ? `🟢 Completado al 100 % (${complete.length})` : 'Trabajo y avisos' + (data.notices.length ? ` (${data.notices.length})` : '');
+    $('#work-open').textContent = attention.length ? `🟠 Necesita tu prueba (${attention.length})` : 'Trabajo y avisos' + (data.notices.length ? ` (${data.notices.length})` : '');
     $('#work-open').classList.toggle('needs-attention', attention.length > 0);
     for (const n of data.notices) {
-      if (!workSeen.has(n.id)) { workSeen.add(n.id); if (n.kind === 'attention' || n.kind === 'completed') sonar(n.kind === 'completed' ? 'fin' : 'error'); }
+      if (!workSeen.has(n.id)) { workSeen.add(n.id); if (n.kind === 'attention') sonar('error'); }
     }
     const signature = JSON.stringify(data);
     if (JSON.stringify(data.notices) !== workNoticeSignature) {

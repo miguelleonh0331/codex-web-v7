@@ -253,7 +253,8 @@ class Workflow {
   }
 
   notices(projectId) {
-    return this.db.prepare('SELECT * FROM work_notices WHERE project_id=? AND resolved_at IS NULL ORDER BY created_at DESC')
+    // Los «completado al 100 %» que quedaron de antes no se borran: solo dejan de mostrarse.
+    return this.db.prepare("SELECT * FROM work_notices WHERE project_id=? AND resolved_at IS NULL AND kind!='completed' ORDER BY created_at DESC")
       .all(projectId)
       .map(n => {
         // Un JSON corrupto no puede tumbar la bandeja entera: sin opciones,
@@ -421,8 +422,10 @@ class Workflow {
         this.db.prepare("UPDATE work_notices SET resolved_at=? WHERE task_id=? AND kind='error' AND resolved_at IS NULL").run(stamp(), task.id);
         this.db.prepare("UPDATE turns SET status='cancelado',error='Trabajo ya validado',ended_at=? WHERE task_id=? AND status='pending'").run(stamp(), task.id);
         this.liberarSesion(task);
+        // Lo que termina bien no avisa (pedido del usuario, 2026-12-12): la tarea
+        // queda en «done» en el mapa y solo molesta lo que necesita intervención.
         if (task.parent_id) this.wakeChief(task, `Subtarea completada: ${task.title}\n${task.result}\nValidación: ${task.evidence}`);
-        else this.notice(task, 'completed', 'Trabajo completado al 100 %', task.title + '\n' + task.result + '\nValidación: ' + task.evidence);
+        else this.store.event?.('work.completed', null, { task: task.id, project: task.project_id });
       } else if (task.status !== 'attention') {
         this.db.prepare("UPDATE work_tasks SET status='review',checkpoint=?,updated_at=? WHERE id=?").run(String(result || ''), stamp(), task.id);
         const children = this.db.prepare("SELECT id FROM work_tasks WHERE parent_id=? AND status NOT IN ('done','cancelled') LIMIT 1").get(task.id);

@@ -41,7 +41,7 @@ test('HTTP → tarea → CLI → evidencia → aviso; prueba humana y reanudaci�
   assert.equal(response.status,202,JSON.stringify(response));
   const taskId=response.data.task_id;
   const done=await waitFor(async()=>{const s=(await state()).data;return s.tasks?.find(x=>x.id===taskId)?.status==='done'?s:false;});
-  assert.equal(done.notices.filter(n=>n.kind==='completed').length,1);
+  assert.equal(done.notices.filter(n=>n.kind==='completed').length,0);
   const output=await api('/api/workflow/output?projectId='+pid+'&taskId='+taskId);
   assert.ok(output.data.output.some(x=>x.text.includes('workflow-test')));
   const messages=await api('/api/agents/'+chief.id+'/messages');

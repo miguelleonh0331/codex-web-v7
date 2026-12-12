@@ -1,5 +1,8 @@
 # Cambios de agentes
 
+## 2026-12-12 — Lo que termina bien no avisa
+
+- Una tarea que Jefe Maestro cierra al 100 % ya no crea el aviso «Trabajo completado al 100 %»: sin tarjeta en «Trabajo y avisos», sin «🟢 Completado al 100 %» en el botón, sin sonido y sin notificación al móvil. La tarea sigue en «done» en el mapa y queda el evento `work.completed`. Solo avisan las pruebas que esperan respuesta, los planes y los errores. Los avisos «completed» antiguos no se borran: `notices()` deja de devolverlos. Cache `v4-shell-v60`.
 ## 2026-12-12 — El editor sigue el tema de la app
 
 - El modo editor (Monaco, lista de archivos, pestañas, vista previa), sus consolas y la revisión de cambios toman el tema de la app (oscuro, claro o Matrix) al abrirse y cambian al momento al cambiar de tema, sin recargar. Antes el editor y las consolas se quedaban siempre en oscuro. Monaco: `vs` / `vs-dark` / un tema «codex-matrix»; colores del armazón en variables (`--em-fondo`, `--em-panel`, `--em-activa`, `--em-velo`) por tema.

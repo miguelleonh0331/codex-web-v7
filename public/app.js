@@ -4961,7 +4961,7 @@ async function refrescarAvance(visible) {
   const recolocar = () => botones.forEach(colocar);
   window.addEventListener('resize', recolocar);
   recolocar();
-  // El texto del boton cambia (p. ej. «Completado al 100 % (5)») y con el su
+  // El texto del boton cambia (p. ej. «Necesita tu prueba (2)») y con el su
   // ancho: se vuelve a encajar para que no se salga de la ventana.
   new MutationObserver(recolocar).observe(caja, { subtree: true, characterData: true, childList: true });
 })();

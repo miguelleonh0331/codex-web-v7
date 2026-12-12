@@ -76,11 +76,21 @@ test('no anuncia 100 % con subtareas pendientes ni sin evidencia', t => {
   complete(a, child, start(child));
   assert.throws(() => wf.update(chief, root.id, { action:'complete', result:'ok' }, rootTurn), /evidencia/);
   wf.update(chief, root.id, { action:'complete', result:'ok', evidence:'test' }, rootTurn);
-  assert.equal(wf.notices('p').filter(n => n.kind === 'completed').length, 0);
+  assert.notEqual(wf.get(root.id,'p').status, 'done');
   wf.store.finishTurn(rootTurn, { status:'done', result:'ok' });
-  assert.equal(wf.notices('p').filter(n => n.kind === 'completed').length, 1);
+  assert.equal(wf.get(root.id,'p').status, 'done');
   wf.store.finishTurn(rootTurn, { status:'done', result:'ok' });
-  assert.equal(wf.notices('p').filter(n => n.kind === 'completed').length, 1);
+  assert.equal(wf.get(root.id,'p').status, 'done');
+  // Lo que termina bien no deja aviso (pedido del usuario, 2026-12-12).
+  assert.equal(wf.notices('p').length, 0);
+});
+
+test('los avisos «completado al 100 %» antiguos ya no se muestran', t => {
+  const { wf, chief, create } = fixture(t);
+  const task = create(chief);
+  wf.notice(task, 'completed', 'Trabajo completado al 100 %', 'viejo');
+  wf.notice(task, 'error', 'Trabajo bloqueado', 'sigue saliendo');
+  assert.deepEqual(wf.notices('p').map(n => n.kind), ['error']);
 });
 
 test('la petición humana persiste, exige respuesta y reanuda con su resultado', t => {
@@ -310,5 +320,5 @@ test('Jefe Maestro cierra el padre desde coordinacion tras finalizar su intento 
   assert.equal(wf.get(root.id,'p').turn_id, review);
   store.finishTurn(review, { status:'done', result:'Validado' });
   assert.equal(wf.get(root.id,'p').status, 'done');
-  assert.equal(wf.notices('p').filter(n => n.kind === 'completed').length, 1);
+  assert.equal(wf.notices('p').filter(n => n.kind === 'completed').length, 0);
 });

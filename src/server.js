@@ -487,7 +487,7 @@ for (const project of store.listProjects()) {
 
 store.workflow.onNotice = n => avisar({
   titulo: n.title, cuerpo: n.body.slice(0, 240), agente: store.getArquitecto(n.project_id)?.id,
-  proyecto: n.project_id, tarea: n.task_id, etiqueta: n.id, urgente: n.kind !== 'completed'
+  proyecto: n.project_id, tarea: n.task_id, etiqueta: n.id, urgente: true
 });
 
 /**
