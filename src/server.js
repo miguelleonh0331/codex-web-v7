@@ -1329,6 +1329,30 @@ async function api(req, res, url) {
 
   // Quitar una ruta declarada (nunca la principal: ahi viven los
   // contratos, y un proyecto sin ella deja de tener donde escribirlos).
+  // Elegir otra ruta como principal. Solo si la carpeta existe aquí y nadie
+  // del proyecto está trabajando (su turno usa la principal como carpeta).
+  mmProj = p.match(/^\/api\/projects\/([^/]+)\/paths\/(\d+)\/principal$/);
+  if (mmProj && m === 'POST') {
+    const pr = store.getProject(decodeURIComponent(mmProj[1]));
+    if (!pr) return json(res, 404, { error: 'proyecto no encontrado' });
+    const fila = store.listProjectPaths(pr.id).find((r) => r.id === Number(mmProj[2]));
+    if (!fila) return json(res, 404, { error: 'esa ruta no pertenece a este proyecto' });
+    let esCarpeta = false;
+    try { esCarpeta = fs.statSync(fila.ruta).isDirectory(); } catch { /* no existe */ }
+    if (!esCarpeta) return json(res, 400, { error: `la carpeta ${fila.ruta} no existe en esta máquina: créala antes de hacerla principal` });
+    const trabajando = store.listAgents(pr.id).filter((a) => a.status === 'working').map((a) => a.name);
+    if (trabajando.length) return json(res, 409, { error: `espera a que termine: ${trabajando.join(', ')} está trabajando en este proyecto` });
+    try {
+      const paths = store.hacerPrincipal(pr.id, fila.id);
+      // Los contratos legibles, a la nueva carpeta (los que mandan están en la base).
+      for (const a of store.listAgents(pr.id)) {
+        const c = store.getContract(a.id);
+        if (c) escribirContratoLegible(a, c);
+      }
+      return json(res, 200, { paths, proyecto: store.getProject(pr.id) });
+    } catch (e) { return json(res, 400, { error: e.message }); }
+  }
+
   mmProj = p.match(/^\/api\/projects\/([^/]+)\/paths\/(\d+)$/);
   if (mmProj && m === 'DELETE') {
     const pr = store.getProject(decodeURIComponent(mmProj[1]));

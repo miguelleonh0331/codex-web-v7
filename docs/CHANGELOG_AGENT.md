@@ -1,5 +1,8 @@
 # Cambios de agentes
 
+## 2026-12-12 — Elegir la ruta principal de un proyecto
+
+- En la ficha del proyecto, cada ruta secundaria tiene «Hacer principal»: pasa a ser la carpeta donde trabajan los especialistas, la que abre el editor y donde se escriben los contratos legibles (se regeneran allí; los datos de los contratos no cambian). La anterior queda como una ruta más y se puede quitar. Solo si la carpeta existe en esa máquina y nadie del proyecto está trabajando. El historial de la carpeta anterior se queda en ella. `store.hacerPrincipal`, `POST /api/projects/<id>/paths/<ruta>/principal`; prueba en `test/rutas.test.js`.
 ## 2026-12-12 — Equipo de instalaciones: el baúl compartido entre iguales
 
 - Sustituye al baúl sincronizado con principal y cliente: ahora cada instalación es igual. En el baúl, «⇄ Equipo» muestra **Mi enlace** (dirección en Tailscale + id + clave pública); para formar equipo cada una pega el enlace de la otra (o acepta su solicitud). Cualquiera sincroniza con todas cada 2 minutos y tras cada cambio; se pueden sumar varias (PC, zynervox, contabo77…) y los cambios llegan también de paso por otra.

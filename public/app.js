@@ -2967,6 +2967,20 @@ function filaRutaExistente(proj, r) {
     el.appendChild(b);
   }
   if (!esPrincipal) {
+    const hp = document.createElement('button');
+    hp.type = 'button'; hp.textContent = 'Hacer principal';
+    hp.title = 'Que esta sea la carpeta principal: donde trabajan los especialistas, la que abre el editor y donde viven los contratos';
+    hp.onclick = async () => {
+      if (!confirm(`¿Hacer principal «${r.ruta}»?\n\n`
+        + '· Los especialistas trabajarán en esa carpeta y el editor abrirá esa.\n'
+        + '· Los contratos legibles se escriben allí (los datos de los contratos no cambian).\n'
+        + '· El historial y las versiones de la carpeta anterior se quedan en ella: en la nueva, «Activar historial» si quieres.\n'
+        + '· La ruta anterior queda como una más: la puedes quitar después.')) return;
+      hp.disabled = true;
+      try { await api(`/api/projects/${proj.id}/paths/${r.id}/principal`, { method: 'POST' }); await abrirEditorPiso(proj.id); }
+      catch (e) { $('#pe-error').textContent = e.message; hp.disabled = false; }
+    };
+    el.appendChild(hp);
     const q = document.createElement('button');
     q.type = 'button'; q.className = 'quitar'; q.textContent = 'Quitar'; q.title = 'Quita la ruta de la declaracion (no retira un acceso ya concedido)';
     q.onclick = async () => {

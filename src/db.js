@@ -1085,8 +1085,32 @@ class Store {
   removeProjectPath(projectId, pathId) {
     const fila = this.db.prepare('SELECT * FROM project_paths WHERE id = ? AND project_id = ?').get(pathId, projectId);
     if (!fila) throw new Error('esa ruta no pertenece a este proyecto');
-    if (fila.principal) throw new Error('la ruta principal no se puede quitar: ahi viven los contratos');
+    if (fila.principal) throw new Error('la ruta principal no se puede quitar: elige antes otra como principal');
     this.db.prepare('DELETE FROM project_paths WHERE id = ?').run(pathId);
+    return this.listProjectPaths(projectId);
+  }
+
+  /**
+   * Otra de sus rutas pasa a ser la principal (la carpeta de trabajo, el
+   * editor, el historial y los contratos legibles). La anterior queda como
+   * una ruta más, que ya se puede quitar. Todo o nada.
+   */
+  hacerPrincipal(projectId, pathId) {
+    const fila = this.db.prepare('SELECT * FROM project_paths WHERE id = ? AND project_id = ?').get(pathId, projectId);
+    if (!fila) throw new Error('esa ruta no pertenece a este proyecto');
+    if (fila.principal) return this.listProjectPaths(projectId);
+    const anterior = (this.getProject(projectId) || {}).ruta_principal || null;
+    this.db.exec('BEGIN');
+    try {
+      this.db.prepare('UPDATE project_paths SET principal = 0 WHERE project_id = ?').run(projectId);
+      this.db.prepare('UPDATE project_paths SET principal = 1 WHERE id = ?').run(pathId);
+      this.db.prepare('UPDATE projects SET ruta_principal = ?, updated_at = ? WHERE id = ?').run(fila.ruta, now(), projectId);
+      this.db.exec('COMMIT');
+    } catch (e) {
+      this.db.exec('ROLLBACK');
+      throw e;
+    }
+    this.event('project.principal', null, { project_id: projectId, anterior, nueva: fila.ruta });
     return this.listProjectPaths(projectId);
   }
 

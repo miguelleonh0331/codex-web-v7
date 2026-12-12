@@ -22,3 +22,22 @@ test('Rutas de proyecto: absolutas del sistema, sí; relativas, no', (t) => {
   assert.throws(() => store.addProjectPath('p', ''), /absoluta/);
   if (process.platform !== 'win32') assert.throws(() => store.addProjectPath('p', 'C:\\no-en-linux'), /absoluta/);
 });
+
+test('Rutas de proyecto: elegir otra como principal; la anterior queda como una más y se puede quitar', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rutas-principal-'));
+  const store = new Store(path.join(dir, 'v4.db'));
+  t.after(() => { try { store.db.close(); } catch { /* ya cerrada */ } fs.rmSync(dir, { recursive: true, force: true }); });
+  const a = path.join(dir, 'antes');
+  const b = path.join(dir, 'despues');
+  store.createProject({ id: 'p', name: 'p', proveedor: 'claude', sessionDir: path.join(dir, 's'), rutaPrincipal: a });
+  const otra = store.addProjectPath('p', b).find((r) => r.ruta === b);
+  const vieja = store.listProjectPaths('p').find((r) => r.ruta === a);
+  assert.throws(() => store.removeProjectPath('p', vieja.id), /elige antes otra como principal/);
+
+  const rutas = store.hacerPrincipal('p', otra.id);
+  assert.equal(store.getProject('p').ruta_principal, b);
+  assert.deepEqual(rutas.filter((r) => r.principal).map((r) => r.ruta), [b], 'una sola principal');
+  store.removeProjectPath('p', vieja.id);   // la anterior ya se puede quitar
+  assert.deepEqual(store.listProjectPaths('p').map((r) => r.ruta), [b]);
+  assert.throws(() => store.hacerPrincipal('p', 99999), /no pertenece/);
+});
