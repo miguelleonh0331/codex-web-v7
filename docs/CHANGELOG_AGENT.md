@@ -1,5 +1,9 @@
 # Cambios de agentes
 
+## 2026-12-12 — Uso de Codex cada 2 minutos
+
+- El servidor consulta la ventana de uso de Codex cada 2 minutos (antes 10), igual que la de Claude, para que el widget de escritorio y el baúl muestren datos frescos. Se cambia con `codexUsoCadaMin` en la configuración.
+- Una sola ronda a la vez: si la anterior sigue en marcha (cada consulta puede tardar hasta 20 s), la siguiente se salta. Prueba en `test/codex-usage.test.js`.
 ## 2026-12-11 — Plan de productividad, fase 6: vista previa en el navegador y modo diseño
 
 - En el modo editor, pestaña «🌐 Vista previa» con la web del proyecto. Cada proyecto declara el puerto local de su servidor de desarrollo (solo localhost, 1024–65535, nunca el de la app) y el comando que lo arranca. La app lo sirve a través de sí misma en `/vista/<proyecto>/<llave>/`: nada se abre fuera.

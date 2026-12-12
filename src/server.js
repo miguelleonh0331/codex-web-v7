@@ -2937,12 +2937,15 @@ if (!cfg.sinRelojProgramadas) programadas.arrancar();
 // solo lectura, nunca dentro de la ruta de un turno. Una ronda fallida o
 // lenta no debe afectar al servicio; por eso corre aparte y en segundo
 // plano. Primera ronda a los 30s (no al arrancar, para no competir con el
-// resto del arranque), luego cada 10 minutos.
+// resto del arranque), luego cada `codexUsoCadaMin` minutos (2 por defecto,
+// igual que Claude, para el widget de uso). Si una ronda sigue en marcha, la
+// siguiente se salta (codex-usage.js).
+const CODEX_USO_CADA_MS = (Number(cfg.codexUsoCadaMin) >= 1 ? Number(cfg.codexUsoCadaMin) : 2) * 60 * 1000;
 setTimeout(() => {
   codexUsage.actualizarTodos(cfg, store).catch((e) => console.error('[v4] codex_usage inicial:', e.message));
   setInterval(() => {
     codexUsage.actualizarTodos(cfg, store).catch((e) => console.error('[v4] codex_usage:', e.message));
-  }, 10 * 60 * 1000).unref();
+  }, CODEX_USO_CADA_MS).unref();
 }, 30000).unref();
 
 // Limpieza de puntos de restauracion: se guarda un punto si tiene menos de

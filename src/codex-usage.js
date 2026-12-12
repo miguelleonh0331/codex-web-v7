@@ -158,7 +158,22 @@ function guardarEnStoreCuenta(store, cuentaId, rateLimits) {
  * de uso real. Pensado para correr en un intervalo periodico, nunca dentro
  * de la ruta de un turno: una consulta colgada no debe retrasar nada real.
  */
+// Una sola ronda a la vez: cada consulta puede tardar hasta TIMEOUT_MS y, con
+// el reloj cada 2 minutos, una ronda lenta no debe solaparse con la siguiente.
+let rondaEnCurso = false;
+
 async function actualizarTodos(cfg, store) {
+  if (rondaEnCurso) return { saltada: true };
+  rondaEnCurso = true;
+  try {
+    await ronda(cfg, store);
+  } finally {
+    rondaEnCurso = false;
+  }
+  return { saltada: false };
+}
+
+async function ronda(cfg, store) {
   const proyectos = store.listProjects(); // ya excluye archivados por defecto
   for (const p of proyectos) {
     // No nos fiamos solo del proveedor "de piso" (projects.proveedor):
