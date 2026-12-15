@@ -132,6 +132,11 @@ try {
       <div class="chat-actions">
         <!-- Ajustes (antes «Claudio» en la barra lateral): proveedor de modelo, sesion, tema, icono y version. -->
         <button id="btn-proveedor" type="button" class="btn-ajustes" title="Ajustes: proveedor de modelo, sesión, tema, icono y versión"><span aria-hidden="true">⚙</span> <span id="proveedor-etiqueta">Ajustes</span></button>
+        <!-- Tamaño de letra SOLO de los mensajes del chat (letra-chat en app.js). -->
+        <span class="letra-chat" role="group" aria-label="Tamaño de letra del chat">
+          <button id="letra-menos" type="button" title="Letra del chat más pequeña" aria-label="Letra del chat más pequeña">A−</button>
+          <button id="letra-mas" type="button" title="Letra del chat más grande" aria-label="Letra del chat más grande">A+</button>
+        </span>
         <div id="conversation-bar" class="conversation-bar" hidden>
           <button id="conversation-open" type="button" aria-controls="conversation-inbox" aria-expanded="false">Conversaciones</button>
           <span id="conversation-current" aria-live="polite"></span>
@@ -690,6 +695,7 @@ try {
 <script src="/movil.js"></script>
 <script src="/editor-modo.js"></script>
 <script src="/cli.js"></script>
+<script src="/tablas.js"></script>
 <script src="/vista-previa.js"></script>
 <script src="/revision.js"></script>
 <script src="/programadas.js"></script>

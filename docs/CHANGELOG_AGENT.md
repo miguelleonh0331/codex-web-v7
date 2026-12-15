@@ -1,5 +1,11 @@
 # Cambios de agentes
 
+## 2026-12-15 — Tablas del chat como imagen o para Excel, letra del chat y asas con solo el signo
+
+- Cada tabla del chat tiene, arriba a la derecha (al pasar el ratón; siempre en pantallas táctiles), «📷» y «⧉ Excel». 📷 copia la tabla como imagen PNG con estilo de informe (fondo blanco, cabecera gris, cebra), entera aunque tenga scroll y a doble resolución; si el navegador no deja copiar imágenes, la descarga como .png. ⧉ Excel copia HTML y texto con tabuladores: cada dato cae en su celda. Probado dentro del Centro de control (WebView2): la imagen llega al portapapeles de Windows. `public/tablas.js`; la imagen se dibuja en un canvas, sin librerías. Los botones no entran en «Copiar este mensaje».
+- A− / A+ en la cabecera del chat: cambia solo el tamaño de los mensajes (80 %, 90 %, 100 %, 110 %, 125 %), con `zoom` en cada mensaje para escalar también tablas y bloques de código. Se recuerda por servidor (`v4-chat-letra`). Si estabas al final de la conversación, sigues al final.
+- Las asas de las columnas ocultas solo llevan ▶ / ◀ (el texto queda en la ayuda) y son más estrechas.
+- Cache `v4-shell-v62`.
 ## 2026-12-15 — CLI en el tercio de arriba, ocultar la columna izquierda y terminal con token
 
 - Botón «CLI» entre Buscar y Exportar (en el móvil, en «Más»): una consola del servidor en el tercio de arriba de la ventana, de lado a lado; la aplicación y el modo editor bajan a los dos tercios de abajo, sin taparse. El mismo botón la esconde sin cerrarla: el shell sigue vivo y al volver se ve lo que pasó. «↻ Nueva» abre otro shell; al recargar la página termina, como en el editor. Es el terminal del editor (`/api/terminal`), en la carpeta del proyecto activo al abrirla. `public/cli.js`; solo carga xterm, sin Monaco.

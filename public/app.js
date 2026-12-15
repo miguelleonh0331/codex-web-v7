@@ -1613,11 +1613,38 @@ if (botonAncho) {
   asa.type = "button";
   asa.className = "panel-asa";
   asa.title = "Mostrar la columna derecha (Avance, Entre agentes, Salida…)";
-  asa.innerHTML = "<b>◀</b><span>Mostrar panel</span>";
+  asa.innerHTML = "<b>◀</b>";   // solo el signo: el texto va en title
+  asa.setAttribute("aria-label", "Mostrar la columna derecha");
   asa.onclick = () => poner(false);
   document.body.appendChild(asa);
   ocultar.onclick = () => poner(true);
   mostrar.onclick = () => poner(false);
+})();
+
+// Tamaño de letra solo del chat: A− / A+ en su cabecera. Cinco pasos; el
+// normal (1) es el de siempre. Se recuerda por servidor.
+(function letraChat() {
+  const CLAVE = 'v4-chat-letra';
+  const PASOS = [0.8, 0.9, 1, 1.1, 1.25];
+  const menos = $('#letra-menos'), mas = $('#letra-mas');
+  if (!menos || !mas) return;
+  let i = PASOS.indexOf(1);
+  try { const g = Number(localStorage.getItem(CLAVE)); if (PASOS.includes(g)) i = PASOS.indexOf(g); } catch { /* sin almacenamiento */ }
+  const poner = () => {
+    const caja = document.querySelector('.messages');
+    const alFinal = caja && caja.scrollHeight - caja.scrollTop - caja.clientHeight < 40;
+    document.documentElement.style.setProperty('--chat-zoom', String(PASOS[i]));
+    if (alFinal) caja.scrollTop = caja.scrollHeight;   // si estabas al final, sigues al final
+    menos.disabled = i === 0;
+    mas.disabled = i === PASOS.length - 1;
+    const pct = `${Math.round(PASOS[i] * 100)} %`;
+    menos.title = `Letra del chat más pequeña (ahora ${pct})`;
+    mas.title = `Letra del chat más grande (ahora ${pct})`;
+    try { if (PASOS[i] === 1) localStorage.removeItem(CLAVE); else localStorage.setItem(CLAVE, String(PASOS[i])); } catch { /* sin almacenamiento */ }
+  };
+  menos.onclick = () => { if (i > 0) { i--; poner(); } };
+  mas.onclick = () => { if (i < PASOS.length - 1) { i++; poner(); } };
+  poner();
 })();
 
 // Lo mismo con la columna izquierda (nombre, proyecto, especialistas): el
@@ -1632,7 +1659,8 @@ if (botonAncho) {
   asa.type = 'button';
   asa.className = 'lateral-asa';
   asa.title = 'Mostrar la columna de especialistas';
-  asa.innerHTML = '<b>▶</b><span>Mostrar especialistas</span>';
+  asa.innerHTML = "<b>▶</b>";   // solo el signo: el texto va en title
+  asa.setAttribute("aria-label", "Mostrar la columna de especialistas");
   document.body.appendChild(asa);
   const poner = (v) => {
     document.body.classList.toggle('sin-lateral', v);
@@ -4059,8 +4087,13 @@ function pintarTabla(cabecera, filas, alineos) {
       return `<td style="text-align:${nIza ? 'right' : al(i)}">${celda(c)}</td>`;
     }).join('')}</tr>`;
   }).join('');
-  return `<div class="tabla-caja"><table class="tabla">`
-    + `<thead><tr>${th}</tr></thead><tbody>${tr}</tbody></table></div>`;
+  // Los botones van fuera de .tabla-caja (que tiene scroll horizontal) para
+  // no desplazarse con la tabla. Los atiende tablas.js por delegacion.
+  return `<div class="tabla-bloque"><div class="tabla-acciones">`
+    + `<button type="button" class="tabla-foto" title="Copiar la tabla como imagen (para pegar en Excel, Word, WhatsApp…)" aria-label="Copiar la tabla como imagen">📷</button>`
+    + `<button type="button" class="tabla-excel" title="Copiar para Excel: cada dato en su celda" aria-label="Copiar la tabla para Excel">⧉ Excel</button>`
+    + `</div><div class="tabla-caja"><table class="tabla">`
+    + `<thead><tr>${th}</tr></thead><tbody>${tr}</tbody></table></div></div>`;
 }
 
 /** Sobre texto YA escapado: enlaces, codigo en linea y rutas copiables. */
@@ -4145,7 +4178,7 @@ document.addEventListener('click', (e) => {
     const msg = botonMsg.closest('.msg');
     const cuerpo = msg.querySelector('.cuerpo-msg') || msg;
     const copia = cuerpo.cloneNode(true);
-    copia.querySelectorAll('.who').forEach((x) => x.remove());
+    copia.querySelectorAll('.who, .tabla-acciones').forEach((x) => x.remove());
     return copiarTexto(copia.innerText.trim(), botonMsg);
   }
 
