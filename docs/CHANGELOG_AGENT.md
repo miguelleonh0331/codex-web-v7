@@ -1,5 +1,12 @@
 # Cambios de agentes
 
+## 2026-12-15 — CLI en el tercio de arriba, ocultar la columna izquierda y terminal con token
+
+- Botón «CLI» entre Buscar y Exportar (en el móvil, en «Más»): una consola del servidor en el tercio de arriba de la ventana, de lado a lado; la aplicación y el modo editor bajan a los dos tercios de abajo, sin taparse. El mismo botón la esconde sin cerrarla: el shell sigue vivo y al volver se ve lo que pasó. «↻ Nueva» abre otro shell; al recargar la página termina, como en el editor. Es el terminal del editor (`/api/terminal`), en la carpeta del proyecto activo al abrirla. `public/cli.js`; solo carga xterm, sin Monaco.
+- Botón ⇤ arriba en la columna izquierda: la oculta y el chat gana el espacio; el asa «▶ Mostrar especialistas» del borde izquierdo la devuelve. Se recuerda por servidor (`v4-sin-lateral`). Se combina con ocultar la derecha. En el móvil no aplica.
+- Seguridad: `/api/terminal` exige el token como el resto de la API. Antes solo comprobaba Origin, que un cliente que no sea navegador falsea: con la web publicada (contabo77, Apache en la IP pública) cualquiera podía pedir un shell. El navegador lo manda en la cookie `v4token` limitada a `/api/terminal` (`window.prepararTerminal`); se borra al salir.
+- El editor y la revisión de cambios mandan la cabecera `x-v4-token`: con requireAuth el árbol de archivos respondía «token invalido».
+- Cache `v4-shell-v61`. Prueba en `test/terminal-auth.test.js`.
 ## 2026-12-15 — Cambiar de proveedor sin romper la conversación
 
 - Codex: `exec resume` ya no recibe `-C` (codex-cli 0.174 lo rechaza: «unexpected argument '-C'»). Cada reanudación fallaba, la sesión se reiniciaba y el especialista perdía el hilo; en contabo77, unas 860 veces desde el 7 de diciembre. La carpeta la fija `cwd`; `-C` queda solo al abrir conversación.

@@ -2971,6 +2971,15 @@ const server = http.createServer(handler);
 // El terminal del modo editor va por WebSocket (src/terminal.js).
 function conTerminal(s) {
   s.on('upgrade', (req, socket) => {
+    // El terminal es un shell: exige el mismo token que el resto de la API.
+    // La comprobacion de Origin solo frena a otras webs en el navegador; un
+    // cliente que no sea navegador puede poner el Origin que quiera. El
+    // navegador manda el token en la cookie v4token (window.prepararTerminal).
+    const url = new URL(req.url, 'http://x');
+    if (url.pathname === '/api/terminal' && !authOk(req, url)) {
+      socket.end('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+      return;
+    }
     const hecho = terminal.upgrade(req, socket, {
       carpetaDe: (id) => { const pr = id ? store.getProject(String(id)) : null; return pr ? editor.raizDe(pr) : null; }
     });

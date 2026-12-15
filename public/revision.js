@@ -20,7 +20,8 @@
   let decoraciones = null;
 
   async function pedir(ruta, cuerpo) {
-    const opts = cuerpo ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(cuerpo) } : {};
+    const token = { 'x-v4-token': (typeof TOKEN !== 'undefined' ? TOKEN : '') };   // con requireAuth, sin ella: «token invalido»
+    const opts = cuerpo ? { method: 'POST', headers: { 'content-type': 'application/json', ...token }, body: JSON.stringify(cuerpo) } : { headers: token };
     const r = await fetch(ruta, opts);
     const d = await r.json().catch(() => ({}));
     if (!r.ok) throw Object.assign(new Error(d.mensaje || d.error || `HTTP ${r.status}`), { status: r.status, datos: d });

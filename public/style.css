@@ -1965,3 +1965,42 @@ html[data-tema="matrix"] .editor-modo,html[data-tema="matrix"] .revision{--em-fo
 .trabajando .ahora.en-chat{flex-basis:100%;padding-left:2.1rem}
 .trabajando .ahora.en-chat .ahora-linea{font-size:.8rem}
 .work-node-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* Columna izquierda oculta: el chat gana el espacio (solo escritorio). El
+   asa del borde izquierdo es el espejo de .panel-asa. */
+.lateral-ocultar{flex:0 0 auto;align-self:flex-start;padding:.1rem .4rem;font-size:.9rem;line-height:1.2;background:none;border:1px solid transparent;color:var(--muted);cursor:pointer}
+.lateral-ocultar:hover{color:var(--fg);border-color:var(--line)}
+.lateral-asa{position:fixed;left:0;top:42%;z-index:90;display:none;flex-direction:column;align-items:center;gap:.5rem;padding:.9rem .45rem;border:none;border-radius:0 12px 12px 0;background:var(--accent);color:#fff;box-shadow:4px 4px 18px #000a;cursor:pointer;font-size:.8rem;font-weight:700;letter-spacing:.03em}
+.lateral-asa span{writing-mode:vertical-rl;transform:rotate(180deg)}
+.lateral-asa b{font-size:1rem;line-height:1}
+.lateral-asa:hover{padding-left:.7rem;filter:brightness(1.15)}
+@media (min-width:901px){
+  body.sin-lateral .sidebar{display:none}
+  body.sin-lateral #app{grid-template-columns:1fr 320px}
+  body.sin-lateral.sin-panel #app{grid-template-columns:1fr}
+  body.sin-lateral:not(.con-editor) .lateral-asa{display:flex}
+}
+@media (min-width:1600px){
+  body.sin-lateral #app{grid-template-columns:1fr 380px}
+  body.sin-lateral.sin-panel #app{grid-template-columns:1fr}
+}
+@media (max-width:900px){.lateral-ocultar{display:none}}
+
+/* CLI: consola en el tercio de arriba, de lado a lado. La aplicacion (y el
+   modo editor) bajan a los dos tercios de abajo: no tapa nada. */
+body.con-cli{--cli-alto:33.333vh}
+.cli-panel{position:fixed;top:0;left:0;right:0;height:var(--cli-alto,33.333vh);z-index:85;display:none;flex-direction:column;background:var(--em-fondo,var(--bg));border-bottom:2px solid var(--accent);box-shadow:0 6px 22px #0008}
+body.con-cli .cli-panel{display:flex}
+.cli-barra{display:flex;align-items:center;gap:.7rem;padding:.25rem .6rem;background:var(--bg2);border-bottom:1px solid var(--line);font-size:.8rem}
+.cli-titulo{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cli-ayuda{font-size:.72rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1}
+.cli-barra button{padding:.15rem .55rem;font-size:.76rem}
+.cli-term{flex:1;min-height:0;padding:.25rem .4rem}
+.cli-term .xterm{height:100%}
+body.con-cli #app{height:calc(100vh - var(--cli-alto));margin-top:var(--cli-alto)}
+body.con-cli .editor-modo{top:var(--cli-alto)}
+.fila-iconos button.activo{color:var(--fg);border-color:var(--accent);background:var(--bg3)}
+@media (max-width:900px){
+  body.con-cli #app{height:calc(100dvh - var(--cli-alto))}
+  .cli-ayuda{display:none}
+}

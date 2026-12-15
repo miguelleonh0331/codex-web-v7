@@ -10,6 +10,14 @@ let agents = [];
 let PROYECTO = null;        // proyecto activo; el mapa de flujo lee su proveedor
 let lastEventId = 0;
 let editing = null;
+
+// El navegador no deja poner cabeceras en un WebSocket: el terminal (editor y
+// CLI) recibe el token en la cookie v4token, solo para este sitio. Sin token
+// (servidor sin requireAuth) no hace falta.
+window.prepararTerminal = () => {
+  if (!TOKEN) return;
+  document.cookie = `v4token=${encodeURIComponent(TOKEN)}; path=/api/terminal; SameSite=Strict${location.protocol === 'https:' ? '; Secure' : ''}`;
+};
 let OPCIONES = null;
 let NOMBRE_APP = (document.getElementById('app-nombre') || {}).textContent || 'codex-web-v7';
 let ACCESO_SEGURO = null;   // direccion https de esta instalacion, si la hay
@@ -33,6 +41,7 @@ async function api(path, options = {}) {
 
 function logout() {
   localStorage.removeItem('v4token');
+  document.cookie = 'v4token=; path=/api/terminal; max-age=0';
   TOKEN = '';
   // Cuando el servidor no exige token, el documento ni siquiera trae pantalla de acceso.
   if (!$('#login')) return;
@@ -1609,6 +1618,32 @@ if (botonAncho) {
   document.body.appendChild(asa);
   ocultar.onclick = () => poner(true);
   mostrar.onclick = () => poner(false);
+})();
+
+// Lo mismo con la columna izquierda (nombre, proyecto, especialistas): el
+// boton vive en la propia columna para tenerlo a mano aunque la cabecera del
+// chat quede recortada (ventana partida). Al ocultarla, un asa en el borde
+// izquierdo la devuelve. Se recuerda por servidor; en el movil no aplica.
+(function ocultarLateral() {
+  const CLAVE = 'v4-sin-lateral';
+  const ocultar = $('#lateral-ocultar');
+  if (!ocultar) return;
+  const asa = document.createElement('button');
+  asa.type = 'button';
+  asa.className = 'lateral-asa';
+  asa.title = 'Mostrar la columna de especialistas';
+  asa.innerHTML = '<b>▶</b><span>Mostrar especialistas</span>';
+  document.body.appendChild(asa);
+  const poner = (v) => {
+    document.body.classList.toggle('sin-lateral', v);
+    try { if (v) localStorage.setItem(CLAVE, '1'); else localStorage.removeItem(CLAVE); } catch { /* sin almacenamiento */ }
+    setTimeout(() => MATRIZ.remedir(), 50);
+  };
+  let guardado = false;
+  try { guardado = localStorage.getItem(CLAVE) === '1'; } catch { /* sin almacenamiento */ }
+  poner(guardado);
+  ocultar.onclick = () => poner(true);
+  asa.onclick = () => poner(false);
 })();
 
 document.querySelectorAll('.tab').forEach((t) => {

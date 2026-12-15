@@ -57,6 +57,7 @@ try {
         <small id="project-label" class="muted" hidden></small>
       </div>
       <small id="reloj" class="reloj" title="Hora del servidor, en la misma zona que los avisos de cuota"></small>
+      <button id="lateral-ocultar" class="lateral-ocultar" type="button" title="Ocultar esta columna (el chat gana el espacio)" aria-label="Ocultar la columna de especialistas">⇤</button>
     </header>
     <!-- El selector de piso. Cada proyecto es un piso: su equipo, su
          contrato, su cuenta. Cambiar aqui cambia TODO lo de abajo -el
@@ -77,6 +78,7 @@ try {
       <button id="ask-team" title="Preguntar lo mismo a todo el equipo"><span>📣</span>Equipo</button>
       <button id="lilit-estado" title="Que LILIT informe del estado ahora mismo"><span>👁</span>Estado</button>
       <button id="buscar-open" title="Buscar en conversaciones y tareas de este proyecto"><span>🔍</span>Buscar</button>
+      <button id="cli-open" title="Consola del servidor en el tercio de arriba. El mismo botón la esconde sin cerrarla"><span>⌨</span>CLI</button>
       <button id="exportar" title="Descargar la configuracion del equipo"><span>⇩</span>Exportar</button>
       <button id="importar" title="Cargar un equipo desde un archivo"><span>⇧</span>Importar</button>
       <input type="file" id="importar-archivo" accept=".json,application/json" hidden>
@@ -269,6 +271,7 @@ try {
     <div class="hoja-grid">
       <button type="button" data-clic="#work-open" id="mas-trabajo"><span>📋</span>Trabajo y avisos</button>
       <button type="button" data-clic="#buscar-open"><span>🔍</span>Buscar</button>
+      <button type="button" data-clic="#cli-open"><span>⌨</span>CLI</button>
       <button type="button" data-clic="#sistema-open"><span>🖥️</span>Chat de sistema</button>
       <button type="button" data-clic="#orquestador-open"><span>🧭</span>Orquestador</button>
       <button type="button" data-clic="#new-agent"><span>＋</span>Nuevo especialista</button>
@@ -686,6 +689,7 @@ try {
 <script src="/workflow.js"></script>
 <script src="/movil.js"></script>
 <script src="/editor-modo.js"></script>
+<script src="/cli.js"></script>
 <script src="/vista-previa.js"></script>
 <script src="/revision.js"></script>
 <script src="/programadas.js"></script>

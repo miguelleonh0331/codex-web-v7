@@ -28,7 +28,8 @@
   async function pedir(ruta, opts = {}) {
     const sep = ruta.includes('?') ? '&' : '?';
     const r = await fetch(`/api/editor/${ruta}${sep}projectId=${encodeURIComponent(proyectoAbierto)}`, {
-      ...opts, headers: { 'content-type': 'application/json', ...(opts.headers || {}) }
+      // Con requireAuth sin la cabecera respondia «token invalido» y el arbol no cargaba.
+      ...opts, headers: { 'content-type': 'application/json', 'x-v4-token': (typeof TOKEN !== 'undefined' ? TOKEN : ''), ...(opts.headers || {}) }
     });
     const d = await r.json().catch(() => ({}));
     if (!r.ok) throw Object.assign(new Error(d.error || `HTTP ${r.status}`), { status: r.status, datos: d });
@@ -58,8 +59,10 @@
     if (monacoListo) return monacoListo;
     monacoListo = (async () => {
       cargarCss('/vendor/xterm/xterm.css');
-      await cargarScript('/vendor/xterm/xterm.js');
-      await cargarScript('/vendor/xterm/addon-fit.js');
+      // La CLI (cli.js) puede haberlo cargado ya: cargarlo otra vez tras
+      // Monaco lo registraria como modulo AMD.
+      if (!window.Terminal) await cargarScript('/vendor/xterm/xterm.js');
+      if (!window.FitAddon) await cargarScript('/vendor/xterm/addon-fit.js');
       await cargarScript('/vendor/monaco/vs/loader.js');
       await new Promise((ok, mal) => {
         window.require.config({ paths: { vs: '/vendor/monaco/vs' } });
@@ -705,6 +708,7 @@
   function conectar(c) {
     try { c.fit.fit(); } catch { /* aun sin tamaño */ }
     const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+    if (window.prepararTerminal) window.prepararTerminal();
     const ws = new WebSocket(`${proto}://${location.host}/api/terminal?projectId=${encodeURIComponent(proyectoAbierto)}&cols=${c.term.cols}&rows=${c.term.rows}`);
     ws.binaryType = 'arraybuffer';
     c.ws = ws;
