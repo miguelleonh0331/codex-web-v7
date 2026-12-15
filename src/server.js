@@ -1464,7 +1464,21 @@ async function api(req, res, url) {
         cambios.avatar_color = c || null;
       }
 
-      const antes = { model: a.model, effort: a.effort, area: a.area, name: a.name };
+      // Cada proveedor guarda sus conversaciones a su manera: el id de un hilo
+      // de Codex no lo puede retomar Claude ni al reves. Si cambia el proveedor
+      // efectivo (el propio o, si no tiene, el del proyecto), la conversacion
+      // empieza de cero, como con «Reiniciar contexto».
+      if (cambios.proveedor !== undefined && a.session_id) {
+        const proyectoAgente = store.getProject(a.project_id);
+        const efectivo = (x) => x || (proyectoAgente && proyectoAgente.proveedor) || 'claude';
+        if (efectivo(cambios.proveedor) !== efectivo(a.proveedor)) {
+          cambios.session_id = null;
+          store.db.prepare('UPDATE conversation_sessions SET session_id=NULL WHERE agent_id=?').run(id);
+          store.event('session.reset', id, { motivo: `cambio de proveedor: ${efectivo(a.proveedor)} → ${efectivo(cambios.proveedor)}` });
+        }
+      }
+
+      const antes = { model: a.model, effort: a.effort, area: a.area, name: a.name, proveedor: a.proveedor };
       const actualizado = store.updateAgent(id, cambios);
       const camposCambiados = Object.keys(antes).filter((k) => antes[k] !== actualizado[k]);
       if (camposCambiados.length) {

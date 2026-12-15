@@ -119,7 +119,10 @@ module.exports = {
         ? ['-c', 'sandbox_mode="read-only"', '-c', 'approval_policy="never"']
         : ['--dangerously-bypass-approvals-and-sandbox']),
       '--skip-git-repo-check',
-      '-C', agent.workspace,
+      // «exec resume» no admite -C (codex-cli 0.174: "unexpected argument
+      // '-C'"); cada reanudacion fallaba, se reiniciaba la sesion y el
+      // especialista perdia el hilo. La carpeta ya la fija cwd (abajo).
+      ...(agent.session_id ? [] : ['-C', agent.workspace]),
       ...opcionesMcp(cfg, agent, { chainId: turn.chain_id, hop: turn.hop, turnId: turn.id })
     );
     if (agent.model || cfg.modelCodex) args.push('--model', agent.model || cfg.modelCodex);

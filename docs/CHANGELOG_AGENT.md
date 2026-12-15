@@ -1,5 +1,11 @@
 # Cambios de agentes
 
+## 2026-12-15 — Cambiar de proveedor sin romper la conversación
+
+- Codex: `exec resume` ya no recibe `-C` (codex-cli 0.174 lo rechaza: «unexpected argument '-C'»). Cada reanudación fallaba, la sesión se reiniciaba y el especialista perdía el hilo; en contabo77, unas 860 veces desde el 7 de diciembre. La carpeta la fija `cwd`; `-C` queda solo al abrir conversación.
+- Al cambiar el proveedor efectivo de un especialista (el suyo o, si no tiene, el del proyecto), todas sus conversaciones empiezan de cero, como con «Reiniciar contexto», y queda un evento `session.reset`. Antes conservaba el id del hilo del proveedor anterior y Claude fallaba en cada turno. Cambiar solo el modelo no la toca.
+- Claude: si el resultado viene con `result` vacío, el error muestra `errors` o el `subtype` en vez de solo «error reportado por Claude».
+- Prueba en `test/cambio-proveedor.test.js`.
 ## 2026-12-12 — Lo que termina bien no avisa
 
 - Una tarea que Jefe Maestro cierra al 100 % ya no crea el aviso «Trabajo completado al 100 %»: sin tarjeta en «Trabajo y avisos», sin «🟢 Completado al 100 %» en el botón, sin sonido y sin notificación al móvil. La tarea sigue en «done» en el mapa y queda el evento `work.completed`. Solo avisan las pruebas que esperan respuesta, los planes y los errores. Los avisos «completed» antiguos no se borran: `notices()` deja de devolverlos. Cache `v4-shell-v60`.

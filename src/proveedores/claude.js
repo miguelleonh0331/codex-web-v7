@@ -122,7 +122,12 @@ module.exports = {
     if (parsed.is_error) {
       return {
         ok: false,
-        error: String(parsed.result || 'error reportado por Claude'),
+        // Las versiones recientes dejan result vacio y ponen el motivo en
+        // errors (p. ej. "No conversation found with session ID ...").
+        error: String(parsed.result
+          || (Array.isArray(parsed.errors) && parsed.errors.map((e) => (typeof e === 'string' ? e : e && (e.message || JSON.stringify(e)))).filter(Boolean).join(' · '))
+          || (parsed.subtype && parsed.subtype !== 'success' ? `error reportado por Claude (${parsed.subtype})` : '')
+          || 'error reportado por Claude'),
         sessionId: parsed.session_id,
         cost: parsed.total_cost_usd, uso: parsed.usage || null, modelUsage: parsed.modelUsage || null,
         raw: parsed
