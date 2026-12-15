@@ -1,5 +1,8 @@
 # Cambios de agentes
 
+## 2026-12-15 — Chat de sistema: escoger proveedor antes del primer chat
+
+- Sin ningún chat, los selectores de proveedor, modelo, esfuerzo y cuenta salían vacíos y bloqueados, porque pertenecen a cada chat. Ahora editan un borrador (guardado en el navegador, `sistema.borrador`) que se aplica al crear el chat con «+ Nuevo chat» o al enviar el primer mensaje, que crea el chat solo. Renombrar y Archivar siguen bloqueados hasta que hay chat. Cache `v4-shell-v64`.
 ## 2026-12-15 — Botones flotantes como iconos
 
 - Sistema, Orquestador y Trabajo y avisos pasan a ser iconos redondos de 38 px (🖥️, 🧭, 📋, los mismos del menú «Más»); el nombre va en la ayuda. Trabajo y avisos lleva el número de avisos en una insignia, que se pone naranja cuando hay una prueba esperando tu respuesta. Siguen siendo movibles. Su texto (también el del menú «Más» del móvil) vive en `data-texto`. El medidor de uso no cambia. Cache `v4-shell-v63`.

@@ -83,18 +83,46 @@ function pintarLista() {
   }
 }
 
-async function nuevoChat() {
+// Sin chat abierto, los selectores no se quedan vacios: editan un borrador
+// (proveedor, modelo, esfuerzo, cuenta) que se aplica al crear el chat, con
+// «+ Nuevo chat» o al enviar el primer mensaje. Se recuerda en este navegador.
+function borradorPorDefecto() {
   const p = estado.opciones.proveedores.find((x) => x.instalado && x.cuentas.length) ||
     estado.opciones.proveedores.find((x) => x.instalado) || estado.opciones.proveedores[0];
-  const cuenta = p.cuentas[0];
+  return { proveedor: p.nombre, modelo: p.modeloPorDefecto || null, esfuerzo: null, cuenta_id: p.cuentas[0] ? p.cuentas[0].id : null, auto_cuenta: 1, archived: 0 };
+}
+function borrador() {
+  if (!estado.borrador) {
+    let b = null;
+    try { b = JSON.parse(localStorage.getItem('sistema.borrador') || 'null'); } catch { b = null; }
+    // Un borrador guardado con un proveedor que ya no existe se descarta.
+    estado.borrador = b && prov(b.proveedor) ? { ...b, archived: 0 } : borradorPorDefecto();
+  }
+  return estado.borrador;
+}
+function cambiarBorrador(campos) {
+  const b = borrador();
+  if ('proveedor' in campos) b.proveedor = campos.proveedor;
+  if ('modelo' in campos) b.modelo = campos.modelo;
+  if ('esfuerzo' in campos) b.esfuerzo = campos.esfuerzo;
+  if ('cuentaId' in campos) b.cuenta_id = campos.cuentaId || null;
+  if ('autoCuenta' in campos) b.auto_cuenta = campos.autoCuenta ? 1 : 0;
+  try { localStorage.setItem('sistema.borrador', JSON.stringify(b)); } catch { /* sin almacenamiento */ }
+  pintarSelectores();
+}
+
+async function nuevoChat({ enfocar = true } = {}) {
+  const b = borrador();
   const chat = await api('/api/sistema/chats', {
     method: 'POST',
-    body: { titulo: 'Chat de sistema ' + new Date().toLocaleString('es'), proveedor: p.nombre, modelo: p.modeloPorDefecto || null, cuentaId: cuenta ? cuenta.id : undefined }
+    body: { titulo: 'Chat de sistema ' + new Date().toLocaleString('es'), proveedor: b.proveedor, modelo: b.modelo || null, esfuerzo: b.esfuerzo || null, cuentaId: b.cuenta_id || undefined, autoCuenta: !!b.auto_cuenta }
   });
   estado.archivados = false;
+  $('#ver-archivados').textContent = 'Archivados';
   await cargarChats();
   await abrirChat(chat.id);
-  $('#texto').focus();
+  if (enfocar) $('#texto').focus();
+  return chat;
 }
 
 async function abrirChat(id) {
@@ -107,7 +135,7 @@ async function abrirChat(id) {
 }
 
 async function cambiar(campos) {
-  if (!estado.chat) return;
+  if (!estado.chat) { cambiarBorrador(campos); return; }
   try {
     estado.chat = await api('/api/sistema/chats/' + estado.chat.id, { method: 'PATCH', body: campos });
     pintarSelectores();
@@ -123,10 +151,11 @@ function opcion(valor, texto, actual) {
 }
 
 function pintarSelectores() {
-  const c = estado.chat;
-  const hay = !!c;
-  for (const id of ['#proveedor', '#modelo', '#esfuerzo', '#cuenta', '#auto-cuenta', '#renombrar', '#archivar', '#enviar', '#texto']) $(id).disabled = !hay;
-  if (!hay) return;
+  if (!estado.opciones) return;
+  const hay = !!estado.chat;
+  const c = estado.chat || borrador();
+  for (const id of ['#proveedor', '#modelo', '#esfuerzo', '#cuenta', '#auto-cuenta', '#enviar', '#texto']) $(id).disabled = false;
+  for (const id of ['#renombrar', '#archivar']) $(id).disabled = !hay;
   const p = prov(c.proveedor);
   $('#proveedor').replaceChildren(...estado.opciones.proveedores.map((x) =>
     opcion(x.nombre, x.etiqueta + (x.instalado ? '' : ' (no instalado)'), c.proveedor)));
@@ -137,7 +166,7 @@ function pintarSelectores() {
   $('#esfuerzo').replaceChildren(opcion('', '(por defecto)', c.esfuerzo), ...(p ? p.esfuerzos : []).map((x) => opcion(x, x, c.esfuerzo)));
   const cuentas = p ? p.cuentas : [];
   const opts = cuentas.map((x) => opcion(x.id, `${x.etiqueta}${x.email ? ' · ' + x.email : ''}${x.agotada_hasta ? ' (sin cuota)' : ''}`, c.cuenta_id));
-  if (!cuentas.some((x) => x.id === c.cuenta_id)) opts.unshift(opcion(c.cuenta_id, `${c.cuenta_id} (sin sesión)`, c.cuenta_id));
+  if (c.cuenta_id && !cuentas.some((x) => x.id === c.cuenta_id)) opts.unshift(opcion(c.cuenta_id, `${c.cuenta_id} (sin sesión)`, c.cuenta_id));
   $('#cuenta').replaceChildren(...opts);
   $('#auto-cuenta').checked = !!c.auto_cuenta;
   $('#archivar').textContent = c.archived ? 'Restaurar' : 'Archivar';
@@ -192,7 +221,7 @@ function pintarFlujo() {
   const abajo = flujo.scrollHeight - flujo.scrollTop - flujo.clientHeight < 80;
   const abiertos = new Set([...flujo.querySelectorAll('details[open]')].map((d) => d.dataset.id));
   flujo.replaceChildren();
-  if (!estado.chat) { flujo.append(el('div', { class: 'vacio', text: 'Crea un chat para empezar.' })); return; }
+  if (!estado.chat) { flujo.append(el('div', { class: 'vacio', text: 'Escoge arriba proveedor, modelo y cuenta, y escribe abajo: el chat se crea al enviar (o con «+ Nuevo chat»).' })); return; }
   const items = [
     ...estado.mensajes.map((m) => ({ t: m.created_at, orden: 1, m })),
     ...estado.acciones.map((a) => ({ t: a.inicio, orden: 0, a }))
@@ -266,9 +295,11 @@ function programar() {
 
 async function enviar() {
   const texto = $('#texto').value.trim();
-  if (!texto || !estado.chat) return;
+  if (!texto) return;
   $('#enviar').disabled = true;
   try {
+    // Sin chat abierto, el primer mensaje crea uno con lo escogido arriba.
+    if (!estado.chat) await nuevoChat({ enfocar: false });
     await api(`/api/sistema/chats/${estado.chat.id}/mensaje`, { method: 'POST', body: { texto } });
     $('#texto').value = '';
   } catch (e) { aviso('No se pudo enviar: ' + e.message); }
