@@ -547,13 +547,22 @@ function filaMantenimiento(texto, onClick, textoBoton) {
 
 function pintarMantenimiento(datos) {
   const host = $('#mantenimiento-lista');
-  const tareas = (datos.tasks || []).filter((t) => ['error', 'attention', 'blocked'].includes(t.status));
+  // Tambien las que se quedan «en revision» o «interrumpidas» sin que nadie
+  // las toque: Jefe Maestro no las valido y no dejaron aviso, asi que solo
+  // inflaban «Tareas abiertas» (caso madre, 2026-12-15). Se ofrecen pasados
+  // 30 minutos sin cambios, para no cerrar algo que aun se esta revisando.
+  const quieta = (t) => Date.now() - new Date(t.updated_at).getTime() > 30 * 60 * 1000;
+  const tareas = (datos.tasks || []).filter((t) => ['error', 'attention', 'blocked'].includes(t.status)
+    || (['review', 'interrupted'].includes(t.status) && quieta(t)));
   const avisos = datos.notices || [];
   const filas = [];
   for (const t of tareas) {
     const owner = (ultimoTablero?.agentes.find((a) => a.id === t.owner_id) || {}).name || t.owner_id;
+    const etiqueta = t.status === 'review' ? 'en revisión sin cerrar' : (BoardDatos.TASK_LABELS[t.status] || t.status);
+    const desde = ['review', 'interrupted'].includes(t.status) && t.updated_at
+      ? ` · sin cambios desde ${new Date(t.updated_at).toLocaleString('es', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}` : '';
     filas.push(filaMantenimiento(
-      `[tarea] ${t.title} · ${owner} · ${BoardDatos.TASK_LABELS[t.status] || t.status}`,
+      `[tarea] ${t.title} · ${owner} · ${etiqueta}${desde}`,
       (boton) => accionMantenimiento(boton, '/api/orquestador/tarea/cerrar', { projectId: proyectoId, taskId: t.id }, 'Tarea cerrada: ' + t.title),
       'Cerrar'
     ));
