@@ -1,5 +1,8 @@
 # Cambios de agentes
 
+## 2026-12-15 — Botones flotantes como iconos
+
+- Sistema, Orquestador y Trabajo y avisos pasan a ser iconos redondos de 38 px (🖥️, 🧭, 📋, los mismos del menú «Más»); el nombre va en la ayuda. Trabajo y avisos lleva el número de avisos en una insignia, que se pone naranja cuando hay una prueba esperando tu respuesta. Siguen siendo movibles. Su texto (también el del menú «Más» del móvil) vive en `data-texto`. El medidor de uso no cambia. Cache `v4-shell-v63`.
 ## 2026-12-15 — Tablas del chat como imagen o para Excel, letra del chat y asas con solo el signo
 
 - Cada tabla del chat tiene, arriba a la derecha (al pasar el ratón; siempre en pantallas táctiles), «📷» y «⧉ Excel». 📷 copia la tabla como imagen PNG con estilo de informe (fondo blanco, cabecera gris, cebra), entera aunque tenga scroll y a doble resolución; si el navegador no deja copiar imágenes, la descarga como .png. ⧉ Excel copia HTML y texto con tabuladores: cada dato cae en su celda. Probado dentro del Centro de control (WebView2): la imagen llega al portapapeles de Windows. `public/tablas.js`; la imagen se dibuja en un canvas, sin librerías. Los botones no entran en «Copiar este mensaje».

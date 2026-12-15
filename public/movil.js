@@ -82,7 +82,8 @@
     $m('#nav-mas').classList.toggle('avisa', atencion);
     const copia = $m('#mas-trabajo');
     copia.classList.toggle('needs-attention', atencion);
-    copia.lastChild.textContent = trabajo.textContent.trim() || 'Trabajo y avisos';
+    // El boton flotante ya es solo un icono: su texto vive en data-texto.
+    copia.lastChild.textContent = trabajo.dataset.texto || 'Trabajo y avisos';
   };
   new MutationObserver(reflejar).observe(trabajo, { attributes: true, childList: true, characterData: true, subtree: true });
   reflejar();

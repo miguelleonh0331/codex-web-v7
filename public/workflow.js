@@ -113,8 +113,16 @@ async function refreshWorkflow() {
     banner.hidden = !attention.length;
     banner.classList.toggle('needs-attention', attention.length > 0);
     banner.textContent = attention.length ? `🟠 ${attention.length} prueba(s) necesitan tu respuesta — abrir bandeja` : '';
-    $('#work-open').textContent = attention.length ? `🟠 Necesita tu prueba (${attention.length})` : 'Trabajo y avisos' + (data.notices.length ? ` (${data.notices.length})` : '');
-    $('#work-open').classList.toggle('needs-attention', attention.length > 0);
+    // El boton flotante es un icono: el texto va en title/aria-label (y en
+    // data-texto, que movil.js copia al menu «Más»); el numero, en una insignia.
+    const trabajo = $('#work-open');
+    const textoTrabajo = attention.length ? `🟠 Necesita tu prueba (${attention.length})` : 'Trabajo y avisos' + (data.notices.length ? ` (${data.notices.length})` : '');
+    const cuenta = attention.length || data.notices.length;
+    trabajo.innerHTML = `<span aria-hidden="true">📋</span>${cuenta ? `<b class="insignia" aria-hidden="true">${cuenta}</b>` : ''}`;
+    trabajo.title = `${textoTrabajo} · Arrástralo para moverlo · clic derecho: devolverlo a su sitio`;   // como en botonesMovibles (app.js)
+    trabajo.setAttribute('aria-label', textoTrabajo);
+    trabajo.dataset.texto = textoTrabajo;
+    trabajo.classList.toggle('needs-attention', attention.length > 0);
     for (const n of data.notices) {
       if (!workSeen.has(n.id)) { workSeen.add(n.id); if (n.kind === 'attention') sonar('error'); }
     }

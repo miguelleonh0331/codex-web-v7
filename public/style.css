@@ -2026,3 +2026,10 @@ body.con-cli .editor-modo{top:var(--cli-alto)}
 .tabla-acciones button:hover{border-color:var(--accent)}
 .tabla-acciones button.hecho{border-color:var(--ok,#2bd4a0);color:var(--ok,#2bd4a0)}
 .tabla-acciones button.mal{border-color:var(--mal);color:var(--mal)}
+
+/* Botones flotantes Sistema, Orquestador y Trabajo y avisos: iconos redondos.
+   El nombre va en title; «Trabajo y avisos» lleva el numero en una insignia. */
+.work-open.icono{width:38px;height:38px;padding:0;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:1.05rem;line-height:1;position:relative}
+.work-open.icono .insignia{position:absolute;top:-5px;right:-5px;min-width:17px;height:17px;padding:0 4px;border-radius:9px;background:#6197dc;color:#fff;font-size:.62rem;font-weight:700;line-height:17px;text-align:center;box-shadow:0 0 0 2px var(--bg,#080a0d)}
+.work-open.icono.needs-attention .insignia{background:#f4ae32;color:#1a1200}
+.work-actions{align-items:center}
