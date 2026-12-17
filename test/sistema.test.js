@@ -10,6 +10,8 @@ const { Sistema, LanzadorSystemd, LanzadorDirecto, esLimiteDeCuota } = require('
 const sistemaHttp = require('../src/sistema-http');
 
 const FAKE = path.join(__dirname, 'fake-sistema-cli.js');
+// Carpeta de trabajo del chat de sistema: la raiz del disco.
+const RAIZ = process.platform === 'win32' ? `${process.env.SystemDrive || 'C:'}\\` : '/';
 const pausa = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function esperar(cond, ms = 15000, que = 'condicion') {
@@ -133,7 +135,7 @@ test('Codex: esfuerzo por -c, comandos con codigo de salida y reanudacion del hi
   const a1 = JSON.parse(fs.readFileSync(path.join(e.dir, 'sistema', 'chats', chat.id, 'codex', 'args-1.json'), 'utf8')).args;
   assert.equal(a1[0], 'exec');
   assert.ok(a1.includes('--dangerously-bypass-approvals-and-sandbox'));
-  assert.equal(a1[a1.indexOf('-C') + 1], '/');
+  assert.equal(a1[a1.indexOf('-C') + 1], RAIZ);
   assert.equal(a1[a1.indexOf('-c') + 1], 'model_reasoning_effort="high"');
   assert.match(a1.at(-1), /administrador autonomo/);
 
@@ -141,7 +143,41 @@ test('Codex: esfuerzo por -c, comandos con codigo de salida y reanudacion del hi
   await esperar(() => s.turnos(chat.id).length === 2 && terminado(s, chat.id)(), 15000, 'segundo turno codex');
   const a2 = JSON.parse(fs.readFileSync(path.join(e.dir, 'sistema', 'chats', chat.id, 'codex', 'args-2.json'), 'utf8')).args;
   assert.deepEqual(a2.slice(0, 3), ['exec', 'resume', 'th-cx']);
+  // «exec resume» no admite -C (codex-cli 0.174 lo rechaza): la carpeta va por cwd.
+  assert.ok(!a2.includes('-C'), 'resume no debe llevar -C');
   assert.equal(a2.at(-1), 'sigue');
+});
+
+test('Adjuntos: se guardan en el chat, van en el prompt y las imagenes a Codex con --image', async (t) => {
+  const e = entorno(t);
+  e.cred('codex', e.cfg.sessionDirCodex, { cuenta: 'cx', modo: 'ok' });
+  const s = e.nuevo();
+  const chat = s.crearChat({ proveedor: 'codex' });
+  const img = s.guardarAdjunto(chat.id, 'captura.png', Buffer.from('png'));
+  const txt = s.guardarAdjunto(chat.id, 'notas.txt', Buffer.from('hola'));
+  assert.ok(img.esImagen && !txt.esImagen);
+  assert.equal(path.dirname(img.ruta), path.join(e.dir, 'sistema', 'chats', chat.id, 'adjuntos'));
+  // Un nombre que no es de este chat, o con ruta, no se acepta.
+  assert.equal(s.rutaAdjunto(chat.id, '../v4.db'), null);
+  assert.equal(s.rutaAdjunto(chat.id, 'no-existe.png'), null);
+  assert.throws(() => s.guardarAdjunto(chat.id, 'vacio.txt', Buffer.alloc(0)), /vacio/);
+
+  await s.enviar(chat.id, 'mira esto', [img.nombre, txt.nombre, '../v4.db']);
+  await esperar(terminado(s, chat.id), 15000, 'turno con adjuntos');
+  const visible = s.mensajes(chat.id)[0].texto;
+  assert.match(visible, /^mira esto\n\n📎 /);
+  assert.ok(visible.includes(img.nombre) && visible.includes(txt.nombre) && !visible.includes('v4.db'));
+  const a1 = JSON.parse(fs.readFileSync(path.join(e.dir, 'sistema', 'chats', chat.id, 'codex', 'args-1.json'), 'utf8')).args;
+  assert.ok(a1.includes(`--image=${img.ruta}`), 'la imagen va con --image');
+  assert.ok(!a1.some((x) => x.startsWith('--image=') && x.endsWith('.txt')));
+  assert.ok(a1.at(-1).includes(`- ${img.ruta}`) && a1.at(-1).includes(`- ${txt.ruta}`));
+
+  // Solo adjuntos, sin texto, tambien se envia.
+  await s.enviar(chat.id, '', [img.nombre]);
+  await esperar(() => s.turnos(chat.id).length === 2 && terminado(s, chat.id)(), 15000, 'turno solo adjunto');
+  const a2 = JSON.parse(fs.readFileSync(path.join(e.dir, 'sistema', 'chats', chat.id, 'codex', 'args-2.json'), 'utf8')).args;
+  assert.ok(a2.includes(`--image=${img.ruta}`) && !a2.includes('-C'));
+  await assert.rejects(s.enviar(chat.id, '', []), /vacio/);
 });
 
 test('Sin cuota: cambia sola a la siguiente cuenta y conserva el hilo', async (t) => {
@@ -291,6 +327,22 @@ test('HTTP: rutas del chat de sistema', async (t) => {
   assert.deepEqual(est.data.mensajes, []);
   assert.equal((await api('/api/sistema/registro?dia=mal')).status, 400);
   assert.ok((await api('/api/sistema/registro')).data.entradas.length >= 1);
+
+  // Adjuntos: subida en crudo con nombre saneado, y descarga para la miniatura.
+  const sube = await fetch(`${base}/api/sistema/chats/${id}/adjuntos`, {
+    method: 'POST', body: Buffer.from('PNGDATA'),
+    headers: { 'x-v4-filename': encodeURIComponent('../mi captura?.png'), 'content-type': 'application/octet-stream' }
+  });
+  assert.equal(sube.status, 201);
+  const adj = await sube.json();
+  assert.match(adj.nombre, /^\d{14}-mi captura_\.png$/);
+  assert.ok(adj.esImagen);
+  const baja = await fetch(`${base}/api/sistema/chats/${id}/adjuntos/${encodeURIComponent(adj.nombre)}`);
+  assert.equal(baja.status, 200);
+  assert.equal(baja.headers.get('content-type'), 'image/png');
+  assert.equal(await baja.text(), 'PNGDATA');
+  assert.equal((await fetch(`${base}/api/sistema/chats/${id}/adjuntos/${encodeURIComponent('..%2Fv4.db')}`)).status, 404);
+  assert.equal((await fetch(`${base}/api/sistema/chats/${id}/adjuntos`, { method: 'POST', body: '' })).status, 400);
 });
 
 test('Deteccion de falta de cuota', () => {

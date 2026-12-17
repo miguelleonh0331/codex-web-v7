@@ -111,6 +111,10 @@ const ESFUERZOS_CLAUDE = ['low', 'medium', 'high', 'xhigh', 'max'];
 const MAX_SALIDA = 20000;          // caracteres de salida guardados por accion
 const MAX_INTENTOS = 6;            // cambios de cuenta por mensaje, como mucho
 const INSTALACION = 'instalacion';
+// Encabezado de la lista de archivos adjuntos dentro del prompt (tambien sirve
+// para recuperar las imagenes al reintentar con otra cuenta).
+const MARCA_ADJUNTOS = 'Archivos adjuntos (abrelos con tu herramienta de lectura):';
+const EXT_IMAGEN = /\.(png|jpe?g|gif|webp|bmp)$/i;
 
 const ahora = () => new Date().toISOString();
 const recortar = (s, n = MAX_SALIDA) => {
@@ -428,17 +432,63 @@ class Sistema {
   // ------------------------------------------------------------- turnos
 
   /** El usuario escribe: se guarda el mensaje y se lanza el agente. */
-  async enviar(chatId, texto) {
+  /**
+   * `adjuntos`: nombres de archivos ya subidos a este chat (guardarAdjunto).
+   * Solo se aceptan los que existen en la carpeta de adjuntos del propio chat:
+   * la ruta la pone el servidor, nunca el navegador.
+   */
+  async enviar(chatId, texto, adjuntos = []) {
     const chat = this.getChat(chatId);
     if (!chat) throw Object.assign(new Error('chat no encontrado'), { http: 404 });
     if (chat.archived) throw Object.assign(new Error('el chat esta archivado'), { http: 409 });
     const limpio = String(texto || '').trim();
-    if (!limpio) throw Object.assign(new Error('mensaje vacio'), { http: 400 });
+    const archivos = (Array.isArray(adjuntos) ? adjuntos : []).slice(0, 20)
+      .map((n) => this.rutaAdjunto(chatId, n)).filter(Boolean);
+    if (!limpio && !archivos.length) throw Object.assign(new Error('mensaje vacio'), { http: 400 });
     if (this.turnoActivo(chatId)) throw Object.assign(new Error('el agente ya esta trabajando en este chat; espera o detenlo'), { http: 409 });
-    const msg = this._mensaje(chatId, 'usuario', limpio, null);
+    const visible = archivos.length
+      ? `${limpio}${limpio ? '\n\n' : ''}📎 ${archivos.map((r) => path.basename(r)).join(' · ')}` : limpio;
+    const prompt = archivos.length
+      ? `${limpio || 'Revisa los archivos adjuntos.'}\n\n${MARCA_ADJUNTOS}\n${archivos.map((r) => `- ${r}`).join('\n')}` : limpio;
+    const msg = this._mensaje(chatId, 'usuario', visible, null);
     this.db.prepare('UPDATE sistema_chats SET updated_at=? WHERE id=?').run(ahora(), chatId);
-    const turno = await this._lanzar(chat, limpio, { intento: 1, probadas: [] });
+    const turno = await this._lanzar(chat, prompt, { intento: 1, probadas: [] });
     return { mensaje: msg, turno };
+  }
+
+  _dirAdjuntos(chatId) { return path.join(this._dirChat(chatId), 'adjuntos'); }
+
+  /** Guarda un archivo subido al chat; el nombre ya viene saneado. */
+  guardarAdjunto(chatId, nombre, datos) {
+    if (!this.getChat(chatId)) throw Object.assign(new Error('chat no encontrado'), { http: 404 });
+    if (!datos || !datos.length) throw Object.assign(new Error('archivo vacio'), { http: 400 });
+    const dir = this._dirAdjuntos(chatId);
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const sello = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
+    let final = `${sello}-${nombre}`;
+    for (let n = 1; fs.existsSync(path.join(dir, final)); n++) final = `${sello}-${n}-${nombre}`;
+    const ruta = path.join(dir, final);
+    fs.writeFileSync(ruta, datos, { mode: 0o600 });
+    this._registrar({ tipo: 'adjunto', chat_id: chatId, archivo: final, bytes: datos.length });
+    return { nombre: final, ruta, bytes: datos.length, esImagen: EXT_IMAGEN.test(final) };
+  }
+
+  /** Ruta de un adjunto de este chat, o null si el nombre no es uno suyo. */
+  rutaAdjunto(chatId, nombre) {
+    const n = String(nombre || '');
+    if (!n || n !== path.basename(n) || n.startsWith('.')) return null;
+    const ruta = path.join(this._dirAdjuntos(chatId), n);
+    return fs.existsSync(ruta) && fs.statSync(ruta).isFile() ? ruta : null;
+  }
+
+  /** Imagenes adjuntas que cita un prompt (para pasarlas a Codex con --image). */
+  _imagenesDe(chat, prompt) {
+    const i = String(prompt).indexOf(MARCA_ADJUNTOS);
+    if (i < 0) return [];
+    const dir = this._dirAdjuntos(chat.id);
+    return String(prompt).slice(i).split('\n')
+      .map((l) => (l.startsWith('- ') ? l.slice(2).trim() : ''))
+      .filter((r) => r && path.dirname(r) === dir && EXT_IMAGEN.test(r) && fs.existsSync(r));
   }
 
   async detener(chatId) {
@@ -489,13 +539,21 @@ class Sistema {
     if (!b) throw new Error(proveedores.PROVEEDORES[prov].faltaBinario);
     const sesion = prov === 'codex' ? chat.sesion_codex : chat.sesion_claude;
     const sistema = this._promptSistema();
+    // Carpeta de trabajo del turno: la raiz del disco (el administrador no
+    // pertenece a ningun proyecto).
+    const raiz = process.platform === 'win32' ? `${process.env.SystemDrive || 'C:'}\\` : '/';
     let args;
     if (prov === 'codex') {
       args = ['exec'];
       if (sesion) args.push('resume', sesion);
-      args.push('--json', '--dangerously-bypass-approvals-and-sandbox', '--skip-git-repo-check', '-C', '/');
+      args.push('--json', '--dangerously-bypass-approvals-and-sandbox', '--skip-git-repo-check');
+      // «exec resume» no admite -C (codex-cli 0.174: "unexpected argument
+      // '-C'"): al reanudar, la carpeta la fija cwd, que es la misma.
+      if (!sesion) args.push('-C', raiz);
       if (chat.modelo) args.push('--model', chat.modelo);
       if (chat.esfuerzo) args.push('-c', `model_reasoning_effort="${chat.esfuerzo}"`);
+      // Las imagenes adjuntas van tambien como imagen (Codex las ve, no solo la ruta).
+      for (const img of this._imagenesDe(chat, prompt)) args.push(`--image=${img}`);
       args.push(sesion ? prompt : `${sistema}\n\n---\n\n${prompt}`);
     } else {
       args = ['-p', prompt, '--output-format', 'stream-json', '--verbose',
@@ -518,7 +576,7 @@ class Sistema {
     if (prov === 'codex') env.CODEX_HOME = dirs.codex;
     else env.CLAUDE_CONFIG_DIR = dirs.claude;
     if (process.platform === 'win32') Object.assign(env, { SystemRoot: process.env.SystemRoot, TEMP: process.env.TEMP, TMP: process.env.TMP });
-    return { bin: b.bin, args: [...b.pre, ...args], env, cwd: process.platform === 'win32' ? os.tmpdir() : '/' };
+    return { bin: b.bin, args: [...b.pre, ...args], env, cwd: raiz };
   }
 
   /** Elige la cuenta, instala su credencial en el chat y lanza el turno. */

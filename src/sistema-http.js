@@ -9,12 +9,43 @@
  *   POST   /api/sistema/chats                    crear {titulo,proveedor,modelo,esfuerzo,cuentaId,autoCuenta}
  *   GET    /api/sistema/chats/:id[?desdeMensaje&desdeAccion]   estado para sondeo
  *   PATCH  /api/sistema/chats/:id                cambiar titulo/proveedor/modelo/esfuerzo/cuenta/archivar
- *   POST   /api/sistema/chats/:id/mensaje        {texto}
+ *   POST   /api/sistema/chats/:id/mensaje        {texto, adjuntos:[nombre…]}
+ *   POST   /api/sistema/chats/:id/adjuntos       archivo en crudo, cabecera x-v4-filename
+ *   GET    /api/sistema/chats/:id/adjuntos/:nombre
  *   POST   /api/sistema/chats/:id/detener
  *   GET    /api/sistema/chats/:id/turnos
  *   GET    /api/sistema/turnos/:id/salida        salida cruda del CLI (JSONL)
  *   GET    /api/sistema/registro[?dia=AAAA-MM-DD&limite=N]
  */
+const fs = require('node:fs');
+const path = require('node:path');
+
+const MAX_ADJUNTO = 50 * 1048576;
+
+/** Sin rutas ni caracteres raros: el nombre del navegador nunca se usa tal cual. */
+function nombreSeguro(bruto) {
+  const base = path.basename(String(bruto || 'archivo')).replace(/[\x00-\x1f]/g, '');
+  const limpio = base.replace(/[^\w.\- ]+/g, '_').replace(/^\.+/, '').trim();
+  return (limpio || 'archivo').slice(0, 120);
+}
+
+function leerBinario(req, maxBytes) {
+  return new Promise((resolve, reject) => {
+    const trozos = [];
+    let total = 0;
+    req.on('data', (c) => {
+      total += c.length;
+      if (total > maxBytes) { reject(Object.assign(new Error(`el archivo supera ${Math.round(maxBytes / 1048576)} MB`), { http: 413 })); req.destroy(); return; }
+      trozos.push(c);
+    });
+    req.on('end', () => resolve(Buffer.concat(trozos)));
+    req.on('error', reject);
+  });
+}
+
+const TIPOS = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.bmp': 'image/bmp', '.pdf': 'application/pdf', '.txt': 'text/plain; charset=utf-8' };
+const tipoArchivo = (r) => TIPOS[path.extname(r).toLowerCase()] || 'application/octet-stream';
+
 function crear(sistema) {
   return async function user({ req, res, url, readBody, json }) {
     const p = url.pathname;
@@ -52,6 +83,22 @@ function crear(sistema) {
         res.end(crudo);
         return true;
       }
+      // Adjuntos: el archivo llega en crudo (cabecera x-v4-filename), como en
+      // el chat de los especialistas, y se guarda en la carpeta del chat.
+      mm = p.match(/^\/api\/sistema\/chats\/([A-Za-z0-9-]+)\/adjuntos(?:\/([^/]+))?$/);
+      if (mm && m === 'POST' && !mm[2]) {
+        const nombre = nombreSeguro(decodeURIComponent(req.headers['x-v4-filename'] || 'archivo'));
+        const datos = await leerBinario(req, MAX_ADJUNTO);
+        json(res, 201, sistema.guardarAdjunto(mm[1], nombre, datos));
+        return true;
+      }
+      if (mm && m === 'GET' && mm[2]) {
+        const ruta = sistema.rutaAdjunto(mm[1], decodeURIComponent(mm[2]));
+        if (!ruta) { json(res, 404, { error: 'adjunto no encontrado' }); return true; }
+        res.writeHead(200, { 'content-type': tipoArchivo(ruta), 'cache-control': 'private, max-age=3600', 'x-content-type-options': 'nosniff' });
+        fs.createReadStream(ruta).pipe(res);
+        return true;
+      }
       mm = p.match(/^\/api\/sistema\/chats\/([A-Za-z0-9-]+)(?:\/(mensaje|detener|turnos))?$/);
       if (!mm) { json(res, 404, { error: 'ruta de sistema desconocida' }); return true; }
       const [, id, accion] = mm;
@@ -70,7 +117,7 @@ function crear(sistema) {
       }
       if (accion === 'mensaje' && m === 'POST') {
         const b = await readBody(req);
-        json(res, 202, await sistema.enviar(id, b.texto));
+        json(res, 202, await sistema.enviar(id, b.texto, b.adjuntos));
         return true;
       }
       if (accion === 'detener' && m === 'POST') {

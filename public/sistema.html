@@ -76,6 +76,19 @@ main{flex:1;display:flex;flex-direction:column;min-width:0}
 .compositor textarea{flex:1;min-height:64px;max-height:260px;resize:vertical}
 .compositor button{align-self:stretch;min-width:110px;color:#06101f;background:#2bd4a0;border-color:#2bd4a0}
 .compositor button:hover{background:#5fe3bb}
+.compositor #adjuntar{min-width:46px;padding:0;font-size:18px;color:#e6e9ef;background:#1c2029;border-color:#2e3442}
+.compositor #adjuntar:hover{background:#232835}
+.adjuntos-pend{display:flex;flex-wrap:wrap;gap:6px;padding:8px 14px 0;border-top:1px solid #262b36;background:#151821}
+.adjuntos-pend[hidden]{display:none}
+.adj{display:flex;align-items:center;gap:6px;max-width:280px;padding:3px 4px 3px 3px;background:#1c2029;border:1px solid #2e3442;border-radius:8px;font-size:12px}
+.adj img{width:34px;height:34px;object-fit:cover;border-radius:5px}
+.adj .ico{width:34px;text-align:center;font-size:18px}
+.adj .n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#aab2c3}
+.adj.subiendo{opacity:.6}
+.adj button{padding:0 7px;border:0;background:none;color:#8b93a7}
+.adj button:hover{color:#ff6b6b;background:none}
+.miniaturas{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.miniaturas img{max-width:220px;max-height:160px;border:1px solid #2e3442;border-radius:6px;display:block}
 table{border-collapse:collapse;width:100%;font-size:12px}
 th,td{text-align:left;padding:5px 8px;border-bottom:1px solid #262b36;vertical-align:top;overflow-wrap:anywhere}
 th{color:#8b93a7;font-weight:normal;white-space:nowrap}
@@ -170,8 +183,11 @@ pre,code,.cmd,.accion summary,.accion pre,.terminal-icon,.titlebar .icono,.secti
     <div id="flujo"><div class="vacio">Crea un chat para empezar.</div></div>
     <div id="registro" hidden></div>
     <div class="estado" id="estado"></div>
+    <div id="adjuntos-pend" class="adjuntos-pend" hidden></div>
     <div class="compositor">
-      <textarea id="texto" placeholder="Pide lo que necesites en el servidor. Enter envía · Mayús+Enter salta de línea."></textarea>
+      <button id="adjuntar" type="button" title="Adjuntar archivos o imágenes (también puedes pegarlas con Ctrl+V o arrastrarlas)" aria-label="Adjuntar">📎</button>
+      <input type="file" id="archivo" multiple hidden>
+      <textarea id="texto" placeholder="Pide lo que necesites en el servidor. Enter envía · Mayús+Enter salta de línea · Ctrl+V pega imágenes."></textarea>
       <button id="enviar">Enviar</button>
     </div>
   </main>

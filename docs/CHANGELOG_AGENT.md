@@ -1,5 +1,10 @@
 # Cambios de agentes
 
+## 2026-12-17 — Chat de sistema: Codex reanuda sin error y se pueden adjuntar imágenes
+
+- Codex en el chat de sistema: desde el segundo mensaje todo turno fallaba con «unexpected argument '-C' found» (codex-cli 0.174 no admite `-C` en `exec resume`). Es el mismo arreglo que el de los especialistas del 15/12, que no llegó a `src/sistema.js`: `-C` va solo al abrir la conversación y la carpeta la fija `cwd`, ahora la raíz del disco también en Windows (antes, la carpeta temporal).
+- Adjuntos en el chat de sistema: botón 📎, pegar con Ctrl+V (capturas) o arrastrar sobre el cuadro de escribir. Se suben en cuanto se eligen (`POST /api/sistema/chats/:id/adjuntos`, cabecera `x-v4-filename`, hasta 50 MB) a `sistema/chats/<id>/adjuntos/`; sin chat abierto, el primero crea uno. Al enviar viajan solo los nombres y el servidor solo acepta archivos de la carpeta de ese chat. El prompt lista sus rutas; a Codex las imágenes van además con `--image`. El mensaje muestra «📎 nombres» y miniaturas de las imágenes. Se puede enviar solo con adjuntos.
+- Cache `v4-shell-v65`. Pruebas en `test/sistema.test.js`.
 ## 2026-12-15 — Orquestador: cerrar tareas olvidadas en revisión
 
 - La sección «mantenimiento://» del Orquestador solo ofrecía cerrar tareas con error, esperando tu prueba o bloqueadas. Ahora también las que llevan más de 30 minutos sin cambios «en revisión» o «interrumpidas»: Jefe Maestro no las validó, no dejaron aviso y solo inflaban «Tareas abiertas» (en madre había 5 desde el 12/12). La fila dice «en revisión sin cerrar · sin cambios desde …». Cerrar es la misma cancelación de siempre (cascada a subtareas, conserva el historial).

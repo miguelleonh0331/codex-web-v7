@@ -111,6 +111,15 @@ function cambiarBorrador(campos) {
   pintarSelectores();
 }
 
+// Sin chat abierto, el primer mensaje o el primer adjunto crea uno. Si llegan
+// varios a la vez (pegar dos imágenes), comparten el mismo chat nuevo.
+let creandoChat = null;
+async function asegurarChat() {
+  if (estado.chat) return;
+  creandoChat = creandoChat || nuevoChat({ enfocar: false }).finally(() => { creandoChat = null; });
+  await creandoChat;
+}
+
 async function nuevoChat({ enfocar = true } = {}) {
   const b = borrador();
   const chat = await api('/api/sistema/chats', {
@@ -234,7 +243,8 @@ function pintarFlujo() {
       const quien = it.m.rol === 'usuario' ? 'Tú' : it.m.rol === 'agente' ? 'Agente' : 'Sistema';
       flujo.append(el('div', { class: 'msg ' + it.m.rol },
         el('div', { class: 'quien', text: `${quien} · ${hora(it.m.created_at)}` }),
-        el('div', { class: 'texto', text: it.m.texto })));
+        el('div', { class: 'texto', text: it.m.texto }),
+        it.m.rol === 'usuario' ? miniaturas(it.m.texto) : null));
     } else {
       const b = bloqueAccion(it.a);
       if (b.tagName === 'DETAILS') { b.dataset.id = String(it.a.id); if (abiertos.has(String(it.a.id))) b.open = true; }
@@ -295,16 +305,72 @@ function programar() {
 
 async function enviar() {
   const texto = $('#texto').value.trim();
-  if (!texto) return;
+  if (adjuntos.some((a) => a.subiendo)) return aviso('Espera a que terminen de subir los archivos.');
+  const listos = adjuntos.filter((a) => a.nombre);
+  if (!texto && !listos.length) return;
   $('#enviar').disabled = true;
   try {
     // Sin chat abierto, el primer mensaje crea uno con lo escogido arriba.
-    if (!estado.chat) await nuevoChat({ enfocar: false });
-    await api(`/api/sistema/chats/${estado.chat.id}/mensaje`, { method: 'POST', body: { texto } });
+    await asegurarChat();
+    await api(`/api/sistema/chats/${estado.chat.id}/mensaje`, { method: 'POST', body: { texto, adjuntos: listos.map((a) => a.nombre) } });
     $('#texto').value = '';
+    limpiarAdjuntos();
   } catch (e) { aviso('No se pudo enviar: ' + e.message); }
   await refrescar();
   cargarChats();
+}
+
+// -------------------------------------------------------------- adjuntos
+// Se suben al chat en cuanto se eligen o se pegan; al enviar solo viajan sus
+// nombres. Sin chat abierto, adjuntar crea uno (como el primer mensaje).
+let adjuntos = [];   // {local, nombre, subiendo, esImagen, vista}
+const EXT_IMG = /\.(png|jpe?g|gif|webp|bmp)$/i;
+
+function pintarAdjuntos() {
+  const caja = $('#adjuntos-pend');
+  caja.hidden = !adjuntos.length;
+  caja.replaceChildren(...adjuntos.map((a) => el('span', { class: 'adj' + (a.subiendo ? ' subiendo' : '') },
+    a.vista ? el('img', { src: a.vista, alt: '' }) : el('span', { class: 'ico', text: '📄' }),
+    el('span', { class: 'n', text: a.local + (a.subiendo ? ' · subiendo…' : '') }),
+    el('button', { type: 'button', title: 'Quitar', text: '×', onclick: () => { adjuntos = adjuntos.filter((x) => x !== a); if (a.vista) URL.revokeObjectURL(a.vista); pintarAdjuntos(); } }))));
+}
+function limpiarAdjuntos() {
+  for (const a of adjuntos) if (a.vista) URL.revokeObjectURL(a.vista);
+  adjuntos = []; pintarAdjuntos();
+}
+
+async function subir(archivo) {
+  const local = archivo.name || `captura-${new Date().toISOString().slice(11, 19).replace(/:/g, '')}.png`;
+  const a = { local, subiendo: true, esImagen: /^image\//.test(archivo.type) || EXT_IMG.test(local) };
+  if (a.esImagen) a.vista = URL.createObjectURL(archivo);
+  adjuntos.push(a); pintarAdjuntos();
+  try {
+    await asegurarChat();
+    const res = await fetch(`/api/sistema/chats/${estado.chat.id}/adjuntos`, {
+      method: 'POST', body: archivo,
+      headers: { 'x-v4-token': TOKEN, 'x-v4-filename': encodeURIComponent(local), 'content-type': 'application/octet-stream' }
+    });
+    const d = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(d.error || `HTTP ${res.status}`);
+    a.nombre = d.nombre; a.subiendo = false;
+  } catch (e) {
+    adjuntos = adjuntos.filter((x) => x !== a);
+    aviso(`No se pudo adjuntar ${local}: ${e.message}`);
+  }
+  pintarAdjuntos();
+}
+
+// Miniaturas de las imagenes que llevaba un mensaje («📎 a · b» al final).
+function miniaturas(texto) {
+  const linea = String(texto || '').split('\n').pop();
+  if (!linea.startsWith('📎 ') || !estado.chat) return null;
+  const imgs = linea.slice(3).split(' · ').filter((n) => EXT_IMG.test(n));
+  if (!imgs.length) return null;
+  const q = TOKEN ? '?token=' + encodeURIComponent(TOKEN) : '';
+  return el('div', { class: 'miniaturas' }, ...imgs.map((n) => {
+    const url = `/api/sistema/chats/${estado.chat.id}/adjuntos/${encodeURIComponent(n)}${q}`;
+    return el('a', { href: url, target: '_blank', rel: 'noopener', title: n }, el('img', { src: url, alt: n, loading: 'lazy' }));
+  }));
 }
 
 async function detener() {
@@ -426,6 +492,23 @@ $('#renombrar').onclick = () => {
 };
 $('#archivar').onclick = () => cambiar({ archived: !estado.chat.archived });
 $('#enviar').onclick = enviar;
+$('#adjuntar').onclick = () => $('#archivo').click();
+$('#archivo').onchange = (e) => { for (const f of e.target.files) subir(f); e.target.value = ''; };
+// Pegar una captura (Ctrl+V) la adjunta; el texto se pega como siempre.
+$('#texto').addEventListener('paste', (e) => {
+  const archivos = [...(e.clipboardData?.files || [])];
+  if (!archivos.length) return;
+  e.preventDefault();
+  for (const f of archivos) subir(f);
+});
+// Arrastrar archivos sobre el cuadro de escribir también los adjunta.
+$('#texto').addEventListener('dragover', (e) => { if (e.dataTransfer?.types?.includes('Files')) e.preventDefault(); });
+$('#texto').addEventListener('drop', (e) => {
+  const archivos = [...(e.dataTransfer?.files || [])];
+  if (!archivos.length) return;
+  e.preventDefault();
+  for (const f of archivos) subir(f);
+});
 // Enter envía; Mayús+Enter salta de línea (como el chat principal). Ctrl+Enter también envía.
 // Mientras se compone un carácter con el teclado (acentos, IME), Enter no envía.
 $('#texto').addEventListener('keydown', (e) => {
