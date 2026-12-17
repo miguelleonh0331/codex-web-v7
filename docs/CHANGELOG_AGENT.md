@@ -1,5 +1,17 @@
 # Cambios de agentes
 
+## 2026-12-17 — Especialistas con permisos en su contrato y aviso claro del chat de sistema
+
+- Los especialistas recibían EACCES en rutas de su propio contrato cuando Jefe Maestro las había creado como root con server_exec. Caso real: /opt/at-clientes, entero root:root. La jaula abre el contrato, pero el kernel sigue exigiendo los permisos del usuario del servicio.
+- `src/permisos-contrato.js`: al empezar el turno de un especialista, lo que sea de root dentro de sus rutas de contrato pasa al usuario del servicio, mediante el helper `codex-v7-chief-shell` (`find -uid 0 -exec chown -h`).
+  - Solo cambia lo que es de root, no lo de otros usuarios.
+  - Nunca toca rutas del sistema ni raíces (/, /opt, /etc, /var/lib…).
+  - Una ruta ya revisada no se vuelve a mirar en 10 min.
+  - Queda anotado en el registro del turno.
+- Jefe Maestro recibe además la instrucción de dejar del usuario del servicio lo que cree para los especialistas.
+- Chat de sistema: sin la regla sudo de `--system-chat`, el error era «systemd-run fallo (1): sudo: a password is required». Ahora dice que el chat no está activado en ese servidor y cómo se activa.
+- Pruebas: `test/permisos-contrato.test.js`.
+
 ## 2026-12-17 — Navegador de Sistema: modo «iniciar sesión»
 
 - Google rechaza iniciar sesión («el navegador o la aplicación no son seguros») en un Chrome abierto con puerto de depuración. Botón «🔑 Iniciar sesión»: cierra el Chrome controlado y abre el mismo perfil como un Chrome normal, sin puerto, en accounts.google.com. El usuario entra en sus cuentas y cierra la ventana; las cookies quedan en el perfil y el agente lo vuelve a abrir con control.

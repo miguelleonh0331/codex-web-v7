@@ -172,7 +172,16 @@ class LanzadorSystemd {
     for (const [k, v] of Object.entries(env)) if (v !== undefined && v !== null) a.push('--setenv', `${k}=${v}`);
     a.push('--', ...(this.env ? [this.env] : []), bin, ...args);
     const r = await this._exec(a);
-    if (!r.ok) throw new Error(`systemd-run fallo (${r.codigo}): ${(r.stderr || r.stdout).trim().slice(0, 400)}`);
+    if (!r.ok) {
+      const detalle = (r.stderr || r.stdout).trim();
+      // Sin la regla de --system-chat, sudo pide contraseña: decir qué falta.
+      if (/password is required|contrase.a|a terminal is required|no tty present|not allowed to execute|may not run sudo/i.test(detalle)) {
+        throw new Error('El chat de sistema no está activado en este servidor: el usuario del servicio no tiene sudo sin contraseña. '
+          + 'Se activa reinstalando con «sudo ./install.sh --system-chat» (equivale a dar root a codex-web). '
+          + `Detalle: ${detalle.slice(0, 200)}`);
+      }
+      throw new Error(`systemd-run fallo (${r.codigo}): ${detalle.slice(0, 400)}`);
+    }
     return { unidad, pid: null };
   }
   async vivo(turno) {

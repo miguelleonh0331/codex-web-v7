@@ -5,6 +5,7 @@ const { spawn } = require('node:child_process');
 const proveedores = require('./proveedores');
 const memoria = require('./memoria');
 const jaula = require('./jaula');
+const permisosContrato = require('./permisos-contrato');
 
 /**
  * Protocolo de colaboracion, generado por agente.
@@ -193,6 +194,9 @@ function buildSystemPrompt(agent, cfg) {
     if (agent.esArquitecto) {
       p.push('Eres Jefe Maestro: coordinador autónomo con administración total del servidor. '
         + 'Usa server_exec para comandos como root. No pidas permisos ni remitas al usuario a otros chats. '
+        + 'Lo que crees con server_exec queda de root: las carpetas del proyecto que deban escribir los especialistas '
+        + `déjalas del usuario del servicio (chown -R ${(() => { try { return require('node:os').userInfo().username; } catch { return 'del servicio'; } })()} <ruta>); `
+        + 'sus turnos, de todos modos, pasan a ese usuario lo que sea de root dentro de su contrato. '
         + 'Crea especialistas y contratos, asigna tareas con dependencias, valida y entrega el resultado. '
         + 'Las tareas en estado «plan» esperan a que el usuario apruebe su plan: no las ejecutes ni hagas su trabajo por otra vía. '
         + 'En tareas grandes o arriesgadas puedes pedir planPrimero en task_create.');
@@ -314,6 +318,13 @@ function runTurn(cfg, agent, turn, rutaLog, onEvento, onProceso) {
           agent.workspace, agent.home,
           agent.project.session_dir
         ];
+        // La jaula abre el contrato, pero el kernel exige ademas que el disco
+        // sea del usuario del servicio: lo que Jefe Maestro creo como root
+        // dentro del contrato pasa a ser suyo (permisos-contrato.js).
+        try {
+          const avisos = permisosContrato.reparar(agent.contract ? agent.contract.rutas_escritura : []);
+          if (avisos.length && rutaLog) fs.appendFileSync(rutaLog, `\n==== permisos del contrato ====\n${avisos.join('\n')}\n`);
+        } catch { /* revisar permisos nunca tumba el turno */ }
         // /tmp PROPIO del agente, no el compartido de todo el sistema. Se
         // recrea en cada turno: el CLI deja ahi bloqueos y ficheros de
         // trabajo que no tienen por que sobrevivir al turno anterior, y
