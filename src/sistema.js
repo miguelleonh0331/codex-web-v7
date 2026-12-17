@@ -36,6 +36,7 @@ const crypto = require('node:crypto');
 const { spawn, execFile } = require('node:child_process');
 
 const proveedores = require('./proveedores');
+const navegador = require('./navegador');
 const { cuandoVuelve } = require('./cuota');
 
 const SCHEMA = `
@@ -284,7 +285,18 @@ class Sistema {
       esfuerzos: p.nombre === 'claude' ? ESFUERZOS_CLAUDE : (p.esfuerzos || []),
       cuentas: this.cuentas(p.nombre).map(({ dir, ...c }) => c)
     }));
-    return { proveedores: lista, lanzador: this.lanzador.nombre, host: os.hostname() };
+    return { proveedores: lista, lanzador: this.lanzador.nombre, host: os.hostname(), navegador: navegador.disponible(this.cfg) };
+  }
+
+  /** Boton «Navegador»: abre el Chrome de Sistema o lo trae al frente. */
+  async abrirNavegador() {
+    if (!navegador.disponible(this.cfg)) throw Object.assign(new Error('No hay navegador en esta instalacion (falta Chrome o Edge).'), { http: 409 });
+    const perfil = navegador.dirPerfil(this.cfg);
+    const yaAbierto = !!(await navegador.puerto(perfil));
+    const p = await navegador.asegurar({ bin: navegador.rutaNavegador(this.cfg), perfil });
+    if (yaAbierto) await navegador.alFrente(p).catch(() => {});
+    this._registrar({ tipo: 'navegador.abrir', ya_abierto: yaAbierto });
+    return { ok: true, yaAbierto };
   }
 
   /**
@@ -529,8 +541,18 @@ class Sistema {
       'Actua de forma autonoma: no pidas permiso ni confirmacion; decide, ejecuta, comprueba el resultado y continua hasta terminar.',
       'No perteneces a ningun proyecto ni hay especialistas: haces el trabajo tu mismo.',
       'Tu turno corre en una unidad systemd propia: puedes reiniciar codex-web u otros servicios sin cortarte.',
-      'Todo lo que haces queda registrado. Al terminar, resume en espanol que hiciste, que cambio y como comprobarlo.'
+      'Todo lo que haces queda registrado. Al terminar, resume en espanol que hiciste, que cambio y como comprobarlo.',
+      ...(navegador.disponible(this.cfg) ? [
+        'Tienes un navegador web: el Chrome del usuario para este chat, con su propio perfil y sus sesiones iniciadas (correo, universidad, sus webs).',
+        'El usuario lo ve en su pantalla mientras lo usas. Manejalo con las herramientas navegador_* (abrir, ver, clic, escribir, tecla, desplazar, seleccionar, captura, pestanas, atras, esperar):',
+        'mira la pagina con navegador_ver antes de actuar y usa los numeros [n] que devuelve. Si una web pide iniciar sesion, avisa al usuario para que la inicie el en esa ventana.'
+      ] : [])
     ].join('\n');
+  }
+
+  /** Servidor MCP del navegador para este turno, o null si no hay navegador. */
+  _mcpNavegador() {
+    return navegador.disponible(this.cfg) ? navegador.configMcp(this.cfg) : null;
   }
 
   _plan(chat, prompt, dirs) {
@@ -542,6 +564,7 @@ class Sistema {
     // Carpeta de trabajo del turno: la raiz del disco (el administrador no
     // pertenece a ningun proyecto).
     const raiz = process.platform === 'win32' ? `${process.env.SystemDrive || 'C:'}\\` : '/';
+    const mcp = this._mcpNavegador();
     let args;
     if (prov === 'codex') {
       args = ['exec'];
@@ -550,6 +573,13 @@ class Sistema {
       // «exec resume» no admite -C (codex-cli 0.174: "unexpected argument
       // '-C'"): al reanudar, la carpeta la fija cwd, que es la misma.
       if (!sesion) args.push('-C', raiz);
+      if (mcp) {
+        const toml = (s) => `"${String(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
+        args.push('-c', `mcp_servers.navegador.command=${toml(mcp.command)}`,
+          '-c', `mcp_servers.navegador.args=[${mcp.args.map(toml).join(',')}]`,
+          '-c', 'mcp_servers.navegador.tool_timeout_sec=120',
+          ...Object.entries(mcp.env).flatMap(([k, v]) => ['-c', `mcp_servers.navegador.env.${k}=${toml(v)}`]));
+      }
       if (chat.modelo) args.push('--model', chat.modelo);
       if (chat.esfuerzo) args.push('-c', `model_reasoning_effort="${chat.esfuerzo}"`);
       // Las imagenes adjuntas van tambien como imagen (Codex las ve, no solo la ruta).
@@ -561,6 +591,11 @@ class Sistema {
       if (chat.modelo) args.push('--model', chat.modelo);
       if (chat.esfuerzo) args.push('--effort', chat.esfuerzo);
       if (sesion) args.push('--resume', sesion);
+      if (mcp) {
+        const archivo = path.join(dirs.claude, 'mcp-navegador.json');
+        fs.writeFileSync(archivo, JSON.stringify({ mcpServers: { navegador: mcp } }, null, 2), { mode: 0o600 });
+        args.push('--mcp-config', archivo);
+      }
     }
     const nodeDir = path.dirname(process.execPath);
     const PATH = [nodeDir, '/usr/local/sbin', '/usr/local/bin', '/usr/sbin', '/usr/bin', '/sbin', '/bin']

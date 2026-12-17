@@ -16,6 +16,7 @@
  *   GET    /api/sistema/chats/:id/turnos
  *   GET    /api/sistema/turnos/:id/salida        salida cruda del CLI (JSONL)
  *   GET    /api/sistema/registro[?dia=AAAA-MM-DD&limite=N]
+ *   POST   /api/sistema/navegador/abrir          abre el Chrome de Sistema o lo trae al frente
  */
 const fs = require('node:fs');
 const path = require('node:path');
@@ -73,6 +74,10 @@ function crear(sistema) {
           titulo: b.titulo, proveedor: b.proveedor || undefined, modelo: b.modelo || null,
           esfuerzo: b.esfuerzo || null, cuentaId: b.cuentaId || undefined, autoCuenta: b.autoCuenta !== false
         }));
+        return true;
+      }
+      if (p === '/api/sistema/navegador/abrir' && m === 'POST') {
+        json(res, 200, await sistema.abrirNavegador());
         return true;
       }
       let mm = p.match(/^\/api\/sistema\/turnos\/(\d+)\/salida$/);

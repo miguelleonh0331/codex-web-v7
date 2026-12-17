@@ -492,6 +492,15 @@ $('#renombrar').onclick = () => {
 };
 $('#archivar').onclick = () => cambiar({ archived: !estado.chat.archived });
 $('#enviar').onclick = enviar;
+// Navegador del agente: un Chrome con perfil propio en el escritorio de este
+// equipo. El botón lo abre o lo trae al frente (para iniciar sesión, mirar o usarlo).
+$('#navegador').onclick = async () => {
+  const b = $('#navegador');
+  b.disabled = true;
+  try { await api('/api/sistema/navegador/abrir', { method: 'POST' }); }
+  catch (e) { aviso('No se pudo abrir el navegador: ' + e.message); }
+  finally { b.disabled = false; }
+};
 $('#adjuntar').onclick = () => $('#archivo').click();
 $('#archivo').onchange = (e) => { for (const f of e.target.files) subir(f); e.target.value = ''; };
 // Pegar una captura (Ctrl+V) la adjunta; el texto se pega como siempre.
@@ -531,6 +540,7 @@ setInterval(() => { if (estado.activo) pintarEstado(); }, 1000);
   try {
     estado.opciones = await api('/api/sistema/opciones');
     $('#host').textContent = '· ' + estado.opciones.host;
+    $('#navegador').hidden = !estado.opciones.navegador;
     await cargarChats();
     if (estado.chatId && !estado.chats.some((c) => c.id === estado.chatId)) estado.chatId = estado.chats[0] ? estado.chats[0].id : null;
     if (!estado.chatId && estado.chats[0]) estado.chatId = estado.chats[0].id;

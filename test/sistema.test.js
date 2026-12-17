@@ -28,7 +28,9 @@ function entorno(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sistema-'));
   const cfg = {
     dataDir: dir, sessionDir: path.join(dir, 'session'), sessionDirCodex: path.join(dir, 'session-codex'),
-    zonaHoraria: 'America/Lima', claudeBin: '/no-existe', codexBin: '/no-existe'
+    zonaHoraria: 'America/Lima', claudeBin: '/no-existe', codexBin: '/no-existe',
+    // Sin navegador salvo en su prueba: el equipo de pruebas puede tener Chrome.
+    navegador: false
   };
   const store = new Store(path.join(dir, 'v4.db'));
   const cred = (proveedor, d, datos) => {
@@ -178,6 +180,41 @@ test('Adjuntos: se guardan en el chat, van en el prompt y las imagenes a Codex c
   const a2 = JSON.parse(fs.readFileSync(path.join(e.dir, 'sistema', 'chats', chat.id, 'codex', 'args-2.json'), 'utf8')).args;
   assert.ok(a2.includes(`--image=${img.ruta}`) && !a2.includes('-C'));
   await assert.rejects(s.enviar(chat.id, '', []), /vacio/);
+});
+
+test('Navegador: con Chrome, el turno lleva su servidor MCP (Codex por -c, Claude por --mcp-config)', async (t) => {
+  const e = entorno(t);
+  Object.assign(e.cfg, { navegador: true, navegadorBin: process.execPath, appDir: path.resolve(__dirname, '..') });
+  e.cred('codex', e.cfg.sessionDirCodex, { cuenta: 'cx', modo: 'ok' });
+  e.cred('claude', e.cfg.sessionDir, { cuenta: 'inst', modo: 'ok' });
+  const s = e.nuevo();
+  assert.equal(s.opciones().navegador, true);
+  const perfil = path.join(e.dir, 'navegador', 'perfil');
+
+  const cx = s.crearChat({ proveedor: 'codex', esfuerzo: 'high' });
+  await s.enviar(cx.id, 'abre mi correo');
+  await esperar(terminado(s, cx.id), 15000, 'turno codex con navegador');
+  const a1 = JSON.parse(fs.readFileSync(path.join(e.dir, 'sistema', 'chats', cx.id, 'codex', 'args-1.json'), 'utf8')).args;
+  const val = (k) => { const x = a1.find((v) => v.startsWith(`mcp_servers.navegador.${k}=`)); return x && x.slice(x.indexOf('=') + 1); };
+  assert.equal(JSON.parse(val('command')), process.execPath);
+  assert.match(val('args'), /mcp-navegador\.js/);
+  assert.equal(JSON.parse(val('env.V4_NAVEGADOR_PERFIL')), perfil);
+  assert.ok(a1.includes('model_reasoning_effort="high"'));
+  assert.match(a1.at(-1), /navegador_ver/);
+  assert.match(a1.at(-1), /abre mi correo$/);
+
+  const cl = s.crearChat({ proveedor: 'claude' });
+  await s.enviar(cl.id, 'mira la web');
+  await esperar(terminado(s, cl.id), 15000, 'turno claude con navegador');
+  const b1 = JSON.parse(fs.readFileSync(path.join(e.dir, 'sistema', 'chats', cl.id, 'claude', 'args-1.json'), 'utf8')).args;
+  const conf = JSON.parse(fs.readFileSync(b1[b1.indexOf('--mcp-config') + 1], 'utf8'));
+  assert.equal(conf.mcpServers.navegador.env.V4_NAVEGADOR_PERFIL, perfil);
+  assert.match(b1[b1.indexOf('--append-system-prompt') + 1], /navegador_\*/);
+
+  // Sin navegador (desactivado) no hay MCP ni mencion en el prompt.
+  e.cfg.navegador = false;
+  assert.equal(s.opciones().navegador, false);
+  await assert.rejects(s.abrirNavegador(), /No hay navegador/);
 });
 
 test('Sin cuota: cambia sola a la siguiente cuenta y conserva el hilo', async (t) => {

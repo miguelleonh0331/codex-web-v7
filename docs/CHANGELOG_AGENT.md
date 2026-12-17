@@ -1,5 +1,12 @@
 # Cambios de agentes
 
+## 2026-12-17 — Chat de sistema: navegador web con perfil propio
+
+- El agente de Sistema tiene un navegador: un Chrome (o Edge) aparte del personal, con su perfil en `datos/navegador/perfil`. Las cookies y las sesiones quedan: el usuario inicia sesión una vez (correo, universidad, sus webs) y el agente entra con ellas. Es una ventana normal del escritorio: el usuario la ve mientras el agente trabaja y puede usarla a la vez.
+- Herramientas MCP `navegador_*` (`src/bridge/mcp-navegador.js`, sin dependencias; CDP con el WebSocket de Node): abrir, ver (título, dirección, elementos numerados y texto visible; las contraseñas nunca se leen), clic (por número, por texto o por coordenadas), escribir, tecla, desplazar, seleccionar, captura (imagen), pestañas, atrás y esperar. Actúan sobre la pestaña activa; si Chrome está cerrado, lo abren. Codex las recibe con `-c mcp_servers.navegador.*` y Claude con `--mcp-config`. El prompt de sistema las explica.
+- Botón «🌐 Navegador» en Sistema: abre ese Chrome o lo trae al frente (en Windows, minimizar y restaurar es lo que deja ponerla delante).
+- Solo con Chrome o Edge en el equipo; en Windows va solo, en un servidor sin pantalla hay que pedirlo (`navegador: true`) y `navegador: false` lo apaga. Puerto de depuración aleatorio y solo en 127.0.0.1.
+- Cache `v4-shell-v66`. Pruebas en `test/navegador.test.js` (recorrido real con Chrome sin ventana) y `test/sistema.test.js`.
 ## 2026-12-17 — Chat de sistema: Codex reanuda sin error y se pueden adjuntar imágenes
 
 - Codex en el chat de sistema: desde el segundo mensaje todo turno fallaba con «unexpected argument '-C' found» (codex-cli 0.174 no admite `-C` en `exec resume`). Es el mismo arreglo que el de los especialistas del 15/12, que no llegó a `src/sistema.js`: `-C` va solo al abrir la conversación y la carpeta la fija `cwd`, ahora la raíz del disco también en Windows (antes, la carpeta temporal).
