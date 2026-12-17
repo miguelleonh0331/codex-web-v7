@@ -1,5 +1,11 @@
 # Cambios de agentes
 
+## 2026-12-17 — Navegador de Sistema: modo «iniciar sesión»
+
+- Google rechaza iniciar sesión («el navegador o la aplicación no son seguros») en un Chrome abierto con puerto de depuración. Botón «🔑 Iniciar sesión»: cierra el Chrome controlado y abre el mismo perfil como un Chrome normal, sin puerto, en accounts.google.com. El usuario entra en sus cuentas y cierra la ventana; las cookies quedan en el perfil y el agente lo vuelve a abrir con control.
+- Mientras esa ventana sigue abierta, el agente y el botón 🌐 reciben un aviso claro (409) en vez de esperar 15 s. Recién cerrada, esperan hasta 6 s a que Chrome suelte el perfil. Se detecta con el `lockfile` del perfil, que Chrome mantiene bloqueado mientras corre.
+- `GET /api/sistema/navegador/estado` (cerrado, controlado o sesion) y `POST /api/sistema/navegador/sesion`. Cache `v4-shell-v67`.
+
 ## 2026-12-17 — Chat de sistema: navegador web con perfil propio
 
 - El agente de Sistema tiene un navegador: un Chrome (o Edge) aparte del personal, con su perfil en `datos/navegador/perfil`. Las cookies y las sesiones quedan: el usuario inicia sesión una vez (correo, universidad, sus webs) y el agente entra con ellas. Es una ventana normal del escritorio: el usuario la ve mientras el agente trabaja y puede usarla a la vez.

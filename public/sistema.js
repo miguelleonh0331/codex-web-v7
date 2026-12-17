@@ -501,6 +501,20 @@ $('#navegador').onclick = async () => {
   catch (e) { aviso('No se pudo abrir el navegador: ' + e.message); }
   finally { b.disabled = false; }
 };
+// Google y otras webs no dejan iniciar sesión en un navegador controlado: este
+// botón abre el mismo perfil como un Chrome normal. Al cerrarlo, las sesiones
+// quedan guardadas y el agente vuelve a tener control.
+$('#nav-sesion').onclick = async () => {
+  const b = $('#nav-sesion');
+  b.disabled = true;
+  try {
+    const r = await api('/api/sistema/navegador/sesion', { method: 'POST', body: {} });
+    aviso(r.yaAbierto
+      ? 'La ventana para iniciar sesión ya está abierta. Cuando termines, ciérrala para que el agente pueda usar el navegador.'
+      : 'Abrí el navegador en modo «iniciar sesión», sin control del agente. Entra en tus cuentas (Gmail, universidad, tus webs) y después cierra esa ventana: las sesiones quedan guardadas y el agente vuelve a tener control.');
+  } catch (e) { aviso('No se pudo abrir el navegador para iniciar sesión: ' + e.message); }
+  finally { b.disabled = false; }
+};
 $('#adjuntar').onclick = () => $('#archivo').click();
 $('#archivo').onchange = (e) => { for (const f of e.target.files) subir(f); e.target.value = ''; };
 // Pegar una captura (Ctrl+V) la adjunta; el texto se pega como siempre.
@@ -540,7 +554,7 @@ setInterval(() => { if (estado.activo) pintarEstado(); }, 1000);
   try {
     estado.opciones = await api('/api/sistema/opciones');
     $('#host').textContent = '· ' + estado.opciones.host;
-    $('#navegador').hidden = !estado.opciones.navegador;
+    $('#navegador').hidden = $('#nav-sesion').hidden = !estado.opciones.navegador;
     await cargarChats();
     if (estado.chatId && !estado.chats.some((c) => c.id === estado.chatId)) estado.chatId = estado.chats[0] ? estado.chats[0].id : null;
     if (!estado.chatId && estado.chats[0]) estado.chatId = estado.chats[0].id;

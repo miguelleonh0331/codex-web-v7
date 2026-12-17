@@ -80,6 +80,15 @@ function crear(sistema) {
         json(res, 200, await sistema.abrirNavegador());
         return true;
       }
+      if (p === '/api/sistema/navegador/sesion' && m === 'POST') {
+        const b = await readBody(req);
+        json(res, 200, await sistema.navegadorSesion(b.url));
+        return true;
+      }
+      if (p === '/api/sistema/navegador/estado' && m === 'GET') {
+        json(res, 200, await sistema.estadoNavegador());
+        return true;
+      }
       let mm = p.match(/^\/api\/sistema\/turnos\/(\d+)\/salida$/);
       if (mm && m === 'GET') {
         const crudo = sistema.salidaCruda(Number(mm[1]));

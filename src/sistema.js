@@ -299,6 +299,20 @@ class Sistema {
     return { ok: true, yaAbierto };
   }
 
+  /** Boton «Iniciar sesion»: el mismo perfil, como Chrome normal (sin control). */
+  async navegadorSesion(url) {
+    if (!navegador.disponible(this.cfg)) throw Object.assign(new Error('No hay navegador en esta instalacion (falta Chrome o Edge).'), { http: 409 });
+    if (url && !/^https?:\/\//i.test(url)) url = 'https://' + url;
+    const r = await navegador.abrirParaSesion({ bin: navegador.rutaNavegador(this.cfg), perfil: navegador.dirPerfil(this.cfg), url: url || undefined });
+    this._registrar({ tipo: 'navegador.sesion', ...r });
+    return { ok: true, ...r };
+  }
+
+  async estadoNavegador() {
+    if (!navegador.disponible(this.cfg)) return { disponible: false };
+    return { disponible: true, estado: await navegador.estado(navegador.dirPerfil(this.cfg)) };
+  }
+
   /**
    * Cuentas usables por un proveedor: la sesion de la instalacion, las del
    * pool y las sesiones de cada proyecto. Solo las que tienen credencial.
@@ -545,7 +559,7 @@ class Sistema {
       ...(navegador.disponible(this.cfg) ? [
         'Tienes un navegador web: el Chrome del usuario para este chat, con su propio perfil y sus sesiones iniciadas (correo, universidad, sus webs).',
         'El usuario lo ve en su pantalla mientras lo usas. Manejalo con las herramientas navegador_* (abrir, ver, clic, escribir, tecla, desplazar, seleccionar, captura, pestanas, atras, esperar):',
-        'mira la pagina con navegador_ver antes de actuar y usa los numeros [n] que devuelve. Si una web pide iniciar sesion, avisa al usuario para que la inicie el en esa ventana.'
+        'mira la pagina con navegador_ver antes de actuar y usa los numeros [n] que devuelve. Si una web pide iniciar sesion, no la inicies tu: pide al usuario que pulse «Iniciar sesion» en Sistema (abre el mismo navegador sin tu control, porque Google y otras webs lo bloquean si esta controlado), que entre en su cuenta y que cierre esa ventana; despues sigue.'
       ] : [])
     ].join('\n');
   }

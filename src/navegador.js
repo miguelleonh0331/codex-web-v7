@@ -68,11 +68,29 @@ async function puerto(perfil) {
   try { await getJson(`http://127.0.0.1:${p}/json/version`, 1500); return p; } catch { return null; }
 }
 
+/**
+ * ¿Hay un Chrome abierto con este perfil? Mientras corre, Chrome tiene
+ * bloqueado <perfil>/lockfile (Windows) o mantiene SingletonLock (Linux).
+ */
+function perfilEnUso(perfil) {
+  if (process.platform !== 'win32') {
+    try { fs.lstatSync(path.join(perfil, 'SingletonLock')); return true; } catch { return false; }
+  }
+  try { fs.unlinkSync(path.join(perfil, 'lockfile')); return false; } catch (e) { return e.code === 'EBUSY' || e.code === 'EPERM'; }
+}
+
+const MSG_SESION = 'El navegador esta abierto en modo «iniciar sesion» (sin control). Cuando el usuario termine de iniciar sesion y cierre esa ventana, vuelve a intentarlo.';
+
 /** Abre el Chrome del perfil si no lo esta y devuelve su puerto. */
 async function asegurar({ bin, perfil, url, extra = (process.env.V4_NAVEGADOR_ARGS || '').split(' ').filter(Boolean) } = {}) {
   const ya = await puerto(perfil);
   if (ya) return ya;
   if (!bin || !fs.existsSync(bin)) throw new Error('No se encontro Chrome ni Edge en este equipo.');
+  // Abierto sin puerto = el modo «iniciar sesion»: otro arranque solo le
+  // pasaria la orden a ese Chrome y nunca daria control.
+  // Recien cerrada esa ventana, Chrome tarda unos segundos en soltar el perfil.
+  for (let i = 0; i < 24 && perfilEnUso(perfil); i++) await pausa(250);
+  if (perfilEnUso(perfil)) throw Object.assign(new Error(MSG_SESION), { http: 409 });
   fs.mkdirSync(perfil, { recursive: true });
   try { fs.unlinkSync(path.join(perfil, 'DevToolsActivePort')); } catch { /* no estaba */ }
   const hijo = spawn(bin, [
@@ -155,6 +173,41 @@ async function alFrente(p) {
   try { await s.send('Page.bringToFront'); } finally { s.close(); }
 }
 
+/**
+ * Modo «iniciar sesion»: Google (y otros) no dejan iniciar sesion en un
+ * Chrome con el puerto de depuracion abierto («el navegador no es seguro»).
+ * Se cierra el Chrome controlado, si lo hay, y se abre el mismo perfil como un
+ * Chrome normal, sin puerto. El usuario inicia sesion y lo cierra; las cookies
+ * quedan en el perfil y el agente lo vuelve a abrir con control.
+ */
+async function abrirParaSesion({ bin, perfil, url = 'https://accounts.google.com/' } = {}) {
+  if (!bin || !fs.existsSync(bin)) throw new Error('No se encontro Chrome ni Edge en este equipo.');
+  const p = await puerto(perfil);
+  if (p) {
+    const v = await getJson(`http://127.0.0.1:${p}/json/version`);
+    const b = await conectar(v.webSocketDebuggerUrl, 5000);
+    await b.send('Browser.close').catch(() => {});
+    b.close();
+  } else if (perfilEnUso(perfil)) {
+    return { yaAbierto: true }; // ya esta en modo sesion: el usuario lo tiene delante
+  }
+  for (let i = 0; i < 40 && perfilEnUso(perfil); i++) await pausa(250);
+  if (perfilEnUso(perfil)) throw new Error('El navegador no termino de cerrarse; vuelve a intentarlo en unos segundos.');
+  fs.mkdirSync(perfil, { recursive: true });
+  try { fs.unlinkSync(path.join(perfil, 'DevToolsActivePort')); } catch { /* no estaba */ }
+  const extra = (process.env.V4_NAVEGADOR_ARGS || '').split(' ').filter(Boolean); // solo pruebas
+  const hijo = spawn(bin, [`--user-data-dir=${perfil}`, '--no-first-run', '--no-default-browser-check', ...extra, url], { detached: true, stdio: 'ignore' });
+  hijo.on('error', () => {});
+  hijo.unref();
+  return { yaAbierto: false, cerroControlado: !!p, pid: hijo.pid };
+}
+
+/** Estado del navegador: cerrado, controlado (el agente puede usarlo) o sesion. */
+async function estado(perfil) {
+  if (await puerto(perfil)) return 'controlado';
+  return perfilEnUso(perfil) ? 'sesion' : 'cerrado';
+}
+
 /** Como se arranca el proceso MCP del navegador para un turno. */
 function configMcp(cfg) {
   return {
@@ -164,4 +217,4 @@ function configMcp(cfg) {
   };
 }
 
-module.exports = { rutaNavegador, dirPerfil, disponible, puerto, asegurar, conectar, pestanas, nuevaPestana, alFrente, configMcp, getJson };
+module.exports = { rutaNavegador, dirPerfil, disponible, puerto, perfilEnUso, abrirParaSesion, estado, asegurar, conectar, pestanas, nuevaPestana, alFrente, configMcp, getJson };

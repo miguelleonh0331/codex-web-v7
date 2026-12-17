@@ -54,6 +54,42 @@ test('MCP del navegador: initialize y lista de herramientas', async (t) => {
   await assert.rejects(c.usar('navegador_ver'), /No se encontro Chrome/);
 });
 
+test('Modo iniciar sesion: cierra el Chrome controlado, abre el perfil sin puerto y el agente espera a que se cierre', { skip: !nav.rutaNavegador({}) && 'no hay Chrome ni Edge' }, async (t) => {
+  const bin = nav.rutaNavegador({});
+  const perfil = fs.mkdtempSync(path.join(os.tmpdir(), 'nav-sesion-'));
+  const antes = process.env.V4_NAVEGADOR_ARGS;
+  process.env.V4_NAVEGADOR_ARGS = '--headless=new';
+  let pid = null;
+  t.after(async () => {
+    if (antes === undefined) delete process.env.V4_NAVEGADOR_ARGS; else process.env.V4_NAVEGADOR_ARGS = antes;
+    if (pid) try { process.kill(pid); } catch { /* ya cerrado */ }
+    const p = await nav.puerto(perfil);
+    if (p) { const v = await nav.getJson(`http://127.0.0.1:${p}/json/version`); const b = await nav.conectar(v.webSocketDebuggerUrl, 3000); await b.send('Browser.close').catch(() => {}); b.close(); }
+    for (let i = 0; i < 40 && nav.perfilEnUso(perfil); i++) await pausa(250);
+    await pausa(500);
+    fs.rmSync(perfil, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+  });
+
+  assert.equal(await nav.estado(perfil), 'cerrado');
+  await nav.asegurar({ bin, perfil });
+  assert.equal(await nav.estado(perfil), 'controlado');
+
+  const r = await nav.abrirParaSesion({ bin, perfil, url: 'about:blank' });
+  pid = r.pid;
+  assert.equal(r.cerroControlado, true);
+  await pausa(2000);
+  assert.equal(await nav.estado(perfil), 'sesion');
+  assert.equal(await nav.puerto(perfil), null, 'sin puerto de depuracion');
+  await assert.rejects(nav.asegurar({ bin, perfil }), /modo «iniciar sesion»/);
+  assert.equal((await nav.abrirParaSesion({ bin, perfil })).yaAbierto, true);
+
+  // El usuario cierra la ventana: el agente vuelve a tener control.
+  process.kill(pid); pid = null;
+  for (let i = 0; i < 40 && nav.perfilEnUso(perfil); i++) await pausa(250);
+  assert.equal(await nav.estado(perfil), 'cerrado');
+  assert.ok(await nav.asegurar({ bin, perfil }));
+});
+
 const PAGINA = `<!doctype html><meta charset="utf-8"><title>Prueba navegador</title>
 <h1>Hola desde la prueba</h1>
 <label>Nombre <input id="nombre" placeholder="tu nombre"></label>
@@ -74,15 +110,17 @@ test('Navegador real: abrir, ver, escribir, elegir, clic, captura, pestanas y at
   const c = cliente({ V4_NAVEGADOR_BIN: nav.rutaNavegador({}), V4_NAVEGADOR_PERFIL: perfil, V4_NAVEGADOR_ARGS: '--headless=new --window-size=1200,800' });
   t.after(async () => {
     c.cerrar();
+    srv.close();
+    srv.closeAllConnections();
     // Cierra el Chrome de la prueba por su propio protocolo y borra su perfil.
     const p = await nav.puerto(perfil);
     if (p) {
       const v = await nav.getJson(`http://127.0.0.1:${p}/json/version`).catch(() => null);
       if (v) { const b = await nav.conectar(v.webSocketDebuggerUrl, 3000); await b.send('Browser.close').catch(() => {}); b.close(); }
     }
-    await pausa(1500);
-    fs.rmSync(perfil, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
-    srv.close();
+    for (let i = 0; i < 40 && nav.perfilEnUso(perfil); i++) await pausa(250);
+    await pausa(500);
+    fs.rmSync(perfil, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
   });
 
   assert.match((await c.usar('navegador_abrir', { url: base + '/' })).texto, /Prueba navegador/);
