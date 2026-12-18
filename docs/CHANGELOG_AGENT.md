@@ -1,5 +1,10 @@
 # Cambios de agentes
 
+## 2026-12-18 — Botón «Full»: el chat de Jefe Maestro a pantalla completa
+
+- Botón «⛶ Full» al costado de «Ver mapa», en la cabecera del panel del proyecto (solo se ve con el chat de Jefe Maestro abierto). Al pulsarlo el chat ocupa el 100 % de la ventana: desaparecen la columna de especialistas, el panel derecho (y sus asas) y la barra inferior del móvil; del panel del proyecto queda solo su cabecera, con el mismo botón convertido en «⤡ Salir». También sale con Esc (salvo que haya un diálogo o la lista de @ abiertos) y se sale solo si dejas de tener a Jefe Maestro abierto. No se recuerda al recargar. Clase `body.chat-full` (`ponerChatFull` en `app.js`).
+- Cache `v4-shell-v69`. Pruebas en `test/chat-full.test.js`.
+
 ## 2026-12-18 — CLI en Sistema y botones ▶ en los bloques de código
 
 - **CLI en la página Sistema.** El mismo botón «⌨ CLI» y la misma consola del tercio de arriba que en la pantalla principal (`public/cli.js`, ahora compartido; `<body data-cli="sistema">`). No hay proyecto: el shell arranca en la carpeta del usuario del servicio y el título la dice. Mismo `/api/terminal` (token por cookie, origen propio); `window.prepararTerminal` también en `sistema.js`. Funciona en Linux (pty real con `pty-puente.py`) y en Windows (`cmd.exe` con tuberías; ahora con `PYTHONUNBUFFERED=1` para que los `input()` de Python se vean).

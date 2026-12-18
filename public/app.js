@@ -4451,6 +4451,30 @@ async function pintarRespuestas() {
 let panelDatos = null;
 let panelPedido = 0;
 let panelEnVuelo = false;
+
+// «Full»: el chat de Jefe Maestro a pantalla completa, sin columna de
+// especialistas ni panel derecho. No se recuerda al recargar: sin el chat de
+// Jefe Maestro abierto no habria boton para salir. Esc tambien sale.
+let chatFull = false;
+function ponerChatFull(v) {
+  chatFull = !!v;
+  document.body.classList.toggle('chat-full', chatFull);
+  if (chatFull) document.body.classList.remove('panel-ancho');
+  document.querySelectorAll('.pp-full').forEach((b) => {
+    b.classList.toggle('activo', chatFull);
+    b.setAttribute('aria-pressed', String(chatFull));
+    b.textContent = chatFull ? '⤡ Salir' : '⛶ Full';
+    b.title = chatFull ? 'Volver a la vista normal (Esc)' : 'Pantalla completa: solo el chat con Jefe Maestro, sin columnas';
+  });
+  setTimeout(() => { if (typeof MATRIZ !== 'undefined') MATRIZ.remedir(); }, 50);
+}
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || !chatFull || e.defaultPrevented) return;
+  if (document.querySelector('dialog[open]')) return;                  // un dialogo abierto se cierra primero
+  const men = document.getElementById('menciones');
+  if (men && !men.hidden) return;                                       // la lista de @ tambien
+  ponerChatFull(false);
+});
 // En el telefono empieza plegado: abierto se come medio chat.
 let panelPlegado = localStorage.getItem('panelPlegado') !== null
   ? localStorage.getItem('panelPlegado') === '1'
@@ -4502,6 +4526,7 @@ function panelHtml(d) {
         <span class="pp-flecha" aria-hidden="true">${panelPlegado ? '▸' : '▾'}</span> ${escapeHtml(d.proyecto)}</button>
       <span class="pp-resumen">${panelPlegado ? resumen : ''}</span>
       <button type="button" class="pp-mapa" title="Mapa de tareas en Trabajo y avisos">Ver mapa</button>
+      <button type="button" class="pp-full${chatFull ? ' activo' : ''}" aria-pressed="${chatFull}" title="${chatFull ? 'Volver a la vista normal (Esc)' : 'Pantalla completa: solo el chat con Jefe Maestro, sin columnas'}">${chatFull ? '⤡ Salir' : '⛶ Full'}</button>
     </div>`;
   if (panelPlegado) return cab;
 
@@ -4553,6 +4578,7 @@ function panelEnlazar(box, d) {
   };
   const abrirMapa = () => { const b = $('#work-open'); if (b) b.click(); };
   box.querySelector('.pp-mapa').onclick = abrirMapa;
+  box.querySelector('.pp-full').onclick = () => ponerChatFull(!chatFull);
   box.querySelectorAll('.pp-ind[data-ir]').forEach((b) => {
     b.onclick = () => {
       const ir = b.dataset.ir;
@@ -4804,6 +4830,8 @@ async function pintarPanelProyecto(forzar = false) {
   if (!box) return;
   const jefe = agents.find((a) => a.id === selected && a.es_arquitecto);
   box.hidden = !jefe || !pisoActual;
+  // Sin el chat de Jefe Maestro no hay boton para salir: se sale solo.
+  if (box.hidden && chatFull) ponerChatFull(false);
   if (box.hidden || panelEnVuelo) return;
   // Se refresca cada 20 s como mucho, o al abrir el chat de Jefe Maestro.
   const mismo = panelDatos && panelDatos.projectId === pisoActual;
