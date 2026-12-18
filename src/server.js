@@ -725,7 +725,7 @@ async function api(req, res, url) {
     let carpeta = null;
     try { carpeta = carpetaTerminal(b.projectId); } catch { carpeta = null; }
     // Sin proyecto es el shell del modo Sistema (carpeta del usuario): solo el administrador.
-    if (!carpeta && !adminClave.permitido(req)) return json(res, 403, RESPUESTA_ADMIN);
+    if (!carpeta && !adminClave.permitido(req, 'sistema')) return json(res, 403, { ...RESPUESTA_ADMIN, alcance: 'sistema' });
     try {
       const r = terminal.abrirVentana(b.comando, carpeta);
       return json(res, 200, { ok: true, carpeta: r.carpeta });
@@ -968,29 +968,33 @@ async function api(req, res, url) {
   if (!authOk(req, url)) return json(res, 401, { error: 'token invalido' });
   // --- clave de administrador: cuentas y modo Sistema ---
   if (p === '/api/admin' && m === 'GET') {
-    return json(res, 200, { configurada: adminClave.configurada(), desbloqueado: adminClave.permitido(req) });
+    const alcance = url.searchParams.get('alcance') === 'sistema' ? 'sistema' : 'cuentas';
+    return json(res, 200, { configurada: adminClave.configurada(), desbloqueado: adminClave.permitido(req, alcance), alcance });
   }
   if (p === '/api/admin/entrar' && m === 'POST') {
     const body = await readBody(req);
-    const r = adminClave.entrar(body && body.clave);
-    store.event(r.ok ? 'admin.entrada' : 'admin.fallo', null, r.ok ? {} : { motivo: r.motivo, espera: r.espera || 0 });
+    const alcance = body && body.alcance === 'sistema' ? 'sistema' : 'cuentas';
+    const r = adminClave.entrar(body && body.clave, alcance);
+    store.event(r.ok ? 'admin.entrada' : 'admin.fallo', null, r.ok ? { alcance } : { alcance, motivo: r.motivo, espera: r.espera || 0 });
     if (!r.ok) return json(res, r.espera && r.motivo === 'demasiados intentos' ? 429 : 403, { error: r.motivo === 'clave incorrecta' ? 'Clave incorrecta' : r.motivo === 'demasiados intentos' ? `Demasiados intentos: espera ${r.espera} s` : r.motivo, espera: r.espera || 0, restantes: r.restantes });
     const https = !!(req.socket.encrypted || req.headers['x-forwarded-proto'] === 'https');
-    res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'set-cookie': adminClave.cookie(r.token, https) });
+    res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'set-cookie': adminClave.cookie(r.token, https, alcance) });
     return res.end(JSON.stringify({ ok: true }));
   }
   if (p === '/api/admin/salir' && m === 'POST') {
-    adminClave.salir(req);
+    const alcance = url.searchParams.get('alcance') === 'sistema' ? 'sistema' : 'cuentas';
+    adminClave.salir(req, alcance);
     const https = !!(req.socket.encrypted || req.headers['x-forwarded-proto'] === 'https');
-    res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'set-cookie': adminClave.cookieBorrada(https) });
+    res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'set-cookie': adminClave.cookieBorrada(https, alcance) });
     return res.end(JSON.stringify({ ok: true }));
   }
   // Lo que solo hace el administrador: las cuentas (lista, baul, asignar, login),
   // el equipo de instalaciones (menos hola/sync, que son entre servidores y van
   // cifrados con su propia clave) y el modo Sistema.
-  const soloAdmin = p.startsWith('/api/sistema/') || p === '/api/cuentas' || p.startsWith('/api/cuentas/') ||
+  const deSistema = p.startsWith('/api/sistema/');
+  const soloAdmin = deSistema || p === '/api/cuentas' || p.startsWith('/api/cuentas/') ||
     (p.startsWith('/api/equipo') && p !== '/api/equipo/hola' && p !== '/api/equipo/sync');
-  if (soloAdmin && !adminClave.permitido(req)) return json(res, 403, RESPUESTA_ADMIN);
+  if (soloAdmin && !adminClave.permitido(req, deSistema ? 'sistema' : 'cuentas')) return json(res, 403, { ...RESPUESTA_ADMIN, alcance: deSistema ? 'sistema' : 'cuentas' });
 
   if (await workflowHttp.user({ req, res, url, store, readBody, json })) return;
   if (await sistemaApi({ req, res, url, readBody, json })) return;
@@ -3038,7 +3042,7 @@ function conTerminal(s) {
     if (url.pathname === '/api/terminal') {
       let carpeta = null;
       try { carpeta = carpetaTerminal(url.searchParams.get('projectId')); } catch { carpeta = null; }
-      if (!carpeta && !adminClave.permitido(req)) {
+      if (!carpeta && !adminClave.permitido(req, 'sistema')) {
         socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
         return;
       }

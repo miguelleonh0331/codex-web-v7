@@ -1,20 +1,22 @@
 'use strict';
 /* Clave de administrador en el navegador (el servidor la comprueba: src/admin.js).
  *
- * ADMIN.asegurar(motivo)  -> true si no hay clave puesta o ya estas dentro; si
+ * Dos alcances, cada uno con su sesion: 'cuentas' (por defecto) y 'sistema'.
+ *
+ * ADMIN.asegurar(motivo, alcance)  -> true si no hay clave puesta o ya estas dentro; si
  *                            no, abre el cuadro de la clave y responde segun
  *                            la haya acertado o cancelado.
- * ADMIN.pedir(motivo)     -> abre siempre el cuadro (para cuando el servidor
+ * ADMIN.pedir(motivo, alcance)     -> abre siempre el cuadro (para cuando el servidor
  *                            devuelve 403 {codigo:'admin'}: la sesion caduco).
- * ADMIN.salir()           -> cierra la sesion de administrador.
+ * ADMIN.salir(alcance)           -> cierra la sesion de administrador de ese alcance.
  *
  * La clave solo viaja en el cuerpo de un POST y no se guarda en el navegador. */
 (function () {
   const TOKEN = localStorage.getItem('v4token') || new URL(location.href).searchParams.get('token') || '';
   const cab = { 'content-type': 'application/json', 'x-v4-token': TOKEN };
 
-  async function estado() {
-    try { return await (await fetch('/api/admin', { headers: cab })).json(); } catch { return { configurada: false, desbloqueado: true }; }
+  async function estado(alcance = 'cuentas') {
+    try { return await (await fetch('/api/admin?alcance=' + alcance, { headers: cab })).json(); } catch { return { configurada: false, desbloqueado: true }; }
   }
 
   function el(tag, estilo, texto) {
@@ -24,11 +26,11 @@
     return e;
   }
 
-  let abierto = null;
+  const abiertos = {};
 
-  function pedir(motivo) {
-    if (abierto) return abierto;
-    abierto = new Promise((resolver) => {
+  function pedir(motivo, alcance = 'cuentas') {
+    if (abiertos[alcance]) return abiertos[alcance];
+    abiertos[alcance] = new Promise((resolver) => {
       const dlg = el('dialog', 'max-width:min(380px,92vw);width:100%;padding:0;border:1px solid var(--line2,var(--line,#2e3442));border-radius:12px;background:var(--bg2,#151821);color:var(--fg,#e6e9ef);font:14px system-ui,sans-serif');
       const cuerpo = el('form', 'display:flex;flex-direction:column;gap:10px;padding:18px');
       cuerpo.append(el('div', 'font-size:16px;font-weight:600', '🔒 Clave de administrador'));
@@ -46,7 +48,7 @@
       document.body.append(dlg);
 
       let hecho = false;
-      const cerrar = (ok) => { if (hecho) return; hecho = true; dlg.close(); dlg.remove(); abierto = null; resolver(ok); };
+      const cerrar = (ok) => { if (hecho) return; hecho = true; dlg.close(); dlg.remove(); abiertos[alcance] = null; resolver(ok); };
       cancelar.onclick = () => cerrar(false);
       dlg.addEventListener('cancel', (e) => { e.preventDefault(); cerrar(false); });
       cuerpo.onsubmit = async (e) => {
@@ -54,7 +56,7 @@
         if (!campo.value) { fallo.textContent = 'Escribe la clave.'; campo.focus(); return; }
         entrar.disabled = true; fallo.textContent = '';
         try {
-          const r = await fetch('/api/admin/entrar', { method: 'POST', headers: cab, body: JSON.stringify({ clave: campo.value }) });
+          const r = await fetch('/api/admin/entrar', { method: 'POST', headers: cab, body: JSON.stringify({ clave: campo.value, alcance }) });
           const d = await r.json().catch(() => ({}));
           if (r.ok) return cerrar(true);
           fallo.textContent = d.error || `Error ${r.status}`;
@@ -64,17 +66,17 @@
       dlg.showModal();
       campo.focus();
     });
-    return abierto;
+    return abiertos[alcance];
   }
 
-  async function asegurar(motivo) {
-    const e = await estado();
+  async function asegurar(motivo, alcance = 'cuentas') {
+    const e = await estado(alcance);
     if (!e.configurada || e.desbloqueado) return true;
-    return pedir(motivo);
+    return pedir(motivo, alcance);
   }
 
-  async function salir() {
-    try { await fetch('/api/admin/salir', { method: 'POST', headers: cab, body: '{}' }); } catch { /* da igual */ }
+  async function salir(alcance = 'cuentas') {
+    try { await fetch('/api/admin/salir?alcance=' + alcance, { method: 'POST', headers: cab, body: '{}' }); } catch { /* da igual */ }
   }
 
   window.ADMIN = { estado, asegurar, pedir, salir };

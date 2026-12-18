@@ -15,7 +15,7 @@ async function api(ruta, { method = 'GET', body } = {}, reintento = false) {
   });
   const datos = await res.json().catch(() => ({}));
   // El modo Sistema es del administrador: sin sesion (o caducada) se pide la clave y se repite una vez.
-  if (res.status === 403 && datos.codigo === 'admin' && !reintento && window.ADMIN && await ADMIN.pedir('El modo Sistema es solo del administrador')) {
+  if (res.status === 403 && datos.codigo === 'admin' && !reintento && window.ADMIN && await ADMIN.pedir('El modo Sistema es solo del administrador', 'sistema')) {
     return api(ruta, { method, body }, true);
   }
   if (!res.ok) throw Object.assign(new Error(datos.error || `HTTP ${res.status}`), { codigo: datos.codigo });
@@ -621,7 +621,14 @@ for (const b of document.querySelectorAll('.tab')) {
 }
 setInterval(() => { if (estado.activo) pintarEstado(); }, 1000);
 
+// Candado de la barra: cierra la sesion de Sistema y vuelve a pedir la clave.
+const candado = document.getElementById('sis-bloquear');
+if (candado) candado.onclick = async () => { await ADMIN.salir('sistema'); location.reload(); };
+
 (async function arrancar() {
+  // El modo Sistema pide la clave cada vez que se abre la pagina: se descarta la
+  // sesion anterior (la de Cuentas es otra y no cuenta). Dentro, la sesion dura mientras se use.
+  if (window.ADMIN) await ADMIN.salir('sistema');
   try {
     estado.opciones = await api('/api/sistema/opciones');
     $('#host').textContent = '· ' + estado.opciones.host;

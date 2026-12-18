@@ -58,6 +58,28 @@ test('la sesion caduca por inactividad y cambiar la clave cierra las abiertas', 
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test('Cuentas y Sistema tienen sesiones separadas: entrar en una no abre la otra', () => {
+  const dir = dirTmp();
+  let t = 2_000_000;
+  const a = admin.crear({ dataDir: dir }, { ahora: () => t });
+  a.fijarClave(CLAVE);
+  const c = a.entrar(CLAVE, 'cuentas').token, s = a.entrar(CLAVE, 'sistema').token;
+  const rc = reqConCookie(`v4admin=${c}`), rs = reqConCookie(`v4sistema=${s}`);
+  assert.equal(a.permitido(rc, 'cuentas'), true);
+  assert.equal(a.permitido(rc, 'sistema'), false, 'la sesion de Cuentas no abre Sistema');
+  assert.equal(a.permitido(rs, 'sistema'), true);
+  assert.equal(a.permitido(rs, 'cuentas'), false, 'la de Sistema tampoco abre Cuentas');
+  assert.equal(a.permitido(reqConCookie(`v4sistema=${c}`), 'sistema'), false, 'un token de un alcance no vale en el otro');
+  assert.match(a.cookie('x', false, 'sistema'), /^v4sistema=x; .*Max-Age=1800/);
+  assert.match(a.cookie('x', false, 'cuentas'), /^v4admin=x; .*Max-Age=3600/);
+  t += 31 * 60_000;
+  assert.equal(a.permitido(rs, 'sistema'), false, 'Sistema caduca a los 30 min sin uso');
+  assert.equal(a.permitido(rc, 'cuentas'), true, 'Cuentas aguanta la hora');
+  a.salir(rc, 'cuentas');
+  assert.equal(a.permitido(rc, 'cuentas'), false);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
 test('cinco fallos seguidos bloquean un rato, aunque luego se acierte', () => {
   const dir = dirTmp();
   let t = 5_000_000;
@@ -110,7 +132,7 @@ test('HTTP: cuentas, equipo, Sistema y su consola exigen la clave; lo demas sigu
     assert.equal(r.status, 403, `${metodo} ${ruta}`);
     assert.equal((await r.json()).codigo, 'admin');
   }
-  assert.deepEqual(await (await llamar('/api/admin')).json(), { configurada: true, desbloqueado: false });
+  assert.deepEqual(await (await llamar('/api/admin')).json(), { configurada: true, desbloqueado: false, alcance: 'cuentas' });
   assert.equal((await llamar('/api/health')).status, 200, 'lo demas no cambia');
   assert.equal((await fetch(base + '/api/cuentas')).status, 401, 'sin token sigue siendo 401');
 
@@ -128,8 +150,17 @@ test('HTTP: cuentas, equipo, Sistema y su consola exigen la clave; lo demas sigu
 
   assert.equal((await llamar('/api/cuentas', { cookie })).status, 200);
   assert.equal((await llamar('/api/equipo', { cookie })).status, 200);
-  assert.equal((await llamar('/api/sistema/opciones', { cookie })).status, 200);
-  assert.deepEqual(await (await llamar('/api/admin', { cookie })).json(), { configurada: true, desbloqueado: true });
+  assert.equal((await llamar('/api/sistema/opciones', { cookie })).status, 403, 'la sesion de Cuentas NO abre Sistema');
+  assert.deepEqual(await (await llamar('/api/admin', { cookie })).json(), { configurada: true, desbloqueado: true, alcance: 'cuentas' });
+  assert.equal((await (await llamar('/api/admin?alcance=sistema', { cookie })).json()).desbloqueado, false);
+
+  // sesion propia de Sistema
+  const ses = await llamar('/api/admin/entrar', { metodo: 'POST', cuerpo: { clave: CLAVE, alcance: 'sistema' } });
+  assert.equal(ses.status, 200);
+  assert.match(ses.headers.get('set-cookie'), /^v4sistema=[0-9a-f]{64}; Path=\/api; HttpOnly; SameSite=Strict; Max-Age=1800/);
+  const cookieSis = cookieDe(ses.headers.get('set-cookie'));
+  assert.equal((await llamar('/api/sistema/opciones', { cookie: cookieSis })).status, 200);
+  assert.equal((await llamar('/api/cuentas', { cookie: cookieSis })).status, 403, 'la sesion de Sistema NO abre Cuentas');
   assert.notEqual((await llamar('/api/cuentas', { cookie: 'v4admin=' + 'a'.repeat(64) })).status, 200, 'cookie inventada');
 
   // consola del modo Sistema (sin proyecto): sin sesion 403, con sesion 101
@@ -143,14 +174,38 @@ test('HTTP: cuentas, equipo, Sistema y su consola exigen la clave; lo demas sigu
     rq.end();
   });
   assert.equal(await intento({ Cookie: 'v4token=tk' }), 403, 'consola de Sistema sin clave');
-  assert.equal(await intento({ Cookie: `v4token=tk; ${cookie}` }), 101, 'consola de Sistema con clave');
-  const ventana = await llamar('/api/terminal/ventana', { metodo: 'POST', cuerpo: { comando: 'echo hola', projectId: '' } });
-  assert.equal(ventana.status === 403 && (await ventana.json()).codigo === 'admin' || ventana.status === 403, true, 'ventana del shell de Sistema sin clave');
+  assert.equal(await intento({ Cookie: `v4token=tk; ${cookie}` }), 403, 'consola de Sistema con la sesion de Cuentas');
+  assert.equal(await intento({ Cookie: `v4token=tk; ${cookieSis}` }), 101, 'consola de Sistema con su propia clave');
+  // La ventana de consola (↗) exige ademas Origin propio: se manda para llegar a la comprobacion de la clave.
+  const ventana = (cookieX) => new Promise((ok) => {
+    const cuerpo = JSON.stringify({ comando: 'echo hola', projectId: '' });
+    const rq = http.request({ host: '127.0.0.1', port, path: '/api/terminal/ventana', method: 'POST', headers: {
+      'content-type': 'application/json', 'content-length': Buffer.byteLength(cuerpo), 'x-v4-token': 'tk', Origin: base, Host: `127.0.0.1:${port}`, ...(cookieX ? { Cookie: cookieX } : {}) } }, (res) => {
+      let d = ''; res.on('data', (x) => (d += x)); res.on('end', () => ok({ status: res.statusCode, cuerpo: d }));
+    });
+    rq.on('error', () => ok({ status: 0, cuerpo: '' }));
+    rq.end(cuerpo);
+  });
+  for (const c of [undefined, cookie]) {
+    const v = await ventana(c);
+    assert.equal(v.status, 403, 'ventana del shell de Sistema sin su clave');
+    assert.equal(JSON.parse(v.cuerpo).alcance, 'sistema');
+  }
 
   // salir cierra la sesion
   const sal = await llamar('/api/admin/salir', { metodo: 'POST', cuerpo: {}, cookie });
   assert.equal(sal.status, 200);
   assert.equal((await llamar('/api/cuentas', { cookie })).status, 403);
+  const salSis = await llamar('/api/admin/salir?alcance=sistema', { metodo: 'POST', cuerpo: {}, cookie: cookieSis });
+  assert.match(salSis.headers.get('set-cookie'), /^v4sistema=; .*Max-Age=0/);
+  assert.equal((await llamar('/api/sistema/opciones', { cookie: cookieSis })).status, 403);
+});
+
+test('la pagina Sistema descarta su sesion al abrirse y pide la clave con su alcance', () => {
+  const js = fs.readFileSync(path.join(__dirname, '..', 'public', 'sistema.js'), 'utf8');
+  assert.match(js, /await ADMIN\.salir\('sistema'\)/);
+  assert.match(js, /ADMIN\.pedir\('El modo Sistema es solo del administrador', 'sistema'\)/);
+  assert.match(fs.readFileSync(path.join(__dirname, '..', 'public', 'sistema.html'), 'utf8'), /id="sis-bloquear"/);
 });
 
 test('la clave no esta en el codigo ni en lo que se sube', () => {
