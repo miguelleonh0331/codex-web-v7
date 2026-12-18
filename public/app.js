@@ -1010,7 +1010,7 @@ let cacheTareasPlan = { t: 0, proyecto: null, tareas: [] };
 async function tareasParaPlan(forzar) {
   if (!forzar && cacheTareasPlan.proyecto === pisoActual && Date.now() - cacheTareasPlan.t < 4000) return cacheTareasPlan.tareas;
   const d = await api(`/api/workflow/state?projectId=${encodeURIComponent(pisoActual || '')}`);
-  cacheTareasPlan = { t: Date.now(), proyecto: pisoActual, tareas: d.tasks || [] };
+  cacheTareasPlan = { t: Date.now(), proyecto: pisoActual, tareas: d.tasks || [], avisos: d.notices || [] };
   return cacheTareasPlan.tareas;
 }
 
@@ -1028,9 +1028,13 @@ async function actualizarTarjetasPlan(forzar) {
   for (const c of tarjetas) {
     const t = tareas.find((x) => x.id === c.dataset.task);
     const esUltima = Number(c.closest('.msg').dataset.id) === ultima[c.dataset.task];
-    const espera = !!t && t.status === 'plan' && esUltima;
+    const pendiente = !!t && t.status === 'plan' && esUltima;
+    // Las aprobaciones se piden de una en una: si hay otra antes, este plan aun no se puede decidir.
+    const enCola = pendiente && (cacheTareasPlan.avisos || []).some((a) => a.kind === 'plan' && a.task_id === t.id && a.en_espera);
+    const espera = pendiente && !enCola;
     let texto;
-    if (espera) texto = '📝 Plan listo: nada se ha cambiado todavía. ¿Lo ejecuto?';
+    if (enCola) texto = '⏳ Plan en cola: antes hay otra aprobación pendiente (la de abajo del chat). Saldrá en cuanto la contestes.';
+    else if (espera) texto = '📝 Plan listo: nada se ha cambiado todavía. ¿Lo ejecuto?';
     else if (!t) texto = '📝 Plan';
     else if (!esUltima || t.plan_estado === 'cambios') texto = '✎ Pediste cambios: este plan se sustituyó por uno nuevo.';
     else if (t.plan_estado === 'cancelado' || t.status === 'cancelled') texto = '✕ Plan cancelado: no se ejecutó nada.';

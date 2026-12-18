@@ -106,17 +106,19 @@ async function refreshWorkflow() {
     }
     workState = data;
     const attention = data.notices.filter(n => n.kind === 'attention');
+    // Las aprobaciones se piden de una en una: «en_espera» son las que van detras de la primera.
+    const enCola = attention.filter(n => n.en_espera).length;
     const banner = $('#work-banner');
     // El banner solo sale cuando el usuario tiene que intervenir (pedido
     // 2026-12-11). Lo que termina bien ya no avisa (2026-12-12); lo que Jefe
     // Maestro esta revisando sigue en «Trabajo y avisos».
     banner.hidden = !attention.length;
     banner.classList.toggle('needs-attention', attention.length > 0);
-    banner.textContent = attention.length ? `🟠 ${attention.length} prueba(s) necesitan tu respuesta — abrir bandeja` : '';
+    banner.textContent = attention.length ? `🟠 Una prueba necesita tu respuesta${enCola ? ` (y ${enCola} más en cola)` : ''} — abrir bandeja` : '';
     // El boton flotante es un icono: el texto va en title/aria-label (y en
     // data-texto, que movil.js copia al menu «Más»); el numero, en una insignia.
     const trabajo = $('#work-open');
-    const textoTrabajo = attention.length ? `🟠 Necesita tu prueba (${attention.length})` : 'Trabajo y avisos' + (data.notices.length ? ` (${data.notices.length})` : '');
+    const textoTrabajo = attention.length ? `🟠 Necesita tu prueba${enCola ? ` (+${enCola} en cola)` : ''}` : 'Trabajo y avisos' + (data.notices.length ? ` (${data.notices.length})` : '');
     const cuenta = attention.length || data.notices.length;
     trabajo.innerHTML = `<span aria-hidden="true">📋</span>${cuenta ? `<b class="insignia" aria-hidden="true">${cuenta}</b>` : ''}`;
     trabajo.title = `${textoTrabajo} · Arrástralo para moverlo · clic derecho: devolverlo a su sitio`;   // como en botonesMovibles (app.js)
@@ -124,8 +126,11 @@ async function refreshWorkflow() {
     trabajo.dataset.texto = textoTrabajo;
     trabajo.classList.toggle('needs-attention', attention.length > 0);
     for (const n of data.notices) {
-      if (!workSeen.has(n.id)) { workSeen.add(n.id); if (n.kind === 'attention') sonar('error'); }
+      // Suena cuando una prueba pasa a ser la que toca contestar, no cuando entra en la cola.
+      const clave = n.id + (n.en_espera ? '|espera' : '');
+      if (!workSeen.has(clave)) { workSeen.add(clave); if (n.kind === 'attention' && !n.en_espera) sonar('error'); }
     }
+    pintarAprobacionEnChat();
     const signature = JSON.stringify(data);
     if (JSON.stringify(data.notices) !== workNoticeSignature) {
       // Keep a response draft while task statuses change in the background.
@@ -150,10 +155,107 @@ async function responderAviso(n, respuesta, boton) {
   } catch (e) { $('#work-error').textContent = e.message; } finally { boton.disabled = false; }
 }
 
+// ----------------------------------------- aprobacion dentro del chat
+// La prueba (o el plan) que Jefe Maestro espera de ti sale ABAJO DEL CHAT, con
+// sus botones, en vez de en otra ventana. Solo una a la vez: las demas esperan
+// detras y salen cuando contestas esta (el servidor lo impone: workflow.js).
+let aprobFirma = '';
+let aprobBorrador = { id: null, texto: '' };
+
+function pintarAprobacionEnChat() {
+  const caja = document.getElementById('aprobacion-chat');
+  if (!caja) return;
+  const avisos = (workState && workState.notices) || [];
+  const cabeza = chiefSelected() && (typeof activeConversation === 'undefined' || activeConversation === 'user')
+    ? avisos.find(n => (n.kind === 'attention' || n.kind === 'plan') && !n.en_espera) : null;
+  const detras = avisos.filter(n => (n.kind === 'attention' || n.kind === 'plan') && n.en_espera).length;
+  // Sin nada que contestar: se esconde siempre (aunque la firma no cambie, p. ej. tras contestar la ultima).
+  if (!cabeza) { aprobFirma = ''; caja.hidden = true; caja.replaceChildren(); return; }
+  const firma = JSON.stringify([cabeza.id, detras, pisoActual]);
+  if (firma === aprobFirma) return;      // sin cambios: no se repinta (se perderia lo que estas escribiendo ni el foco)
+  aprobFirma = firma;
+
+  const card = document.createElement('article');
+  card.className = 'aprobacion-tarjeta ' + cabeza.kind;
+  const cab = document.createElement('div'); cab.className = 'aprobacion-cab';
+  cab.textContent = cabeza.kind === 'plan' ? '📝 Plan para aprobar' : '🟠 Necesito tu respuesta';
+  const titulo = document.createElement('strong'); titulo.textContent = cabeza.title;
+  const cuerpo = document.createElement('p'); cuerpo.className = 'aprobacion-cuerpo'; cuerpo.textContent = cabeza.body;
+  const error = document.createElement('div'); error.className = 'aprobacion-error'; error.setAttribute('role', 'alert');
+  card.append(cab, titulo, cuerpo);
+
+  const bloquear = (v) => card.querySelectorAll('button,textarea').forEach(x => { x.disabled = v; });
+  const enviar = async (ruta, cuerpoPeticion) => {
+    bloquear(true); error.textContent = '';
+    try {
+      await api(ruta + workQuery(), { method: 'POST', body: JSON.stringify(cuerpoPeticion) });
+      aprobBorrador = { id: null, texto: '' };
+      aprobFirma = '';
+      await refreshWorkflow();
+      if (typeof actualizarTarjetasPlan === 'function') actualizarTarjetasPlan(true);
+    } catch (e) { error.textContent = e.message; bloquear(false); }
+  };
+  const caja2 = document.createElement('textarea');
+  caja2.rows = 2; caja2.maxLength = 8000;
+  caja2.value = aprobBorrador.id === cabeza.id ? aprobBorrador.texto : '';
+  caja2.oninput = () => { aprobBorrador = { id: cabeza.id, texto: caja2.value }; };
+
+  if (cabeza.kind === 'attention') {
+    if (cabeza.opciones && cabeza.opciones.length) {
+      const fila = document.createElement('div'); fila.className = 'work-opciones';
+      for (const opcion of cabeza.opciones) {
+        const b = document.createElement('button'); b.type = 'button'; b.className = 'work-opcion'; b.textContent = opcion;
+        b.onclick = () => enviar('/api/workflow/notice', { id: cabeza.id, response: opcion });
+        fila.append(b);
+      }
+      card.append(fila);
+    }
+    caja2.placeholder = cabeza.opciones && cabeza.opciones.length ? 'o escribe otra respuesta…' : 'Resultado de tu prueba, detalles o error observado…';
+    caja2.setAttribute('aria-label', 'Tu respuesta');
+    const mandar = document.createElement('button'); mandar.type = 'button'; mandar.className = 'aprobacion-enviar'; mandar.textContent = 'Enviar y continuar';
+    mandar.onclick = () => {
+      if (!caja2.value.trim()) { caja2.focus(); error.textContent = 'Escribe tu respuesta o pulsa una de las opciones.'; return; }
+      enviar('/api/workflow/notice', { id: cabeza.id, response: caja2.value.trim() });
+    };
+    card.append(caja2, mandar);
+  } else {
+    caja2.placeholder = 'Si pides cambios, ¿qué cambiarías del plan?';
+    caja2.setAttribute('aria-label', 'Cambios que pides al plan');
+    const fila = document.createElement('div'); fila.className = 'work-opciones';
+    const boton = (texto, accion) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'work-opcion'; b.textContent = texto; b.onclick = accion; fila.append(b); return b; };
+    boton('✓ Aprobar y ejecutar', () => enviar('/api/workflow/plan', { taskId: cabeza.task_id, accion: 'aprobar' }));
+    boton('✎ Pedir cambios', () => {
+      if (!caja2.value.trim()) { caja2.focus(); error.textContent = 'Escribe qué quieres cambiar del plan.'; return; }
+      enviar('/api/workflow/plan', { taskId: cabeza.task_id, accion: 'cambios', comentario: caja2.value.trim() });
+    });
+    boton('✕ Cancelar', () => { if (confirm('¿Cancelar este plan? No se ejecutará nada.')) enviar('/api/workflow/plan', { taskId: cabeza.task_id, accion: 'cancelar' }); });
+    card.append(fila, caja2);
+  }
+  card.append(error);
+  if (detras) {
+    const pie = document.createElement('div'); pie.className = 'aprobacion-pie';
+    pie.textContent = detras === 1 ? '＋ 1 aprobación más espera detrás de esta; saldrá cuando contestes.' : `＋ ${detras} aprobaciones más esperan detrás de esta; saldrán de una en una.`;
+    card.append(pie);
+  }
+  caja.replaceChildren(card);
+  caja.hidden = false;
+  // Visible sin tener que buscarla: si estabas leyendo abajo, el chat sigue anclado.
+  const msgs = document.getElementById('messages');
+  if (msgs && msgs.scrollHeight - msgs.scrollTop - msgs.clientHeight < 200) msgs.scrollTop = msgs.scrollHeight;
+}
+
 function noticeCard(n, draft) {
   const card = document.createElement('article');
   card.className = 'work-notice ' + n.kind;
   const title = document.createElement('strong'); title.textContent = n.title;
+  if (n.en_espera) {
+    // Va detras de otra aprobacion: se muestra pero no se contesta todavia.
+    card.classList.add('en-espera');
+    const espera = document.createElement('p'); espera.className = 'muted';
+    espera.textContent = '⏳ En cola: te la pediré cuando contestes la anterior.';
+    card.append(title, espera);
+    return card;
+  }
   const text = document.createElement('p'); text.textContent = n.body;
   card.append(title, text);
 
@@ -216,7 +318,7 @@ function chiefSelected() {
 function workMapHost() { return $('#work-tasks'); }
 
 /** Al cambiar de especialista el mapa se recoloca ya, sin esperar al sondeo. */
-function updateChiefMap() { renderWorkMap(workState.tasks || [], workState.project || null); }
+function updateChiefMap() { renderWorkMap(workState.tasks || [], workState.project || null); aprobFirma = ''; pintarAprobacionEnChat(); }
 
 /** Profundidad de cada tarea siguiendo parent_id, a prueba de ciclos. */
 function workLevels(tasks) {

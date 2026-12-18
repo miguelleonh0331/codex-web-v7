@@ -1970,3 +1970,19 @@ body.con-cli .editor-modo{top:var(--cli-alto)}
 .work-open.icono .insignia{position:absolute;top:-5px;right:-5px;min-width:17px;height:17px;padding:0 4px;border-radius:9px;background:#6197dc;color:#fff;font-size:.62rem;font-weight:700;line-height:17px;text-align:center;box-shadow:0 0 0 2px var(--bg,#080a0d)}
 .work-open.icono.needs-attention .insignia{background:#f4ae32;color:#1a1200}
 .work-actions{align-items:center}
+
+/* Aprobacion o prueba de Jefe Maestro dentro del chat, de una en una */
+.aprobacion-chat{flex:0 0 auto;margin:8px 10px 0;max-height:46vh;overflow:auto}
+.aprobacion-tarjeta{border:1px solid var(--warn,#ffb438);border-left-width:5px;border-radius:var(--radius,8px);background:color-mix(in srgb,var(--warn,#ffb438) 12%,var(--bg2,#11161f));padding:10px 12px;display:flex;flex-direction:column;gap:6px}
+.aprobacion-tarjeta.plan{border-color:var(--accent,#76b1ff);background:color-mix(in srgb,var(--accent,#76b1ff) 10%,var(--bg2,#11161f))}
+.aprobacion-cab{font-size:.78em;letter-spacing:.04em;text-transform:uppercase;color:var(--muted,#9aa7b8)}
+.aprobacion-cuerpo{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;max-height:22vh;overflow:auto}
+.aprobacion-tarjeta textarea{width:100%;box-sizing:border-box;min-height:48px;resize:vertical;background:var(--bg,#0b0f14);color:var(--fg,#e5edf7);border:1px solid var(--line,#344258);border-radius:6px;padding:6px 8px;font:inherit}
+.aprobacion-enviar{align-self:flex-start;cursor:pointer;padding:7px 14px;border-radius:6px;border:1px solid var(--accent,#76b1ff);background:var(--accent,#76b1ff);color:var(--sobre-acento,#06121f);font:inherit}
+.aprobacion-enviar:disabled{opacity:.5;cursor:default}
+.aprobacion-error{color:var(--err,#ffa5a5);min-height:0}
+.aprobacion-error:empty{display:none}
+.aprobacion-pie{font-size:.85em;color:var(--muted,#9aa7b8)}
+.work-notice.en-espera{opacity:.65;border-left-color:#596b82;background:#161e2b}
+.work-notice.en-espera p{margin:4px 0 0}
+@media(max-width:700px){.aprobacion-chat{max-height:52vh}.aprobacion-tarjeta{padding:10px}}

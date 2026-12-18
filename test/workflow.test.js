@@ -322,3 +322,109 @@ test('Jefe Maestro cierra el padre desde coordinacion tras finalizar su intento 
   assert.equal(wf.get(root.id,'p').status, 'done');
   assert.equal(wf.notices('p').filter(n => n.kind === 'completed').length, 0);
 });
+// ---- Aprobaciones de una en una -------------------------------------------
+
+const pedir = (wf, a, create, start, texto, extra = {}) => {
+  const task = create(a), turn = start(task);
+  wf.update(a, task.id, { action: 'attention', result: texto, ...extra }, turn);
+  return task;
+};
+const siguiente = () => new Promise(r => setImmediate(r));
+
+test('las pruebas se piden de una en una: solo la primera avisa y las demás esperan su turno', async t => {
+  const { wf, a, b, create, start } = fixture(t);
+  const avisos = [];
+  wf.onNotice = n => avisos.push(n.title + '|' + n.task_id);
+  const t1 = pedir(wf, a, create, start, 'Prueba 1');
+  const t2 = pedir(wf, b, create, start, 'Prueba 2');
+  const t3 = pedir(wf, a, create, start, 'Prueba 3');
+  await siguiente();
+  assert.equal(avisos.length, 1, 'solo avisa de la primera');
+  assert.match(avisos[0], new RegExp(t1.id));
+  const lista = wf.notices('p').filter(n => n.kind === 'attention');
+  assert.equal(lista.length, 3, 'las tres siguen existiendo');
+  assert.deepEqual(lista.filter(n => !n.en_espera).map(n => n.task_id), [t1.id]);
+  assert.equal(lista.filter(n => n.en_espera).length, 2);
+
+  // Una en espera no se puede contestar todavía: ni una prueba ni cerrarla a escondidas.
+  const n2 = lista.find(n => n.task_id === t2.id);
+  assert.throws(() => wf.resolveNotice('p', n2.id, 'Contesto la 2'), /otra aprobación antes/);
+  assert.equal(wf.get(t2.id, 'p').status, 'attention', 'la tarea no se tocó');
+
+  // Contestar la primera avisa de la segunda (y solo de la segunda).
+  wf.resolveNotice('p', lista.find(n => n.task_id === t1.id).id, 'Hecho 1');
+  await siguiente();
+  assert.equal(avisos.length, 2);
+  assert.match(avisos[1], new RegExp(t2.id));
+  assert.deepEqual(wf.notices('p').filter(n => n.kind === 'attention' && !n.en_espera).map(n => n.task_id), [t2.id]);
+
+  // Cancelar la que está en cabeza (p. ej. Parar al especialista) pasa a la siguiente.
+  wf.cancel(wf.get(t2.id, 'p'));
+  await siguiente();
+  assert.equal(avisos.length, 3);
+  assert.match(avisos[2], new RegExp(t3.id));
+  assert.deepEqual(wf.notices('p').filter(n => n.kind === 'attention').map(n => [n.task_id, n.en_espera]), [[t3.id, false]]);
+
+  // Por si algo se cerró por otro camino: el tick avisa de la cabeza pendiente de aviso.
+  wf.db.prepare('UPDATE work_notices SET pushed_at=NULL WHERE task_id=?').run(t3.id);
+  wf.tick(); await siguiente();
+  assert.equal(avisos.length, 4);
+  wf.tick(); await siguiente();
+  assert.equal(avisos.length, 4, 'no avisa dos veces de la misma');
+});
+
+test('las aprobaciones de otro proyecto no se esperan entre sí; los avisos de error no esperan a nadie', async t => {
+  const { wf, store, a, outsider, create, start, chief } = fixture(t);
+  const avisos = [];
+  wf.onNotice = n => avisos.push(n.kind + '|' + n.project_id);
+  pedir(wf, a, create, start, 'Prueba en p');
+  // Otro proyecto: su cabeza es suya.
+  const ajenaTarea = wf.create(outsider, { title: 'Ajena', acceptance: 'x', owner: outsider.id });
+  const turno = store.enqueueTurn({ agentId: outsider.id, prompt: 'x', origin: 'task', taskId: ajenaTarea.id });
+  wf.attach(ajenaTarea, turno); store.markTurnRunning(turno);
+  wf.update(outsider, ajenaTarea.id, { action: 'attention', result: 'Prueba en other' }, turno);
+  // Un aviso que no es una aprobación avisa al momento aunque haya una prueba pendiente.
+  wf.notice(create(a), 'error', 'Algo falló', 'detalle');
+  await siguiente();
+  assert.deepEqual(avisos.sort(), ['attention|other', 'attention|p', 'error|p']);
+  assert.equal(wf.notices('other').filter(n => n.en_espera).length, 0);
+  assert.equal(chief.id, 'chief');
+});
+
+test('los planes también hacen cola con las pruebas, y mantenimiento puede cerrar cualquiera', async t => {
+  const { wf, a, b, create, start } = fixture(t);
+  const avisos = [];
+  wf.onNotice = n => avisos.push(n.kind + '|' + n.task_id);
+  const prueba = pedir(wf, a, create, start, 'Prueba primero');
+  // Un plan listo para aprobar.
+  const tp = create(b);
+  wf.db.prepare("UPDATE work_tasks SET status='plan', plan='1. hacer algo' WHERE id=?").run(tp.id);
+  wf.notice(wf.get(tp.id, 'p'), 'plan', 'Plan listo', 'plan', ['Aprobar y ejecutar', 'Cancelar']);
+  await siguiente();
+  assert.deepEqual(avisos, ['attention|' + prueba.id], 'el plan espera detrás de la prueba');
+  const plan = wf.notices('p').find(n => n.kind === 'plan');
+  assert.equal(plan.en_espera, true);
+  assert.throws(() => wf.decidirPlan('p', tp.id, 'aprobar', ''), /otra aprobación antes/);
+  assert.throws(() => wf.resolveNotice('p', plan.id, 'Aprobar y ejecutar'), /otra aprobación antes/);
+  // Mantenimiento («cerrar avisos atascados») sí puede, sea cual sea su sitio en la cola.
+  wf.resolveNotice('p', plan.id, 'Cerrado manualmente', { fuerza: true });
+  assert.equal(wf.notices('p').some(n => n.kind === 'plan'), false);
+  // Contestada la prueba, no queda nada pendiente ni nada nuevo que avisar.
+  wf.resolveNotice('p', wf.notices('p').find(n => n.kind === 'attention').id, 'ok');
+  await siguiente();
+  assert.equal(avisos.length, 1);
+});
+
+test('al actualizar, los avisos que ya existían no se vuelven a avisar', t => {
+  const { wf, a, create, start, dbPath } = fixture(t);
+  pedir(wf, a, create, start, 'Prueba antigua');
+  wf.db.prepare('UPDATE work_notices SET pushed_at=NULL').run();
+  wf.db.exec('ALTER TABLE work_notices DROP COLUMN pushed_at');
+  const { Store } = require('../src/db');
+  wf.db.close();
+  const reabierto = new Store(dbPath);
+  const filas = reabierto.db.prepare('SELECT pushed_at, created_at FROM work_notices').all();
+  reabierto.db.close();   // antes de que el fixture borre la carpeta (en Windows no se puede con la base abierta)
+  assert.ok(filas.length >= 1);
+  assert.ok(filas.every(f => f.pushed_at === f.created_at), 'queda como ya avisado');
+});

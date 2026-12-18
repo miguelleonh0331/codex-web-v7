@@ -3,6 +3,8 @@ const crypto = require('node:crypto');
 const stamp = () => new Date().toISOString();
 const pair = (a, b) => [a, b].sort().join(':');
 const terminal = new Set(['done', 'cancelled']);
+// Avisos que piden una decisión o prueba del usuario: se atienden de una en una por proyecto.
+const APROBACIONES = ['attention', 'plan'];
 // Cuanta capacidad merece una tarea. Jefe Maestro elige el nivel; cada
 // proveedor lo traduce a su modelo y su esfuerzo. Se guarda el nivel y no el
 // nombre del modelo a proposito: un piso puede cambiar de proveedor y las
@@ -74,6 +76,14 @@ class Workflow {
     // obligar al usuario a teclear lo que el especialista ya sabe nombrar.
     if (!this.db.prepare('PRAGMA table_info(work_notices)').all().some(x => x.name === 'opciones')) {
       this.db.exec('ALTER TABLE work_notices ADD COLUMN opciones TEXT');
+    }
+    // Aprobaciones de una en una: cuándo se avisó (push) de cada aviso. Las
+    // pruebas («attention») y los planes solo avisan cuando son LA primera
+    // pendiente del proyecto; las demás esperan su turno (ver empujarCabeza).
+    if (!this.db.prepare('PRAGMA table_info(work_notices)').all().some(x => x.name === 'pushed_at')) {
+      this.db.exec('ALTER TABLE work_notices ADD COLUMN pushed_at TEXT');
+      // Lo que ya existía se avisó en su día: no se vuelve a avisar al actualizar.
+      this.db.exec('UPDATE work_notices SET pushed_at=created_at');
     }
     // Modo plan (fase 2 de docs/PLAN_PRODUCTIVIDAD.md). plan_estado:
     // null (sin plan todavia) | 'cambios' (rehacer con comentario) |
@@ -248,11 +258,36 @@ class Workflow {
     const n = { id: 'notice-' + crypto.randomUUID(), project_id: task.project_id, task_id: task.id, kind, title, body, opciones, created_at: stamp() };
     this.db.prepare('INSERT INTO work_notices (id,project_id,task_id,kind,title,body,opciones,created_at) VALUES (?,?,?,?,?,?,?,?)')
       .run(n.id, n.project_id, n.task_id, kind, title, body, opciones.length ? JSON.stringify(opciones) : null, n.created_at);
+    if (APROBACIONES.includes(kind)) this.empujarCabeza(task.project_id);
+    else {
+      this.db.prepare('UPDATE work_notices SET pushed_at=? WHERE id=?').run(n.created_at, n.id);
+      Promise.resolve().then(() => this.onNotice?.(n)).catch(e => this.store.event('notice.error', null, { error: e.message }));
+    }
+    return n;
+  }
+
+  /**
+   * Las aprobaciones (pruebas y planes) se piden de UNA en UNA por proyecto:
+   * la más antigua sin responder es «la cabeza»; las demás esperan. Con varias
+   * a la vez el usuario contestaba una y la respuesta chocaba con las otras
+   * (cada una decidida sin conocer el resultado de la anterior).
+   */
+  cabeza(projectId) {
+    return this.db.prepare(`SELECT * FROM work_notices WHERE project_id=? AND resolved_at IS NULL AND kind IN ('attention','plan')
+                            ORDER BY created_at ASC, rowid ASC LIMIT 1`).get(projectId) || null;
+  }
+
+  /** Avisa (push) de la cabeza si todavía no se avisó. Se llama al crear y al resolver, y en cada tick por si algo falló. */
+  empujarCabeza(projectId) {
+    const n = this.cabeza(projectId);
+    if (!n || n.pushed_at) return null;
+    this.db.prepare('UPDATE work_notices SET pushed_at=? WHERE id=?').run(stamp(), n.id);
     Promise.resolve().then(() => this.onNotice?.(n)).catch(e => this.store.event('notice.error', null, { error: e.message }));
     return n;
   }
 
   notices(projectId) {
+    const cabeza = this.cabeza(projectId);
     // Los «completado al 100 %» que quedaron de antes no se borran: solo dejan de mostrarse.
     return this.db.prepare("SELECT * FROM work_notices WHERE project_id=? AND resolved_at IS NULL AND kind!='completed' ORDER BY created_at DESC")
       .all(projectId)
@@ -261,7 +296,8 @@ class Workflow {
         // el aviso cae al cuadro de texto de siempre.
         let opciones = [];
         try { opciones = JSON.parse(n.opciones || '[]'); } catch { opciones = []; }
-        return { ...n, opciones: Array.isArray(opciones) ? opciones : [] };
+        // en_espera: otra aprobación va antes; esta no se puede contestar todavía.
+        return { ...n, opciones: Array.isArray(opciones) ? opciones : [], en_espera: APROBACIONES.includes(n.kind) && (!cabeza || cabeza.id !== n.id) };
       });
   }
 
@@ -310,7 +346,7 @@ class Workflow {
     return this.get(id, actor.project_id);
   }
 
-  resolveNotice(projectId, id, response) {
+  resolveNotice(projectId, id, response, { fuerza = false } = {}) {
     const n = this.db.prepare('SELECT * FROM work_notices WHERE id=? AND project_id=? AND resolved_at IS NULL').get(id, projectId);
     if (!n) throw new Error('Aviso no disponible.');
     if (n.kind === 'attention' && !String(response || '').trim()) throw new Error('Indica el resultado de tu prueba.');
@@ -320,10 +356,12 @@ class Workflow {
     if (n.kind === 'plan') {
       const r = String(response || '').trim();
       const resto = r.replace(/^(Aprobar y ejecutar|Aprobar|Cancelar)[.:]?\s*/i, '');
-      if (/^aprobar/i.test(r)) return this.decidirPlan(projectId, n.task_id, 'aprobar', resto);
-      if (/^(cancelar|cerrado manualmente)/i.test(r) || !r) return this.decidirPlan(projectId, n.task_id, 'cancelar', resto);
-      return this.decidirPlan(projectId, n.task_id, 'cambios', r);
+      if (/^aprobar/i.test(r)) return this.decidirPlan(projectId, n.task_id, 'aprobar', resto, { fuerza });
+      if (/^(cancelar|cerrado manualmente)/i.test(r) || !r) return this.decidirPlan(projectId, n.task_id, 'cancelar', resto, { fuerza });
+      return this.decidirPlan(projectId, n.task_id, 'cambios', r, { fuerza });
     }
+    // Solo se contesta la primera: las demás esperan su turno.
+    if (!fuerza && APROBACIONES.includes(n.kind) && this.cabeza(projectId)?.id !== n.id) throw new Error('Hay otra aprobación antes que esta: contesta primero la que está arriba.');
     this.db.prepare('UPDATE work_notices SET resolved_at=?,response=? WHERE id=?').run(stamp(), String(response || ''), id);
     if (n.kind === 'attention') {
       const task = this.get(n.task_id, projectId);
@@ -331,6 +369,7 @@ class Workflow {
         .run('Resultado aportado por el usuario: ' + response, stamp(), task.id);
       if (!this.store.getAgent(task.owner_id)?.es_arquitecto) this.wakeChief(task, `El usuario respondió a la prueba de ${task.title}: ${response}. La tarea puede continuar.`);
     }
+    this.empujarCabeza(projectId);
   }
 
   /**
@@ -338,10 +377,12 @@ class Workflow {
    * Aprobar y pedir cambios devuelven la tarea a 'pending' y tick() lanza el
    * turno siguiente (de ejecucion con el plan adjunto, o de plan otra vez).
    */
-  decidirPlan(projectId, taskId, accion, comentario) {
+  decidirPlan(projectId, taskId, accion, comentario, { fuerza = false } = {}) {
     const task = this.get(taskId, projectId);
     if (!task) throw new Error('Tarea no disponible.');
     if (task.status !== 'plan') throw new Error('Este plan ya no espera una decisión.');
+    const aviso = this.db.prepare("SELECT id FROM work_notices WHERE task_id=? AND kind='plan' AND resolved_at IS NULL").get(task.id);
+    if (!fuerza && aviso && this.cabeza(projectId)?.id !== aviso.id) throw new Error('Hay otra aprobación antes que este plan: contesta primero la que está arriba.');
     const nota = String(comentario || '').trim();
     const cerrarAviso = () => this.db.prepare("UPDATE work_notices SET resolved_at=?,response=? WHERE task_id=? AND kind='plan' AND resolved_at IS NULL")
       .run(stamp(), accion + (nota ? ': ' + nota : ''), task.id);
@@ -361,10 +402,13 @@ class Workflow {
       if (task.parent_id) this.wakeChief(task, `El usuario canceló el plan de «${task.title}»${nota ? ` (${nota})` : ''}. No lo ejecutes; decide cómo seguir sin esa parte o pregúntale.`);
     } else throw new Error('Decisión desconocida.');
     this.store.event('plan.' + accion, task.owner_id, { task_id: task.id });
+    this.empujarCabeza(projectId);
     return this.get(task.id, projectId);
   }
 
   tick() {
+    // Red de seguridad de las aprobaciones de una en una: si una se cerró por otro camino, avisa de la siguiente.
+    for (const { project_id: pid } of this.db.prepare("SELECT DISTINCT project_id FROM work_notices WHERE resolved_at IS NULL AND kind IN ('attention','plan') AND pushed_at IS NULL").all()) this.empujarCabeza(pid);
     const tasks = this.db.prepare("SELECT * FROM work_tasks WHERE status IN ('pending','blocked') ORDER BY created_at").all();
     for (const raw of tasks) {
       const task = this.get(raw.id, raw.project_id);
@@ -464,6 +508,7 @@ class Workflow {
       this.db.prepare('UPDATE work_notices SET resolved_at=? WHERE task_id=? AND resolved_at IS NULL').run(stamp(), id);
     }
     this.onCancel?.(ids);
+    this.empujarCabeza(task.project_id);   // si era la aprobación en cabeza, pasa a ser la siguiente
   }
 
   stopCommand(turnId) {

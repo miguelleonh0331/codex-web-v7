@@ -1,5 +1,12 @@
 # Cambios de agentes
 
+## 2026-12-18 — Las aprobaciones salen dentro del chat y de una en una
+
+- **Dentro del chat.** La prueba (o el plan) que Jefe Maestro espera de ti sale en una tarjeta **debajo de la conversación**, encima del cuadro de escribir: la pregunta, los botones de respuesta cerrada («Funciona», «Da error 500»…), un cuadro para escribir otra respuesta y «Enviar y continuar». Para un plan: «Aprobar y ejecutar», «Pedir cambios» (con su texto) y «Cancelar». Ya no hace falta abrir «Trabajo y avisos». Lo que estás escribiendo no se pierde cuando el panel se refresca. El panel viejo sigue ahí, con las mismas respuestas.
+- **De una en una.** Por proyecto, solo **la aprobación más antigua sin responder** está activa; las demás esperan detrás y salen cuando contestas la anterior. Antes llegaban hasta tres a la vez y cada respuesta chocaba con las otras (cada una decidida sin conocer el resultado de la anterior). Lo impone el servidor (`src/workflow.js`: `cabeza`, `empujarCabeza`, `en_espera`): contestar una que no es la primera da error, y el aviso al teléfono (push) y el sonido solo salen para la que toca contestar. Cancelar o parar la tarea de la primera pasa a la siguiente. «Cerrar avisos atascados» (mantenimiento) sigue pudiendo cerrar cualquiera. Los avisos de error o de bloqueo no hacen cola.
+- Cambios menores: el banner dice «Una prueba necesita tu respuesta (y N más en cola)»; en el panel las que esperan salen atenuadas, sin botones; el plan que está en cola lo dice bajo su mensaje y no muestra botones hasta su turno. Columna nueva `pushed_at` en `work_notices` (lo anterior queda como ya avisado). Cache `v4-shell-v78`.
+- Pruebas: cuatro nuevas en `test/workflow.test.js` (cola, planes, proyectos distintos, migración) y `test/aprobacion-chat.test.js`.
+
 ## 2026-12-18 — Tareas «una sola vez» y Jefe Maestro puede parar a un especialista
 
 - **Programadas «una sola vez, dentro de N minutos»** (1 a 10080, es decir 7 días): «revisa el servicio en 10 minutos», «lanza el análisis en 5». Sale en el primer minuto en que ya toca (el reloj mira cada minuto), una sola vez, y queda en la lista del panel *Programadas* como historial («ya se ejecutó»). Si el servidor estaba parado y pasó más de 1 h de su hora, no se lanza y se anota. «Ejecutar ahora» sobre una pendiente la gasta. Respeta cupo y topes de gasto como las demás; el resultado llega como aviso y queda en el chat. Máximo 10 pendientes por proyecto. Columnas nuevas `ejecutar_en` y `creada_por` en `programadas` (migración automática).

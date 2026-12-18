@@ -1195,7 +1195,7 @@ async function api(req, res, url) {
       const pid = String(body.projectId || '');
       const proyecto = pid && store.getProject(pid);
       if (!proyecto) return json(res, 404, { error: 'Proyecto no disponible: indica projectId.' });
-      store.workflow.resolveNotice(pid, String(body.noticeId || ''), String(body.response || 'Cerrado manualmente desde el panel de mantenimiento.'));
+      store.workflow.resolveNotice(pid, String(body.noticeId || ''), String(body.response || 'Cerrado manualmente desde el panel de mantenimiento.'), { fuerza: true });
       store.event('aviso.resuelto_manual', null, { project_id: pid, notice_id: body.noticeId });
       return json(res, 200, { ok: true });
     } catch (e) { return json(res, 400, { error: e.message }); }
