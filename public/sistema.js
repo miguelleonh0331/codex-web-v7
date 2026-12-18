@@ -195,7 +195,7 @@ function pintarCuenta(cuenta, limites) {
   bar.append(el('span', {}, 'Cuenta ', el('strong', { text: cuenta.etiqueta })));
   if (cuenta.email) bar.append(el('span', { text: cuenta.email }));
   if (cuenta.plan) bar.append(el('span', { text: 'plan ' + cuenta.plan }));
-  if (cuenta.agotada_hasta) bar.append(el('span', { style: 'color:#ff9294', text: 'sin cuota hasta ' + new Date(cuenta.agotada_hasta).toLocaleString('es') }));
+  if (cuenta.agotada_hasta) bar.append(el('span', { style: 'color:var(--err)', text: 'sin cuota hasta ' + new Date(cuenta.agotada_hasta).toLocaleString('es') }));
   for (const l of limites || []) {
     if (typeof l.utilizacion !== 'number') continue;
     const pct = Math.round(l.utilizacion <= 1 ? l.utilizacion * 100 : l.utilizacion);
@@ -360,7 +360,7 @@ async function refrescar(completo = false) {
     if (completo && estado.tab === 'registro') pintarRegistro();
   } catch (e) {
     if (/no encontrado/.test(e.message)) { estado.chatId = null; localStorage.removeItem('sistema.chat'); return refrescar(); }
-    $('#estado').replaceChildren(el('span', { style: 'color:#ff9294', text: 'Sin conexión: ' + e.message }));
+    $('#estado').replaceChildren(el('span', { style: 'color:var(--err)', text: 'Sin conexión: ' + e.message }));
   }
   programar();
 }

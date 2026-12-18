@@ -1,5 +1,10 @@
 # Cambios de agentes
 
+## 2026-12-18 — Sistema respeta el tema (oscuro, claro, matrix)
+
+- La página Sistema (`sistema.html`) tenía todos los colores escritos a mano en oscuro e ignoraba el tema escogido. Ahora lee `v4-tema` de `localStorage` antes de pintar, igual que la página principal, y sigue los cambios hechos en otra pestaña (evento `storage`). Su CSS usa variables (`--bg`, `--fg`, `--accent2`…) con la paleta de los tres temas, y en Matrix también la tipografía monoespaciada. El CLI ya seguía `data-tema` y ahora coincide. Si cambia un color base del tema en `style.css`, hay que cambiarlo también en la paleta de `sistema.html`.
+- Cache `v4-shell-v73`. Pruebas en `test/sistema-tema.test.js` (incluye que no queden colores fijos).
+
 ## 2026-12-18 — Widget flotante de uso más compacto y rojo palpitante
 
 - El botón flotante de uso pierde el icono y la barra: queda solo `60% · 18 dic, 14:54` (lo que queda de la ventana principal y cuándo se reinicia). El detalle completo sigue en la tarjeta al pulsarlo. Sin porcentaje informado: `sin %` o `agotado`, más la fecha.
