@@ -225,8 +225,75 @@ function bloqueAccion(a) {
   return det;
 }
 
+// El terminal (CLI) es un WebSocket: el navegador no deja poner cabeceras, asi
+// que el token viaja en la cookie v4token, solo para esa ruta. Lo llama cli.js.
+window.prepararTerminal = () => {
+  if (!TOKEN) return;
+  document.cookie = `v4token=${encodeURIComponent(TOKEN)}; path=/api/terminal; SameSite=Strict${location.protocol === 'https:' ? '; Secure' : ''}`;
+};
+
+/** Copia al portapapeles; en http (no seguro) navigator.clipboard no existe. */
+function copiarTexto(texto, boton) {
+  let ok = false;
+  try {
+    if (navigator.clipboard && window.isSecureContext) { navigator.clipboard.writeText(texto); ok = true; }
+    else {
+      const t = el('textarea', { style: 'position:fixed;opacity:0' });
+      t.value = texto; document.body.append(t); t.select();
+      ok = document.execCommand('copy'); t.remove();
+    }
+  } catch { ok = false; }
+  if (boton) {
+    const previo = boton.textContent;
+    boton.textContent = ok ? '¡copiado!' : 'no se pudo copiar';
+    setTimeout(() => { boton.textContent = previo; }, 1400);
+  }
+}
+
+/** ▶ ejecutar, ⌨ pegar y ↗ ventana: los atiende cli.js. */
+function enCli(modo, texto) {
+  if (modo === 'ventana') return window.cliVentana ? window.cliVentana(texto) : aviso('El CLI no está disponible en esta página.');
+  if (!window.cliEjecutar) return aviso('El CLI no está disponible en esta página.');
+  return window.cliEjecutar(texto, { ejecutar: modo === 'ejecutar' });
+}
+
+function bloqueCodigo(t) {
+  const boton = (clase, texto, ayuda, onclick) => el('button', { type: 'button', class: clase, title: ayuda, text: texto, onclick });
+  return el('div', { class: 'bloque' },
+    el('div', { class: 'bloque-cab' },
+      el('span', { text: t.idioma || 'texto' }),
+      el('span', { class: 'bloque-botones' },
+        boton('ejecutar-cli', '▶ Ejecutar', 'Ejecutar en el CLI de la app (se abre solo)', () => enCli('ejecutar', t.texto)),
+        boton('pegar-cli', '⌨ Pegar', 'Dejarlo escrito en el CLI sin ejecutar, para revisarlo o cambiarlo', () => enCli('pegar', t.texto)),
+        boton('ventana-cli', '↗ Ventana', 'Abrir en una ventana de consola de Windows (para lo que pide contraseña)', () => enCli('ventana', t.texto)),
+        boton('copiar', 'Copiar', 'Copiar el código', (e) => copiarTexto(t.texto, e.currentTarget)))),
+    el('pre', {}, el('code', { text: t.texto })));
+}
+
+/** El texto del agente con sus ```bloques``` como cajas con botones. */
+function contenidoMensaje(m) {
+  if (m.rol !== 'agente' || !window.Bloques) return el('div', { class: 'texto', text: m.texto });
+  const caja = el('div', { class: 'texto' });
+  for (const t of window.Bloques.partir(m.texto)) {
+    if (t.tipo === 'codigo') { caja.append(bloqueCodigo(t)); continue; }
+    for (const s of window.Bloques.enLinea(t.texto)) {
+      if (s.tipo === 'negrita') caja.append(el('strong', { text: s.texto }));
+      else if (s.tipo === 'codigo') caja.append(el('code', { class: 'en-linea', text: s.texto }));
+      else caja.append(document.createTextNode(s.texto));
+    }
+  }
+  return caja;
+}
+
 function pintarFlujo() {
   const flujo = $('#flujo');
+  // Se pinta de cero en cada vuelta de refrescar(): sin esta firma los botones
+  // de los bloques cambiaban de sitio justo al pulsarlos y se perdia el clic.
+  const firma = JSON.stringify([estado.chatId, !!estado.chat,
+    estado.mensajes.map((m) => [m.id, m.rol, String(m.texto || '').length]),
+    estado.acciones.map((a) => [a.id, a.fin, a.codigo, String(a.salida || '').length, String(a.entrada || '').length])]);
+  if (firma === estado.firmaFlujo) return;
+  estado.firmaFlujo = firma;
   const abajo = flujo.scrollHeight - flujo.scrollTop - flujo.clientHeight < 80;
   const abiertos = new Set([...flujo.querySelectorAll('details[open]')].map((d) => d.dataset.id));
   flujo.replaceChildren();
@@ -243,7 +310,7 @@ function pintarFlujo() {
       const quien = it.m.rol === 'usuario' ? 'Tú' : it.m.rol === 'agente' ? 'Agente' : 'Sistema';
       flujo.append(el('div', { class: 'msg ' + it.m.rol },
         el('div', { class: 'quien', text: `${quien} · ${hora(it.m.created_at)}` }),
-        el('div', { class: 'texto', text: it.m.texto }),
+        contenidoMensaje(it.m),
         it.m.rol === 'usuario' ? miniaturas(it.m.texto) : null));
     } else {
       const b = bloqueAccion(it.a);

@@ -154,12 +154,45 @@ h3{font-size:13px;color:#8b93a7;font-weight:normal;margin:18px 0 8px}
    maquina (comandos, salidas, rutas) sigue en monoespaciada. */
 pre,code,.cmd,.accion summary,.accion pre,.terminal-icon,.titlebar .icono,.section-title,.dock-label,.log,.event{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
 .titlebar{border-top:3px solid var(--servidor,transparent)}
+
+/* ----------------------------------------------- bloques de codigo y CLI -----
+   Los ```bloques``` del agente llevan ▶ Ejecutar, ⌨ Pegar, ↗ Ventana y Copiar.
+   «↗ Ventana» solo se ofrece si el servidor corre en Windows (cli.js lo anota
+   en <html data-servidor-win>). */
+.msg .texto .bloque{margin:8px 0;border:1px solid #2e3442;border-radius:8px;overflow:hidden;background:#0f1115;white-space:normal}
+.msg .texto .bloque-cab{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:4px 8px 4px 12px;background:#1c2029;border-bottom:1px solid #2e3442;font-size:11px;color:#8b93a7;text-transform:uppercase;letter-spacing:.06em}
+.bloque-botones{display:flex;flex-wrap:wrap;gap:5px;justify-content:flex-end}
+.bloque-botones button{padding:2px 9px;font-size:11px;border-radius:6px;text-transform:none;letter-spacing:0}
+button.ejecutar-cli{border-color:#1f6b55;color:#2bd4a0}
+button.ventana-cli{display:none}
+html[data-servidor-win] button.ventana-cli{display:inline-block}
+.msg .texto .bloque pre{margin:0;padding:8px 12px;overflow:auto;max-height:50vh;white-space:pre}
+.msg .texto .bloque code{white-space:pre;color:#e6e9ef;font-size:12.5px}
+.msg .texto code.en-linea{background:#0f1115;padding:1px 5px;border-radius:4px;font-size:.92em}
+#cli-open.activo{background:#2bd4a0;border-color:#2bd4a0;color:#06101f}
+
+/* CLI: consola del servidor en el tercio de arriba; el resto baja debajo. */
+body.con-cli{--cli-alto:33.333vh;padding-top:var(--cli-alto)}
+.cli-panel{position:fixed;top:0;left:0;right:0;height:var(--cli-alto,33.333vh);z-index:85;display:none;flex-direction:column;background:#0f1115;border-bottom:2px solid #2bd4a0;box-shadow:0 6px 22px #0008}
+body.con-cli .cli-panel{display:flex}
+.cli-barra{display:flex;align-items:center;gap:10px;padding:4px 10px;background:#151821;border-bottom:1px solid #2e3442;font-size:13px}
+.cli-titulo{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cli-ayuda{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;color:#8b93a7}
+.cli-barra button{padding:2px 9px;font-size:12px}
+.cli-term{flex:1;min-height:0;padding:4px 6px}
+.cli-term .xterm{height:100%}
+@media (max-width:900px){
+  body.con-cli{padding-top:calc(var(--cli-alto) + env(safe-area-inset-top));height:100dvh}
+  .cli-panel{padding-top:env(safe-area-inset-top);height:calc(var(--cli-alto) + env(safe-area-inset-top))}
+  .cli-ayuda{display:none}
+}
 </style></head>
-<body>
+<body data-cli="sistema">
 <div class="titlebar">
   <span class="icono">#</span><strong>Sistema</strong><span id="host"></span>
   <button id="ver-chats" title="Chats">☰</button>
   <a href="/">← codex-web</a>
+  <button id="cli-open" type="button" title="Consola del servidor en el tercio de arriba. El mismo botón la esconde sin cerrarla"><span>⌨</span> CLI</button>
   <span class="aviso">Agente autónomo con root: ejecuta sin pedir confirmación. Todo queda registrado.</span>
 </div>
 <div class="cuerpo">
@@ -201,5 +234,7 @@ pre,code,.cmd,.accion summary,.accion pre,.terminal-icon,.titlebar .icono,.secti
   <button type="button" data-ir="registro"><span>📜</span>Registro</button>
   <button type="button" data-ir="ajustes"><span>⚙</span>Ajustes</button>
 </nav>
+<script src="/bloques.js"></script>
 <script src="/sistema.js"></script>
+<script src="/cli.js"></script>
 </body></html>

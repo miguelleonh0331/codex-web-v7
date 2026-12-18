@@ -57,26 +57,39 @@
     try { fit.fit(); } catch { /* aun sin tamaño */ }
   }
 
+  // En la pagina Sistema (body data-cli="sistema") no hay proyecto: el shell
+  // arranca en la carpeta del usuario del servicio y el titulo la dice.
+  const esSistema = () => document.body.dataset.cli === 'sistema';
+  const tituloBase = () => (esSistema() ? 'CLI · Sistema' : `CLI · ${nombreProyecto() || 'sin proyecto'}`);
+
   function conectar() {
     ajustar();
     if (window.prepararTerminal) window.prepararTerminal();
     const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-    const p = proyecto();
-    caja.querySelector('.cli-titulo').textContent = `CLI · ${nombreProyecto() || 'sin proyecto'}`;
-    ws = new WebSocket(`${proto}://${location.host}/api/terminal?projectId=${encodeURIComponent(p || '')}&cols=${term.cols}&rows=${term.rows}`);
-    ws.binaryType = 'arraybuffer';
+    const p = esSistema() ? null : proyecto();
+    caja.querySelector('.cli-titulo').textContent = tituloBase();
+    // `mio` es ESTA conexion: los avisos de una anterior que se esta cerrando
+    // no deben marcar como terminada la nueva.
+    const mio = new WebSocket(`${proto}://${location.host}/api/terminal?projectId=${encodeURIComponent(p || '')}&cols=${term.cols}&rows=${term.rows}`);
+    ws = mio;
+    mio.binaryType = 'arraybuffer';
     fin = false;
-    ws.onmessage = (ev) => {
+    mio.onmessage = (ev) => {
+      if (ws !== mio) return;
       if (typeof ev.data !== 'string') { term.write(new Uint8Array(ev.data)); return; }
       let o;
       try { o = JSON.parse(ev.data); } catch { return; }
-      if (o.t === 'hola' && o.sinPty) term.writeln('\x1b[33m(consola sin pty: solo para pruebas en Windows)\x1b[0m');
+      if (o.t === 'hola') {
+        if (esSistema() && o.carpeta) caja.querySelector('.cli-titulo').textContent = `${tituloBase()} · ${o.carpeta}`;
+        if (o.sinPty) term.writeln('\x1b[33m(consola sin pty: sirve para comandos; si un programa pide contraseña o dibuja la pantalla, usa «↗ Ventana» en el bloque de código)\x1b[0m');
+      }
       if (o.t === 'fin') {
         fin = true;
         term.writeln(`\r\n\x1b[90m[la consola terminó${o.error ? `: ${o.error}` : o.codigo != null ? ` (código ${o.codigo})` : ''}. Pulsa Enter para abrir otra]\x1b[0m`);
       }
     };
-    ws.onclose = () => {
+    mio.onclose = () => {
+      if (ws !== mio) return;
       if (!fin) term.writeln('\r\n\x1b[90m[conexión cerrada. Pulsa Enter para reconectar]\x1b[0m');
       fin = true;
     };
@@ -100,7 +113,7 @@
       <header class="cli-barra">
         <strong class="cli-titulo">CLI</strong>
         <span class="muted cli-ayuda">El botón «CLI» la esconde sin cerrarla</span>
-        <button type="button" class="cli-nueva" title="Cerrar este shell y abrir otro en la carpeta del proyecto activo">↻ Nueva</button>
+        <button type="button" class="cli-nueva" title="${esSistema() ? 'Cerrar este shell y abrir otro en la carpeta del usuario' : 'Cerrar este shell y abrir otro en la carpeta del proyecto activo'}">↻ Nueva</button>
         <button type="button" class="cli-esconder" title="Esconder sin cerrar (sigue funcionando)">▴ Esconder</button>
       </header>
       <div class="cli-term"></div>`;
@@ -137,23 +150,85 @@
     if (v) requestAnimationFrame(() => { ajustar(); term.focus(); });
   }
 
-  boton.onclick = async () => {
-    if (!caja) {
-      boton.disabled = true;
-      try {
-        preparando = preparando || preparar();
-        await preparando;
-      } catch (e) {
-        preparando = null;
-        boton.disabled = false;
-        alert('No se pudo abrir la CLI: ' + e.message);
-        return;
-      }
+  /** Crea la consola la primera vez, la muestra y conecta. false si no pudo. */
+  async function abrir() {
+    if (caja) return true;
+    boton.disabled = true;
+    try {
+      preparando = preparando || preparar();
+      await preparando;
+    } catch (e) {
+      preparando = null;
       boton.disabled = false;
-      mostrar(true);
-      conectar();
-      return;
+      alert('No se pudo abrir la CLI: ' + e.message);
+      return false;
     }
+    boton.disabled = false;
+    mostrar(true);
+    conectar();
+    return true;
+  }
+
+  boton.onclick = async () => {
+    if (!caja) { await abrir(); return; }
     mostrar(!document.body.classList.contains('con-cli'));
   };
+
+  const espera = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  /**
+   * Boton ▶ (y «pegar») de los bloques de codigo: abre la consola si estaba
+   * cerrada o escondida, reconecta si su shell habia terminado y le manda el
+   * texto como si lo escribieras. Con ejecutar=false lo deja escrito, sin
+   * Enter, para que lo revises o lo cambies antes. Devuelve true si llego.
+   */
+  window.cliEjecutar = async (texto, { ejecutar = true } = {}) => {
+    const limpio = (window.Bloques ? window.Bloques.comandoParaCli(texto) : String(texto || '').replace(/\s+$/, ''));
+    if (!limpio.trim()) return false;
+    if (!caja) {
+      if (!(await abrir())) return false;
+    } else {
+      if (!document.body.classList.contains('con-cli')) mostrar(true);
+      if (fin) { term.reset(); conectar(); }
+    }
+    for (let i = 0; i < 80 && !(ws && ws.readyState === 1); i += 1) await espera(100);
+    if (!(ws && ws.readyState === 1)) {
+      term.writeln('\r\n\x1b[31m[no se pudo conectar con la consola del servidor]\x1b[0m');
+      return false;
+    }
+    await espera(150);   // que el shell ponga su prompt antes de escribir
+    // Un Enter por linea, como al teclear; el ultimo solo si se ejecuta.
+    ws.send(JSON.stringify({ t: 'd', d: limpio.split('\n').join('\r') + (ejecutar ? '\r' : '') }));
+    term.focus();
+    return true;
+  };
+
+  /**
+   * Boton «↗ Ventana»: abre una consola de Windows de verdad con el comando
+   * (solo si el servidor corre en Windows). Sirve para lo que pide una
+   * contrasena con getpass o necesita una consola real, que la de la app no da.
+   */
+  window.cliVentana = async (texto) => {
+    const limpio = (window.Bloques ? window.Bloques.comandoParaCli(texto) : String(texto || '').trim());
+    if (!limpio.trim()) return false;
+    const token = typeof TOKEN !== 'undefined' ? TOKEN : '';
+    try {
+      const res = await fetch('/api/terminal/ventana', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-v4-token': token },
+        body: JSON.stringify({ comando: limpio, projectId: esSistema() ? '' : (proyecto() || '') })
+      });
+      const datos = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(datos.error || `HTTP ${res.status}`);
+      return true;
+    } catch (e) {
+      alert('No se pudo abrir la ventana de consola: ' + e.message);
+      return false;
+    }
+  };
+
+  // ¿El servidor corre en Windows? Solo entonces se ve el boton «↗ Ventana».
+  fetch('/api/health').then((r) => r.json()).then((h) => {
+    if (h && h.plataforma === 'win32') document.documentElement.dataset.servidorWin = '1';
+  }).catch(() => { /* sin dato: el boton sigue oculto */ });
 })();

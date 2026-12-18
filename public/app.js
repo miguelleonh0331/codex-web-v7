@@ -4002,8 +4002,11 @@ function formatearCuerpo(texto) {
       // ve como un hueco real dentro de la caja. Escribir el HTML "bonito"
       // aqui dejaba el bloque medio vacio con el codigo pegado al fondo.
       return `<div class="bloque">`
-        + `<div class="bloque-cab">${escapeHtml(idioma || 'texto')}`
-        + `<button type="button" class="copiar">Copiar codigo</button></div>`
+        + `<div class="bloque-cab">${escapeHtml(idioma || 'texto')}<span class="bloque-botones">`
+        + `<button type="button" class="ejecutar-cli" title="Ejecutar en el CLI de la app (se abre solo)">▶ Ejecutar</button>`
+        + `<button type="button" class="pegar-cli" title="Dejarlo escrito en el CLI sin ejecutar, para revisarlo o cambiarlo">⌨ Pegar</button>`
+        + `<button type="button" class="ventana-cli" title="Abrir en una ventana de consola de Windows (para lo que pide contraseña)">↗ Ventana</button>`
+        + `<button type="button" class="copiar">Copiar codigo</button></span></div>`
         + `<pre><code>${escapeHtml(codigo)}</code></pre></div>`;
     }
     // Las tablas se extraen ANTES de tocar los saltos de linea: una tabla
@@ -4172,13 +4175,21 @@ document.addEventListener('click', (e) => {
     const pre = boton.closest('.bloque').querySelector('code');
     return copiarTexto(pre.textContent, boton);
   }
+  // ▶ / ⌨ / ↗ de los bloques de codigo: los atiende cli.js (window.cliEjecutar).
+  const botonCli = e.target.closest('.ejecutar-cli, .pegar-cli, .ventana-cli');
+  if (botonCli) {
+    const codigo = botonCli.closest('.bloque').querySelector('code').textContent;
+    if (botonCli.classList.contains('ventana-cli')) return window.cliVentana && window.cliVentana(codigo);
+    if (!window.cliEjecutar) return alert('El CLI no está disponible en esta página.');
+    return window.cliEjecutar(codigo, { ejecutar: botonCli.classList.contains('ejecutar-cli') });
+  }
   const botonMsg = e.target.closest('.copiar-msg');
   if (botonMsg) {
     // Se copia el texto tal cual lo escribio el especialista, sin el formato.
     const msg = botonMsg.closest('.msg');
     const cuerpo = msg.querySelector('.cuerpo-msg') || msg;
     const copia = cuerpo.cloneNode(true);
-    copia.querySelectorAll('.who, .tabla-acciones').forEach((x) => x.remove());
+    copia.querySelectorAll('.who, .tabla-acciones, .bloque-botones').forEach((x) => x.remove());
     return copiarTexto(copia.innerText.trim(), botonMsg);
   }
 

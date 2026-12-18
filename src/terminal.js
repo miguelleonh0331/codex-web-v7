@@ -89,7 +89,11 @@ function origenValido(req) {
 
 function lanzar(carpeta, cols, rows) {
   if (process.platform === 'win32') {
-    const p = spawn(process.env.ComSpec || 'cmd.exe', ['/Q'], { cwd: carpeta, windowsHide: true });
+    // PYTHONUNBUFFERED: con tuberias Python guarda su salida en un buffer y los
+    // mensajes de input() no se verian hasta el siguiente salto de linea.
+    const p = spawn(process.env.ComSpec || 'cmd.exe', ['/Q'], {
+      cwd: carpeta, windowsHide: true, env: { ...process.env, PYTHONUNBUFFERED: '1' }
+    });
     return { proc: p, salida: p.stdout, errores: p.stderr, sinPty: true, redimensionar() {} };
   }
   const p = spawn('python3', [path.join(__dirname, 'pty-puente.py'), carpeta, String(cols), String(rows)], {
@@ -202,6 +206,51 @@ function upgrade(req, socket, { carpetaDe }) {
   return true;
 }
 
+// ------------------------------------------- ventana de consola (Windows)
+
+const MAX_COMANDO = 20000;
+
+/**
+ * Windows no da una consola real al terminal de la app (cmd.exe con tuberias),
+ * asi que un programa que pide una contrasena con getpass o que dibuja la
+ * pantalla no funciona dentro. Para esos casos se abre una ventana de consola
+ * normal del propio Windows con el comando ya escrito, en la carpeta indicada.
+ * El comando va en un .cmd temporal: asi no hay que escapar comillas en la
+ * linea de arranque. Solo disponible si el servidor corre en Windows.
+ *
+ * `lanzar` se puede sustituir (las pruebas no abren ventanas de verdad).
+ */
+function abrirVentana(comando, carpeta, { lanzar: lanzador = null, plataforma = process.platform } = {}) {
+  const fallo = (codigo, texto) => Object.assign(new Error(texto), { codigo });
+  if (plataforma !== 'win32') throw fallo(501, 'la ventana de consola solo existe cuando el servidor corre en Windows');
+  const texto = String(comando == null ? '' : comando).replace(/\r\n?/g, '\n').replace(/^\n+|\s+$/g, '');
+  if (!texto) throw fallo(400, 'no hay ningun comando que ejecutar');
+  if (texto.length > MAX_COMANDO) throw fallo(413, 'el comando es demasiado largo');
+  let dir = carpeta && fs.existsSync(carpeta) ? carpeta : os.homedir();
+  if (/["\r\n]/.test(dir)) dir = os.homedir();
+
+  const base = path.join(os.tmpdir(), 'codex-web-consola');
+  fs.mkdirSync(base, { recursive: true });
+  const ayer = Date.now() - 86400000;
+  for (const f of fs.readdirSync(base)) {
+    try { const ruta = path.join(base, f); if (fs.statSync(ruta).mtimeMs < ayer) fs.unlinkSync(ruta); } catch { /* otro proceso lo uso */ }
+  }
+  const archivo = path.join(base, `consola-${Date.now()}-${crypto.randomBytes(3).toString('hex')}.cmd`);
+  const cuerpo = ['@echo off', '@chcp 65001>nul', `cd /d "${dir}"`, 'title codex-web', ...texto.split('\n')].join('\r\n') + '\r\n';
+  fs.writeFileSync(archivo, cuerpo, 'utf8');
+
+  const linea = `start "codex-web" /D "${dir}" cmd /d /k "${archivo}"`;
+  if (lanzador) lanzador({ archivo, linea, carpeta: dir });
+  else {
+    const p = spawn(process.env.ComSpec || 'cmd.exe', ['/d', '/c', linea], {
+      windowsVerbatimArguments: true, detached: true, stdio: 'ignore', windowsHide: true
+    });
+    p.on('error', () => { /* sin cmd no hay nada que hacer */ });
+    p.unref();
+  }
+  return { archivo, carpeta: dir };
+}
+
 function cerrarTodos() {
   for (const s of [...abiertos]) {
     try { s.t.proc.kill('SIGHUP'); } catch { /* ya salio */ }
@@ -210,4 +259,4 @@ function cerrarTodos() {
   abiertos.clear();
 }
 
-module.exports = { upgrade, origenValido, trama, lector, claveAceptar, cerrarTodos, abiertos };
+module.exports = { upgrade, origenValido, trama, lector, claveAceptar, cerrarTodos, abiertos, abrirVentana };

@@ -535,8 +535,14 @@ button.peligro:hover{background:rgba(255,107,107,.12);border-color:var(--err)}
 .msg .bloque pre{margin:0;padding:.7rem .8rem;overflow:auto;max-height:50vh}
 .msg .bloque code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.78rem;
   white-space:pre;color:var(--bloque-texto)}
-button.copiar{font-size:.68rem;padding:.2rem .55rem;border-radius:6px;text-transform:none;letter-spacing:0}
+button.copiar,button.ejecutar-cli,button.pegar-cli,button.ventana-cli{font-size:.68rem;padding:.2rem .55rem;border-radius:6px;text-transform:none;letter-spacing:0}
 button.copiar.copiado{border-color:var(--accent2);color:var(--accent2)}
+/* ▶ Ejecutar, ⌨ Pegar y ↗ Ventana (cli.js). La ventana solo se ofrece si el
+   servidor corre en Windows: cli.js lo anota en <html data-servidor-win>. */
+.bloque-botones{display:flex;flex-wrap:wrap;gap:.3rem;justify-content:flex-end}
+button.ejecutar-cli{border-color:var(--accent2);color:var(--accent2)}
+button.ventana-cli{display:none}
+html[data-servidor-win] button.ventana-cli{display:inline-block}
 
 .msg code.copiable{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.82em;
   background:rgba(255,255,255,.07);border-radius:4px;padding:.05em .35em;cursor:pointer}

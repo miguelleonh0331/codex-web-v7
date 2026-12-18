@@ -1,5 +1,13 @@
 # Cambios de agentes
 
+## 2026-12-18 — CLI en Sistema y botones ▶ en los bloques de código
+
+- **CLI en la página Sistema.** El mismo botón «⌨ CLI» y la misma consola del tercio de arriba que en la pantalla principal (`public/cli.js`, ahora compartido; `<body data-cli="sistema">`). No hay proyecto: el shell arranca en la carpeta del usuario del servicio y el título la dice. Mismo `/api/terminal` (token por cookie, origen propio); `window.prepararTerminal` también en `sistema.js`. Funciona en Linux (pty real con `pty-puente.py`) y en Windows (`cmd.exe` con tuberías; ahora con `PYTHONUNBUFFERED=1` para que los `input()` de Python se vean).
+- **Bloques de código con botones**, en el chat principal y en Sistema, para cualquier bloque ```: **▶ Ejecutar** (abre el CLI si estaba cerrado o escondido, reconecta si su shell había terminado y manda el bloque con un Enter por línea; quita el `$ ` de prompt), **⌨ Pegar** (lo deja escrito sin Enter, para revisarlo o cambiarlo), **↗ Ventana** y **Copiar**. Nueva librería sin DOM `public/bloques.js` (partir, `**negrita**`/`` `código` ``, normalizar comando). En Sistema los mensajes del agente ahora pintan los bloques y el formato en línea (antes salían los ``` crudos).
+- **↗ Ventana (solo si el servidor corre en Windows).** `POST /api/terminal/ventana` abre una consola de Windows de verdad con el comando (un `.cmd` temporal en `%TEMP%\codex-web-consola`, que se limpia a diario): para lo que pide contraseña con `getpass` o dibuja la pantalla, que la consola de la app en Windows no soporta. Exige token y que la petición venga de la propia página (Origin), como el WebSocket. `/api/health` publica `plataforma`; `cli.js` solo muestra el botón si es `win32`.
+- Arreglo: al reconectar la consola, los avisos de la conexión anterior ya no la marcaban como terminada. Sistema deja de repintar la conversación si no cambió nada (los botones de los bloques se movían justo al pulsarlos).
+- Cache `v4-shell-v68`. Pruebas en `test/cli-bloques.test.js` (el recorrido real del shell con pty solo corre en Linux; en Windows se probó el de `cmd.exe`).
+
 ## 2026-12-17 — Especialistas con permisos en su contrato y aviso claro del chat de sistema
 
 - Los especialistas recibían EACCES en rutas de su propio contrato cuando Jefe Maestro las había creado como root con server_exec. Caso real: /opt/at-clientes, entero root:root. La jaula abre el contrato, pero el kernel sigue exigiendo los permisos del usuario del servicio.

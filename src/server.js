@@ -712,9 +712,25 @@ async function api(req, res, url) {
     return json(res, 200, r);
   }
 
+  // Ventana de consola de Windows con el comando escrito (boton ↗ de los
+  // bloques de codigo). Es ejecutar un comando: ademas del token, exige que la
+  // peticion venga de la propia pagina, como el terminal por WebSocket.
+  if (p === '/api/terminal/ventana' && req.method === 'POST') {
+    if (!terminal.origenValido(req)) return json(res, 403, { error: 'origen no permitido' });
+    const b = await readBody(req);
+    let carpeta = null;
+    try { carpeta = carpetaTerminal(b.projectId); } catch { carpeta = null; }
+    try {
+      const r = terminal.abrirVentana(b.comando, carpeta);
+      return json(res, 200, { ok: true, carpeta: r.carpeta });
+    } catch (e) {
+      return json(res, e.codigo || 500, { error: e.message });
+    }
+  }
+
   if (p === '/api/health') {
     return json(res, 200, {
-      ok: true, version: '1.0.0', agents: store.listAllAgents().length,
+      ok: true, version: '1.0.0', plataforma: process.platform, agents: store.listAllAgents().length,
       running: orq.busy, claude: !!cfg.claudeBin, port: cfg.port,
       auth: !!cfg.requireAuth,
       ui: assetVersion(),
@@ -2968,6 +2984,12 @@ function handler(req, res) {
 }
 
 const server = http.createServer(handler);
+// Carpeta donde arranca el terminal: la del proyecto. Sin proyecto (la pagina
+// Sistema, que no tiene) devuelve null y el terminal usa la carpeta del usuario.
+function carpetaTerminal(id) {
+  const pr = id ? store.getProject(String(id)) : null;
+  return pr ? editor.raizDe(pr) : null;
+}
 // El terminal del modo editor va por WebSocket (src/terminal.js).
 function conTerminal(s) {
   s.on('upgrade', (req, socket) => {
@@ -2980,9 +3002,7 @@ function conTerminal(s) {
       socket.end('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
       return;
     }
-    const hecho = terminal.upgrade(req, socket, {
-      carpetaDe: (id) => { const pr = id ? store.getProject(String(id)) : null; return pr ? editor.raizDe(pr) : null; }
-    });
+    const hecho = terminal.upgrade(req, socket, { carpetaDe: carpetaTerminal });
     if (!hecho) socket.destroy();
   });
   return s;
