@@ -426,6 +426,22 @@
       }
       return 'codex-matrix';
     }
+    if (t !== 'oscuro' && window.monaco && window.CODEX_TEMAS) {
+      // Temas sin tabla propia: Monaco toma los colores de las variables del tema.
+      const css = getComputedStyle(document.documentElement);
+      const g = (n) => css.getPropertyValue(n).trim();
+      const nombre = 'codex-' + t;
+      window.monaco.editor.defineTheme(nombre, {
+        base: window.CODEX_TEMAS.porId(t).claro ? 'vs' : 'vs-dark', inherit: true, rules: [],
+        colors: {
+          'editor.background': g('--bg'), 'editor.foreground': g('--fg'),
+          'editorLineNumber.foreground': g('--muted'), 'editorLineNumber.activeForeground': g('--fg'),
+          'editor.selectionBackground': g('--line'), 'editor.lineHighlightBackground': g('--bg2'),
+          'editorCursor.foreground': g('--accent'), 'minimap.background': g('--bg')
+        }
+      });
+      return nombre;
+    }
     return 'vs-dark';
   }
 
@@ -433,6 +449,7 @@
     const t = temaApp();
     if (t === 'claro') return { background: '#ffffff', foreground: '#1a1f29', cursor: '#1f6feb', cursorAccent: '#ffffff', selectionBackground: '#cfe0ff' };
     if (t === 'matrix') return { background: '#000500', foreground: '#8cffb9', cursor: '#2bd4a0', cursorAccent: '#000500', selectionBackground: '#0d3a1c' };
+    if (t !== 'oscuro' && window.CODEX_TEMAS) return window.CODEX_TEMAS.consolaDesdeCss(getComputedStyle(document.documentElement));
     return { background: '#0d1117', foreground: '#e6e9ef', cursor: '#5b9dff', cursorAccent: '#0d1117', selectionBackground: '#264f78' };
   }
 

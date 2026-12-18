@@ -23,26 +23,20 @@
   window.addEventListener('storage', function (e) { if (e.key === 'v4-tema') poner(); });
 })();
 </script>
+<link rel="stylesheet" href="/temas.css">
 <style>
-/* Tema: el mismo que se escoge en la pagina principal (localStorage v4-tema:
-   oscuro, claro o matrix). El script de la cabecera lo pone en <html
-   data-tema> antes de pintar; aqui van los colores de cada uno. Los de la
-   pagina principal viven en style.css: si cambia uno de sus colores base,
-   cambialo tambien aqui. */
-:root{--bg:#0f1115;--bg2:#151821;--bg3:#1c2029;--line:#262b36;--line2:#2e3442;--hover:#232835;
-  --fg:#e6e9ef;--muted:#8b93a7;--sub:#aab2c3;--accent:#5b9dff;--accent2:#2bd4a0;--accent2-hover:#5fe3bb;
-  --warn:#ffb020;--err:#ff6b6b;--sobre-acento:#06101f;--msg-agente:#14211c;
-  --warn-borde:#6b5420;--ok-borde:#1f6b55;--err-borde:#6b3030;
-  --font:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color-scheme:dark}
-html[data-tema="matrix"]{--bg:#000500;--bg2:#031007;--bg3:#07200f;--line:#0d3a1c;--line2:#124a26;--hover:#0b2b15;
-  --fg:#8cffb9;--muted:#3f8f63;--sub:#6fd39a;--accent:#2bd4a0;--accent2:#7bff9e;--accent2-hover:#a6ffc0;
-  --warn:#d7ff4a;--err:#ff5f5f;--sobre-acento:#001a0c;--msg-agente:#031a0c;
-  --warn-borde:#4f5f10;--ok-borde:#1d7a52;--err-borde:#6b2a2a;
-  --font:ui-monospace,SFMono-Regular,Menlo,"Cascadia Mono",monospace;color-scheme:dark}
-html[data-tema="claro"]{--bg:#ffffff;--bg2:#f4f6f9;--bg3:#e9edf3;--line:#d4dae3;--line2:#c3cad6;--hover:#dde3ec;
-  --fg:#1a1f29;--muted:#5d6676;--sub:#3b4352;--accent:#1f6feb;--accent2:#0f9d76;--accent2-hover:#0c8564;
-  --warn:#b26a00;--err:#c62828;--sobre-acento:#ffffff;--msg-agente:#eaf6f1;
-  --warn-borde:#e3c67a;--ok-borde:#9ed3c0;--err-borde:#e3a0a0;color-scheme:light}
+/* Tema: el mismo que se escoge en la pagina principal (localStorage v4-tema).
+   Los colores base de cada tema estan en /temas.css, compartido con la app
+   principal; aqui solo se derivan los que Sistema usa de mas. */
+:root{--font:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;
+  --line2:color-mix(in srgb,var(--line) 80%,var(--fg));
+  --hover:color-mix(in srgb,var(--bg3) 88%,var(--fg));
+  --sub:color-mix(in srgb,var(--fg) 72%,var(--muted));
+  --accent2-hover:color-mix(in srgb,var(--accent2) 85%,var(--fg));
+  --msg-agente:color-mix(in srgb,var(--bg2) 88%,var(--accent2));
+  --warn-borde:color-mix(in srgb,var(--warn) 45%,var(--bg));
+  --ok-borde:color-mix(in srgb,var(--accent2) 45%,var(--bg));
+  --err-borde:color-mix(in srgb,var(--err) 45%,var(--bg))}
 :root{font-family:var(--font);background:var(--bg);color:var(--fg);font-size:15px}
 *{box-sizing:border-box}
 body{margin:0;height:100vh;display:flex;flex-direction:column}
@@ -54,6 +48,10 @@ button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-vis
 a{color:var(--accent2)}
 .titlebar{display:flex;align-items:center;gap:12px;padding:9px 14px;background:var(--bg3);border-bottom:1px solid var(--line2);font-size:14px}
 .titlebar a{text-decoration:none;color:var(--accent)}
+.fondo-lienzo{position:fixed;inset:0;width:100%;height:100%;z-index:-1;pointer-events:none;opacity:var(--fondo-opacidad,.07)}
+.fondo-sw{display:inline-flex;align-items:center;gap:4px;cursor:pointer;color:var(--muted);font-size:13px}
+.fondo-sw input{width:auto;padding:0}
+@media (prefers-reduced-motion:reduce){.fondo-lienzo{display:none}}
 .titlebar .icono{background:var(--err);color:#1a0b0b;padding:1px 6px;font-weight:bold}
 .titlebar .aviso{margin-left:auto;color:var(--warn);font-size:12px}
 .cuerpo{flex:1;display:flex;min-height:0}
@@ -227,8 +225,10 @@ body.con-cli .cli-panel{display:flex}
   <button id="ver-chats" title="Chats">☰</button>
   <a href="/">← codex-web</a>
   <button id="cli-open" type="button" title="Consola del servidor en el tercio de arriba. El mismo botón la esconde sin cerrarla"><span>⌨</span> CLI</button>
+  <label class="fondo-sw" title="Animación de fondo del tema"><input type="checkbox" id="matrix-on" checked> ✦</label>
   <span class="aviso">Agente autónomo con root: ejecuta sin pedir confirmación. Todo queda registrado.</span>
 </div>
+<canvas id="matrix" class="fondo-lienzo" aria-hidden="true"></canvas>
 <div class="cuerpo">
   <aside id="aside">
     <div class="acciones"><button id="nuevo">+ Nuevo chat</button><button id="ver-archivados" title="Ver archivados">Archivados</button></div>
@@ -268,7 +268,10 @@ body.con-cli .cli-panel{display:flex}
   <button type="button" data-ir="registro"><span>📜</span>Registro</button>
   <button type="button" data-ir="ajustes"><span>⚙</span>Ajustes</button>
 </nav>
+<script src="/temas.js"></script>
+<script src="/fondos.js"></script>
 <script src="/bloques.js"></script>
 <script src="/sistema.js"></script>
 <script src="/cli.js"></script>
+<script>FONDOS.montar({ lienzo: document.getElementById("matrix"), casilla: document.getElementById("matrix-on"), sinLluvia: true });</script>
 </body></html>

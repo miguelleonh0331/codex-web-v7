@@ -13,6 +13,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="v7">
+<link rel="stylesheet" href="/temas.css">
 <link rel="stylesheet" href="/style.css">
 <script>
 // El tema se aplica ANTES de pintar nada. Si esperase a app.js, al entrar en
@@ -98,7 +99,7 @@ try {
         <label class="sw" id="sonido-caja" title="Sonido al terminar un trabajo">
           <input type="checkbox" id="sonido" checked><span id="sonido-icono">🔔</span>
         </label>
-        <label class="sw" title="Lluvia de caracteres detras de la conversacion">
+        <label class="sw" title="Animacion de fondo del tema (lluvia, brasas, estrellas...)">
           <input type="checkbox" id="matrix-on" checked><span>▚</span>
         </label>
         <label class="sw" id="voz-caja" title="Cada especialista anuncia en voz alta cuando termina">
@@ -690,6 +691,8 @@ try {
 </aside>
 <script>window.WORK_NAV = Object.fromEntries(new URL(location.href).searchParams);</script>
 <script src="/actividad.js"></script>
+<script src="/temas.js"></script>
+<script src="/fondos.js"></script>
 <script src="/app.js"></script>
 <script src="/workflow.js"></script>
 <script src="/movil.js"></script>

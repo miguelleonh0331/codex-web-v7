@@ -1,0 +1,228 @@
+/* Paletas de TODOS los temas. Un tema es un juego de variables; el atributo
+   <html data-tema="..."> lo pone un script de la cabecera antes de pintar.
+   Este archivo lo cargan la app principal y la pagina Sistema, asi que un
+   tema nuevo funciona en las dos sin copiar colores. La lista de temas (nombre,
+   muestra, animacion de fondo) esta en temas.js. */
+
+:root{
+  --bg:#0f1115; --bg2:#151821; --bg3:#1c2029; --line:#262b36;
+  --fg:#e6e9ef; --muted:#8b93a7; --accent:#5b9dff; --accent2:#2bd4a0;
+  --warn:#ffb020; --err:#ff6b6b; --peer:#b98cff;
+  /* Texto sobre un fondo de color: en oscuro va tinta, en claro va papel. */
+  --sobre-acento:#06101f;
+  --sobre-aviso:#241a05;
+  --aviso-texto:#ffd79a;
+  /* Superficies que antes iban con el color escrito a mano. */
+  --panel-hondo:#0c0e13;
+  --linea-chat:var(--linea-chat);
+  --vidrio:rgba(10,13,17,.92);
+  --vidrio-fuerte:rgba(10,13,17,.94);
+  --bloque:rgba(0,0,0,.55);
+  /* Lluvia de caracteres del fondo. */
+  --matrix:#2bd4a0;
+  --matrix-brillo:#9ff5cf;
+  --matrix-estela:rgba(8,10,13,0.08);
+  --borde-sel:#fff;
+  /* Zona de conversacion. Estaba todo escrito a pelo y era lo que dejaba
+     letras negras sobre fondo negro al cambiar de tema. */
+  --chat-fondo:#080a0d;
+  --campo-fondo:#05070a;
+  --campo-foco:#2bd4a0;
+  --bloque-fondo:#0b0e13;
+  --bloque-texto:#d7e3f4;
+  --dicho:#cad5df;
+  --dicho-mio:#e6f4ec;
+  --dicho-sistema:#f2dcac;
+  --dicho-par:#d9d0ee;
+  --sep:#7e8a9c;
+  --hora:#79838f;
+  --enlace:#6fe3b0;
+  --ruta:#8fd6b4;
+  --ruta-borde:#3b5e4e;
+  --borde-mio:#2bd4a0;
+  --borde-suyo:#3d6ea8;
+  --cita-fondo:#070910;
+  --linea-tenue:rgba(255,255,255,.06);
+  --tab-apagada:#aab2c5;
+  --mal:#ff8080;
+  --inseguro-fondo:#2a2113; --inseguro-borde:#5a4a1e; --inseguro-texto:#e8d9a8;
+  /* Para que el navegador pinte barras, menus y autorelleno acordes. */
+  color-scheme: dark;
+}
+
+
+/* Matrix: verde fosforo sobre negro. El fondo es mas negro que el oscuro
+   normal para que la lluvia de caracteres destaque, que es su gracia. */
+html[data-tema="matrix"]{
+  --bg:#000500; --bg2:#031007; --bg3:#07200f; --line:#0d3a1c;
+  --fg:#8cffb9; --muted:#3f8f63; --accent:#2bd4a0; --accent2:#7bff9e;
+  --warn:#d7ff4a; --err:#ff5f5f; --peer:#4affd0;
+  --sobre-acento:#001a0c; --sobre-aviso:#141a00; --aviso-texto:#e9ffa8;
+  --panel-hondo:#010a04; --linea-chat:#0d3a1c;
+  --vidrio:rgba(0,8,3,.92); --vidrio-fuerte:rgba(0,8,3,.95);
+  --bloque:rgba(0,0,0,.6);
+  --matrix:#2bd4a0; --matrix-brillo:#d8ffe9; --matrix-estela:rgba(0,5,0,0.07);
+  --borde-sel:#8cffb9;
+  --font:ui-monospace,SFMono-Regular,Menlo,"Cascadia Mono",monospace;
+  --chat-fondo:#000400; --campo-fondo:#000a04; --campo-foco:#2bd4a0;
+  --bloque-fondo:#021008; --bloque-texto:#9effc4;
+  --dicho:#86e8ab; --dicho-mio:#c9ffdc; --dicho-sistema:#d7ff4a; --dicho-par:#4affd0;
+  --sep:#4f9c70; --hora:#4b9268;
+  --enlace:#7bff9e; --ruta:#9effc4; --ruta-borde:#1d5c35;
+  --borde-mio:#2bd4a0; --borde-suyo:#1d7a52;
+  --cita-fondo:#010a05; --tab-apagada:#4f9c70; --mal:#ff7a7a;
+  --linea-tenue:rgba(120,255,170,.10);
+  --inseguro-fondo:#141a00; --inseguro-borde:#3d4a0a; --inseguro-texto:#e9ffa8;
+  color-scheme: dark;
+}
+
+/* Claro: papel. Lo dificil aqui no son los fondos, son los textos sobre
+   color: lo que en oscuro era tinta oscura ahora tiene que ser papel. */
+html[data-tema="claro"]{
+  --bg:#ffffff; --bg2:#f4f6f9; --bg3:#e9edf3; --line:#d4dae3;
+  --fg:#1a1f29; --muted:#5d6676; --accent:#1f6feb; --accent2:#0f9d76;
+  --warn:#b26a00; --err:#c62828; --peer:#7044c7;
+  --sobre-acento:#ffffff; --sobre-aviso:#5a4300; --aviso-texto:#fff4d6;
+  --panel-hondo:#f0f3f7; --linea-chat:#d4dae3;
+  --vidrio:rgba(255,255,255,.92); --vidrio-fuerte:rgba(255,255,255,.95);
+  --bloque:rgba(0,0,0,.05);
+  --matrix:#9fb4cc; --matrix-brillo:#6b89ad; --matrix-estela:rgba(255,255,255,0.10);
+  --borde-sel:#1a1f29;
+  --chat-fondo:#ffffff; --campo-fondo:#ffffff; --campo-foco:#1f6feb;
+  --bloque-fondo:#f4f6f9; --bloque-texto:#1a1f29;
+  --dicho:#242a35; --dicho-mio:#13351f; --dicho-sistema:#6b4a00; --dicho-par:#3c2a6b;
+  --sep:#6b7585; --hora:#6e7786;
+  --enlace:#0a7f5c; --ruta:#0a6b4e; --ruta-borde:#9ed3c0;
+  --borde-mio:#0f9d76; --borde-suyo:#1f6feb;
+  --cita-fondo:#f0f3f7; --tab-apagada:#5d6676; --mal:#c62828;
+  --linea-tenue:rgba(0,0,0,.09);
+  --inseguro-fondo:#fff6e0; --inseguro-borde:#e3c67a; --inseguro-texto:#5a4300;
+  color-scheme: light;
+}
+
+/* ===================================================================== */
+/* Temas nuevos. Cada uno define solo sus colores de base; el resto (vidrios,
+   bordes de la conversacion, enlaces, avisos...) se deriva de ellos mas abajo
+   con color-mix, para que anadir un tema sea escribir una docena de colores.
+   --fondo-a/b/c y --fondo-opacidad son los de la animacion del lienzo. */
+
+html[data-tema="nordico"]{
+  --bg:#2e3440; --bg2:#3b4252; --bg3:#434c5e; --line:#4c566a;
+  --fg:#eceff4; --muted:#9aa5b8; --accent:#88c0d0; --accent2:#a3be8c;
+  --warn:#ebcb8b; --err:#bf616a; --peer:#b48ead; --sobre-acento:#2e3440;
+}
+html[data-tema="dracula"]{
+  --bg:#282a36; --bg2:#2f3241; --bg3:#44475a; --line:#3b3e50;
+  --fg:#f8f8f2; --muted:#8f93b0; --accent:#bd93f9; --accent2:#50fa7b;
+  --warn:#f1fa8c; --err:#ff5555; --peer:#ff79c6; --sobre-acento:#282a36;
+}
+html[data-tema="brasas"]{
+  --bg:#1a1410; --bg2:#241b15; --bg3:#2f241c; --line:#43332a;
+  --fg:#f3e6d8; --muted:#a08c78; --accent:#ff9f43; --accent2:#e8c547;
+  --warn:#ffd166; --err:#ff6b5a; --peer:#d98cff; --sobre-acento:#1a1410;
+  --fondo-a:#ff9f43; --fondo-b:#e8c547; --fondo-c:#ff7a2b; --fondo-opacidad:.9;
+}
+html[data-tema="aurora"]{
+  --bg:#08121c; --bg2:#0d1d2b; --bg3:#142a3d; --line:#1d3a50;
+  --fg:#d9f5ea; --muted:#7ea3a0; --accent:#35e0a1; --accent2:#35c9e0;
+  --warn:#ffd166; --err:#ff6b8b; --peer:#9b6bff; --sobre-acento:#04140e;
+  --fondo-a:#35e0a1; --fondo-b:#9b6bff; --fondo-c:#35c9e0; --fondo-opacidad:.6;
+}
+html[data-tema="espacio"]{
+  --bg:#05060f; --bg2:#0c1024; --bg3:#141a38; --line:#212a52;
+  --fg:#dfe8ff; --muted:#7f8ab5; --accent:#7aa2ff; --accent2:#7fe0c8;
+  --warn:#ffd166; --err:#ff7a90; --peer:#c8a2ff; --sobre-acento:#050a1e;
+  --fondo-a:#ffffff; --fondo-b:#cfe0ff; --fondo-c:#ffe9b0; --fondo-opacidad:.85;
+}
+html[data-tema="synthwave"]{
+  --bg:#1b0b2e; --bg2:#2a1247; --bg3:#381a5e; --line:#4d2680;
+  --fg:#f6e9ff; --muted:#a78bc9; --accent:#ff4fa3; --accent2:#00e5ff;
+  --warn:#ffd166; --err:#ff5c7a; --peer:#b58cff; --sobre-acento:#1b0b2e;
+  --fondo-a:#ff4fa3; --fondo-b:#00e5ff; --fondo-c:#ffb3de; --fondo-opacidad:.6;
+}
+html[data-tema="oceano"]{
+  --bg:#072a3a; --bg2:#0b3a4f; --bg3:#104a63; --line:#17607e;
+  --fg:#e2fbff; --muted:#7fb3c4; --accent:#4fd1c5; --accent2:#7fe7f2;
+  --warn:#ffd166; --err:#ff7a7a; --peer:#a7b6ff; --sobre-acento:#04202c;
+  --fondo-a:#7fe7f2; --fondo-b:#4fd1c5; --fondo-c:#bff5fa; --fondo-opacidad:.65;
+}
+/* Claros nuevos */
+html[data-tema="papel"]{
+  --bg:#fdf6e3; --bg2:#f5eed9; --bg3:#eee8d5; --line:#ddd6c1;
+  --fg:#3b4a50; --muted:#657b83; --accent:#1b74b3; --accent2:#1d8a82;
+  --warn:#b58900; --err:#dc322f; --peer:#6c71c4; --sobre-acento:#fdf6e3;
+}
+html[data-tema="sakura"]{
+  --bg:#fff8fa; --bg2:#fdeef3; --bg3:#f8dfe8; --line:#ecc9d6;
+  --fg:#3a2530; --muted:#8a6677; --accent:#d6336c; --accent2:#237f73;
+  --warn:#b26a00; --err:#c62828; --peer:#7044c7; --sobre-acento:#fff8fa;
+  --fondo-a:#f4a6c0; --fondo-b:#ee8fb0; --fondo-c:#f9c6d6; --fondo-opacidad:.75;
+}
+
+/* ---- Derivados de los temas oscuros nuevos ---- */
+html[data-tema="nordico"],html[data-tema="dracula"],html[data-tema="brasas"],html[data-tema="aurora"],
+html[data-tema="espacio"],html[data-tema="synthwave"],html[data-tema="oceano"]{
+  --sobre-aviso:color-mix(in srgb,var(--warn) 25%,#000);
+  --aviso-texto:color-mix(in srgb,var(--warn) 30%,#fff);
+  --panel-hondo:color-mix(in srgb,var(--bg) 75%,#000);
+  --linea-chat:var(--line);
+  --vidrio:color-mix(in srgb,var(--bg) 92%,transparent);
+  --vidrio-fuerte:color-mix(in srgb,var(--bg) 95%,transparent);
+  --bloque:rgba(0,0,0,.45);
+  --chat-fondo:color-mix(in srgb,var(--bg) 85%,#000);
+  --campo-fondo:color-mix(in srgb,var(--bg) 70%,#000);
+  --cita-fondo:color-mix(in srgb,var(--bg) 85%,#000);
+  --linea-tenue:color-mix(in srgb,var(--fg) 8%,transparent);
+  color-scheme:dark;
+}
+/* ---- Derivados de los temas claros nuevos ---- */
+html[data-tema="papel"],html[data-tema="sakura"]{
+  --sobre-aviso:color-mix(in srgb,var(--warn) 25%,#000);
+  --aviso-texto:color-mix(in srgb,var(--warn) 18%,#fff);
+  --panel-hondo:color-mix(in srgb,var(--bg2) 55%,var(--bg3));
+  --linea-chat:var(--line);
+  --vidrio:color-mix(in srgb,var(--bg) 92%,transparent);
+  --vidrio-fuerte:color-mix(in srgb,var(--bg) 95%,transparent);
+  --bloque:rgba(0,0,0,.05);
+  --chat-fondo:var(--bg);
+  --campo-fondo:var(--bg);
+  --cita-fondo:var(--bg2);
+  --linea-tenue:color-mix(in srgb,var(--fg) 9%,transparent);
+  color-scheme:light;
+}
+/* ---- Derivados comunes a todos los temas nuevos ---- */
+html[data-tema="nordico"],html[data-tema="dracula"],html[data-tema="brasas"],html[data-tema="aurora"],
+html[data-tema="espacio"],html[data-tema="synthwave"],html[data-tema="oceano"],
+html[data-tema="papel"],html[data-tema="sakura"]{
+  --matrix:var(--accent2); --matrix-brillo:var(--fg);
+  --matrix-estela:color-mix(in srgb,var(--bg) 8%,transparent);
+  --borde-sel:var(--fg);
+  --campo-foco:var(--accent);
+  --bloque-fondo:var(--bg2); --bloque-texto:var(--fg);
+  --dicho:color-mix(in srgb,var(--fg) 88%,var(--bg));
+  --dicho-mio:color-mix(in srgb,var(--fg) 92%,var(--accent2));
+  --dicho-sistema:color-mix(in srgb,var(--warn) 45%,var(--fg));
+  --dicho-par:color-mix(in srgb,var(--peer) 40%,var(--fg));
+  --sep:var(--muted); --hora:var(--muted); --tab-apagada:var(--muted);
+  --enlace:var(--accent2);
+  --ruta:color-mix(in srgb,var(--accent2) 70%,var(--fg));
+  --ruta-borde:color-mix(in srgb,var(--accent2) 35%,var(--bg));
+  --borde-mio:var(--accent2); --borde-suyo:var(--accent);
+  --mal:color-mix(in srgb,var(--err) 85%,var(--fg));
+  --inseguro-fondo:color-mix(in srgb,var(--warn) 14%,var(--bg));
+  --inseguro-borde:color-mix(in srgb,var(--warn) 38%,var(--bg));
+  --inseguro-texto:color-mix(in srgb,var(--warn) 30%,var(--fg));
+}
+/* El editor, la vista previa y la revision toman sus superficies del tema. */
+html[data-tema="nordico"] .editor-modo,html[data-tema="nordico"] .revision,
+html[data-tema="dracula"] .editor-modo,html[data-tema="dracula"] .revision,
+html[data-tema="brasas"] .editor-modo,html[data-tema="brasas"] .revision,
+html[data-tema="aurora"] .editor-modo,html[data-tema="aurora"] .revision,
+html[data-tema="espacio"] .editor-modo,html[data-tema="espacio"] .revision,
+html[data-tema="synthwave"] .editor-modo,html[data-tema="synthwave"] .revision,
+html[data-tema="oceano"] .editor-modo,html[data-tema="oceano"] .revision,
+html[data-tema="papel"] .editor-modo,html[data-tema="papel"] .revision,
+html[data-tema="sakura"] .editor-modo,html[data-tema="sakura"] .revision{
+  --em-fondo:var(--bg); --em-panel:var(--bg2); --em-activa:var(--bg3);
+  --em-velo:color-mix(in srgb,var(--fg) 6%,transparent);
+}

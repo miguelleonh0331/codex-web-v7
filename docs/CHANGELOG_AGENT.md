@@ -1,5 +1,13 @@
 # Cambios de agentes
 
+## 2026-12-18 — Nueve temas nuevos, con animaciones de fondo
+
+- Temas nuevos: **Nórdico**, **Drácula**, **Papel** (claro cálido), **Brasas**, **Sakura** (claro), **Aurora**, **Espacio**, **Synthwave** y **Océano**. Son 12 con Oscuro, Claro y Matrix; el selector de Ajustes pasa a una rejilla y marca con ✦ los que llevan animación.
+- Animaciones en el lienzo de detrás de la conversación (`public/fondos.js`): lluvia de letras (los tres de siempre), chispas (Brasas), pétalos (Sakura), cortinas de luz (Aurora), estrellas y fugaces (Espacio), horizonte con cuadrícula (Synthwave) y burbujas (Océano). Nórdico, Drácula y Papel son quietos. Se pausan con la pestaña oculta, no arrancan con «reducir movimiento» y se apagan con el interruptor ▚ de siempre. Cada tema fija su opacidad con `--fondo-opacidad`.
+- Una sola fuente de colores: `public/temas.css` (variables de todos los temas, también las de Oscuro/Claro/Matrix, que salen de `style.css`) y `public/temas.js` (nombre, muestra, si es claro, animación). Un tema nuevo se escribe con una docena de colores y el resto se deriva con `color-mix`. Para añadir uno: bloque en `temas.css`, entrada en `temas.js` y, si anima, sus `--fondo-a/b/c`.
+- Sistema ya no copia paletas: carga `temas.css`, deriva sus colores extra con `color-mix`, tiene la animación de fondo (sin lluvia, como antes) y un interruptor ✦ en la barra. La consola (xterm) y el editor (Monaco) toman los colores de las variables en los temas sin tabla propia.
+- Cache `v4-shell-v74`. Pruebas en `test/temas.test.js` (paleta completa, contraste mínimo del texto, efectos sin errores, archivos cargados) y `test/sistema-tema.test.js`.
+
 ## 2026-12-18 — Sistema respeta el tema (oscuro, claro, matrix)
 
 - La página Sistema (`sistema.html`) tenía todos los colores escritos a mano en oscuro e ignoraba el tema escogido. Ahora lee `v4-tema` de `localStorage` antes de pintar, igual que la página principal, y sigue los cambios hechos en otra pestaña (evento `storage`). Su CSS usa variables (`--bg`, `--fg`, `--accent2`…) con la paleta de los tres temas, y en Matrix también la tipografía monoespaciada. El CLI ya seguía `data-tema` y ahora coincide. Si cambia un color base del tema en `style.css`, hay que cambiarlo también en la paleta de `sistema.html`.

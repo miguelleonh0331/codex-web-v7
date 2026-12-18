@@ -22,6 +22,7 @@
     const t = document.documentElement.dataset.tema || 'oscuro';
     if (t === 'claro') return { background: '#ffffff', foreground: '#1a1f29', cursor: '#1f6feb', cursorAccent: '#ffffff', selectionBackground: '#cfe0ff' };
     if (t === 'matrix') return { background: '#000500', foreground: '#8cffb9', cursor: '#2bd4a0', cursorAccent: '#000500', selectionBackground: '#0d3a1c' };
+    if (t !== 'oscuro' && window.CODEX_TEMAS) return window.CODEX_TEMAS.consolaDesdeCss(getComputedStyle(document.documentElement));
     return { background: '#0d1117', foreground: '#e6e9ef', cursor: '#5b9dff', cursorAccent: '#0d1117', selectionBackground: '#264f78' };
   };
 

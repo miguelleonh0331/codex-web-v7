@@ -2380,11 +2380,7 @@ if ($('#codex-login')) {
 // Se guarda en el navegador, no en el servidor: es como TU ves el sistema, y
 // en el movil querras uno distinto que en el escritorio.
 
-const TEMAS = [
-  { id: 'oscuro', nombre: 'Oscuro', colores: ['#0f1115', '#1c2029', '#5b9dff', '#e6e9ef'] },
-  { id: 'claro',  nombre: 'Claro',  colores: ['#ffffff', '#e9edf3', '#1f6feb', '#1a1f29'] },
-  { id: 'matrix', nombre: 'Matrix', colores: ['#000500', '#07200f', '#2bd4a0', '#8cffb9'] }
-];
+const TEMAS = CODEX_TEMAS.lista;   // temas.js
 
 // Al arrancar: deja la etiqueta de color del navegador acorde al tema que
 // el script de la cabecera ya aplico.
@@ -2416,7 +2412,7 @@ function pintarTemas() {
   caja.innerHTML = TEMAS.map((t) => `
     <button type="button" data-tema="${t.id}" class="${t.id === actual ? 'sel' : ''}">
       <span class="muestra">${t.colores.map((c) => `<i style="background:${c}"></i>`).join('')}</span>
-      ${escapeHtml(t.nombre)}
+      ${escapeHtml(t.nombre)}${t.fondo ? '<span class="anima" title="Con animacion de fondo">✦</span>' : ''}
     </button>`).join('');
   for (const b of caja.querySelectorAll('button')) {
     b.onclick = () => aplicarTema(b.dataset.tema);
@@ -2750,75 +2746,17 @@ async function vigilarProveedor() {
 // ------------------------------------------------------------- fondo matrix
 
 /**
- * Lluvia de caracteres detras de la conversacion. Suave a proposito: si pelea
- * con el texto deja de ser ambiente y pasa a estorbar.
- *
- * Se detiene cuando la pestana no se ve, porque una animacion continua gasta
- * bateria sin que nadie la mire.
+ * Animacion de fondo detras de la conversacion. Cada tema trae la suya (lluvia
+ * de caracteres, brasas, estrellas...: ver temas.js y fondos.js); aqui solo se
+ * monta el lienzo y se mantiene el nombre MATRIZ que usa el resto de la app.
  */
 const MATRIZ = (() => {
-  const letras = 'アイウエオカキクケコサシスセソタチツテトナニヌネノ01'.split('');
-  let cv, ctx, cols = [], ancho = 0, alto = 0, timer = null, encendido = true;
-
-  function medir() {
-    if (!cv) return;
-    const r = cv.getBoundingClientRect();
-    ancho = cv.width = Math.max(1, Math.floor(r.width));
-    alto = cv.height = Math.max(1, Math.floor(r.height));
-    const paso = 16;
-    cols = new Array(Math.ceil(ancho / paso)).fill(0).map(() => Math.random() * -alto);
-  }
-
-  function pintar() {
-    if (!ctx) return;
-    // Los colores salen del tema, no del codigo: en claro la lluvia tiene que
-    // ser gris azulada sobre blanco o no se ve nada.
-    const css = getComputedStyle(document.documentElement);
-    const estela = css.getPropertyValue('--matrix-estela').trim() || 'rgba(8,10,13,0.08)';
-    const normal = css.getPropertyValue('--matrix').trim() || '#2bd4a0';
-    const brillo = css.getPropertyValue('--matrix-brillo').trim() || '#9ff5cf';
-    // Un velo en vez de borrar: deja la estela que da la sensacion de caida.
-    ctx.fillStyle = estela;
-    ctx.fillRect(0, 0, ancho, alto);
-    ctx.font = '13px ui-monospace, monospace';
-    for (let i = 0; i < cols.length; i++) {
-      const x = i * 16;
-      const y = cols[i];
-      ctx.fillStyle = Math.random() < 0.015 ? brillo : normal;
-      ctx.fillText(letras[Math.floor(Math.random() * letras.length)], x, y);
-      cols[i] = y > alto + Math.random() * 400 ? 0 : y + 16;
-    }
-  }
-
-  function arrancar() {
-    if (timer || !encendido || document.hidden) return;
-    timer = setInterval(pintar, 110);
-  }
-  function parar() { clearInterval(timer); timer = null; }
-
+  let fondo = null;
   return {
     iniciar() {
-      cv = document.getElementById('matrix');
-      if (!cv) return;
-      ctx = cv.getContext('2d');
-      medir();
-      window.addEventListener('resize', () => { medir(); });
-      document.addEventListener('visibilitychange', () => (document.hidden ? parar() : arrancar()));
-      encendido = localStorage.getItem('v4-matrix') !== '0';
-      const casilla = document.getElementById('matrix-on');
-      if (casilla) {
-        casilla.checked = encendido;
-        casilla.addEventListener('change', (e) => {
-          encendido = e.target.checked;
-          localStorage.setItem('v4-matrix', encendido ? '1' : '0');
-          cv.style.display = encendido ? '' : 'none';
-          encendido ? arrancar() : parar();
-        });
-      }
-      cv.style.display = encendido ? '' : 'none';
-      arrancar();
+      fondo = FONDOS.montar({ lienzo: document.getElementById('matrix'), casilla: document.getElementById('matrix-on') });
     },
-    remedir: medir
+    remedir() { if (fondo) fondo.remedir(); }
   };
 })();
 
