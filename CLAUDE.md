@@ -48,7 +48,9 @@ Usa siempre estos dos nombres al hablar con el usuario.
 - Comandos de red (push, SSH) siempre con tiempo máximo (en PowerShell: `Start-Job` +
   `Wait-Job -Timeout`). No dejes al usuario esperando minutos sin avisar.
 - Secretos: nunca muestres ni subas `config.json` (authToken, bridgeToken), credenciales de
-  cuentas ni llaves SSH. Escribe dónde están, no lo que valen.
+  cuentas ni llaves SSH. Escribe dónde están, no lo que valen. La clave de administrador
+  (Cuentas y modo Sistema) vive solo como hash en `<datos>/secretos/admin.json` de cada
+  instalación (`node src/admin-clave.js`): nunca en el repo, tests, changelog ni memoria.
 - Producción: no borrar nada, no tocar la autenticación, no usar Tailscale funnel.
 - Navegador de Sistema: el agente nunca escribe contraseñas (el usuario inicia sesión con
   «🔑 Iniciar sesión»); nada de trucos contra la detección de bots ni CAPTCHAs.

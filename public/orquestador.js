@@ -9,9 +9,11 @@
 const $ = (sel) => document.querySelector(sel);
 let TOKEN = localStorage.getItem('v4token') || new URL(location.href).searchParams.get('token') || '';
 
-async function peticion(path, opts = {}) {
+async function peticion(path, opts = {}, reintento = false) {
   const res = await fetch(path, { ...opts, headers: { 'content-type': 'application/json', 'x-v4-token': TOKEN, ...(opts.headers || {}) } });
   const body = await res.json().catch(() => ({}));
+  // La sesion de administrador caduca: se pide la clave y se repite la peticion una vez.
+  if (res.status === 403 && body.codigo === 'admin' && !reintento && window.ADMIN && await ADMIN.pedir('Administrar cuentas')) return peticion(path, opts, true);
   if (!res.ok) throw new Error(body.error || `HTTP ${res.status}`);
   return body;
 }
@@ -382,7 +384,14 @@ async function iniciarLogin(c) {
   } catch (e) { caja.textContent = 'Error: ' + e.message; }
 }
 
-$('#cuentas-toggle').onclick = () => { $('#panel-cuentas').hidden = false; cargarCuentas(); };
+$('#cuentas-toggle').onclick = async () => {
+  // Las cuentas son del administrador: con clave puesta, se pide antes de abrir el panel.
+  if (window.ADMIN && !(await ADMIN.asegurar('Administrar cuentas'))) return;
+  $('#panel-cuentas').hidden = false;
+  cargarCuentas();
+  if (window.ADMIN) ADMIN.estado().then((e) => { $('#cuentas-bloquear').hidden = !e.configurada; });
+};
+$('#cuentas-bloquear').onclick = async () => { await ADMIN.salir(); detenerLoginEnCurso(); $('#panel-cuentas').hidden = true; };
 $('#cuentas-cerrar').onclick = () => { detenerLoginEnCurso(); $('#panel-cuentas').hidden = true; };
 $('#nueva-cuenta-crear').onclick = async () => {
   const proveedor = $('#nueva-cuenta-proveedor').value;

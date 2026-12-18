@@ -1,5 +1,12 @@
 # Cambios de agentes
 
+## 2026-12-18 — Clave de administrador: cuentas y modo Sistema
+
+- Nueva capa sobre el token de la API (`src/admin.js`): lo que solo debe hacer el administrador pide una clave. Cubre el botón **Cuentas** (lista, crear, borrar, asignar, iniciar sesión, baúl exportar/importar) y el **equipo** de instalaciones (menos `hola`/`sync`, que son entre servidores y van cifrados), el modo **Sistema** entero (`/api/sistema/*`) y su consola (WebSocket `/api/terminal` y `/api/terminal/ventana` sin proyecto). La consola de cada proyecto no cambia.
+- La comprueba el **servidor**, no la interfaz. Al acertarla se abre una sesión de administrador: cookie `v4admin` (HttpOnly, SameSite=Strict, solo en `/api`) con un valor al azar que vive en la memoria; caduca tras 1 h sin uso, al pulsar «🔒 bloquear» o al reiniciar. Cinco fallos seguidos bloquean con espera creciente (30 s a 15 min). Los intentos quedan en el registro (`admin.entrada`, `admin.fallo`).
+- **La clave no está en el código ni en el repo**: solo su hash (scrypt con sal) en `<dataDir>/secretos/admin.json`, que se escribe en cada instalación con `node src/admin-clave.js` (pide la clave sin mostrarla; `--estado`, `--quitar`, o `V4_ADMIN_CLAVE` sin teclado). Sin ese archivo la protección está apagada y todo funciona como antes, así que los servidores no cambian hasta que alguien la ponga allí.
+- Interfaz: `public/admin.js` (cuadro de la clave); Orquestador lo pide al pulsar Cuentas y tiene «🔒 bloquear»; Sistema lo pide al abrir y si la sesión caduca. Cache `v4-shell-v75`. Pruebas en `test/admin.test.js` (módulo, script y servidor real con consola WebSocket).
+
 ## 2026-12-18 — Nueve temas nuevos, con animaciones de fondo
 
 - Temas nuevos: **Nórdico**, **Drácula**, **Papel** (claro cálido), **Brasas**, **Sakura** (claro), **Aurora**, **Espacio**, **Synthwave** y **Océano**. Son 12 con Oscuro, Claro y Matrix; el selector de Ajustes pasa a una rejilla y marca con ✦ los que llevan animación.

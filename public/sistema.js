@@ -7,14 +7,18 @@
 const $ = (s) => document.querySelector(s);
 const TOKEN = localStorage.getItem('v4token') || new URL(location.href).searchParams.get('token') || '';
 
-async function api(ruta, { method = 'GET', body } = {}) {
+async function api(ruta, { method = 'GET', body } = {}, reintento = false) {
   const res = await fetch(ruta, {
     method,
     headers: { 'content-type': 'application/json', 'x-v4-token': TOKEN },
     body: body === undefined ? undefined : JSON.stringify(body)
   });
   const datos = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(datos.error || `HTTP ${res.status}`);
+  // El modo Sistema es del administrador: sin sesion (o caducada) se pide la clave y se repite una vez.
+  if (res.status === 403 && datos.codigo === 'admin' && !reintento && window.ADMIN && await ADMIN.pedir('El modo Sistema es solo del administrador')) {
+    return api(ruta, { method, body }, true);
+  }
+  if (!res.ok) throw Object.assign(new Error(datos.error || `HTTP ${res.status}`), { codigo: datos.codigo });
   return datos;
 }
 
@@ -627,6 +631,12 @@ setInterval(() => { if (estado.activo) pintarEstado(); }, 1000);
     if (!estado.chatId && estado.chats[0]) estado.chatId = estado.chats[0].id;
     await refrescar(true);
   } catch (e) {
+    if (e.codigo === 'admin') {
+      // Cancelaste el cuadro de la clave: el modo Sistema queda cerrado hasta que la pongas.
+      $('#flujo').replaceChildren(el('div', { class: 'vacio' }, el('div', { text: '🔒 El modo Sistema es solo del administrador.' }),
+        el('button', { type: 'button', text: 'Introducir la clave', onclick: () => location.reload() })));
+      return;
+    }
     $('#flujo').replaceChildren(el('div', { class: 'vacio', text: 'No se pudo conectar con codex-web: ' + e.message }));
   }
 })();
