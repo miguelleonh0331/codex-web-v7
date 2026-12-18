@@ -2,9 +2,9 @@
 
 ## 2026-12-18 — Widget flotante de uso más compacto y rojo palpitante
 
-- El botón flotante de uso pierde el icono y la barra: queda solo `queda 60% · 18 dic, 14:54` (lo que queda de la ventana principal y cuándo se reinicia). El detalle completo sigue en la tarjeta al pulsarlo. Sin porcentaje informado: `sin %` o `agotado`, más la fecha.
+- El botón flotante de uso pierde el icono y la barra: queda solo `60% · 18 dic, 14:54` (lo que queda de la ventana principal y cuándo se reinicia). El detalle completo sigue en la tarjeta al pulsarlo. Sin porcentaje informado: `sin %` o `agotado`, más la fecha.
 - Pasado el 90 % usado (o agotada la cuenta) el botón se pone rojo y palpita (`.critico`, animación `uso-palpita`); con «reducir movimiento» en el sistema queda rojo fijo.
-- Cache `v4-shell-v71`. Pruebas en `test/uso-widget.test.js`.
+- Cache `v4-shell-v72` (sin la palabra «queda»). Pruebas en `test/uso-widget.test.js`.
 
 ## 2026-12-18 — Botón «Full»: el chat de Jefe Maestro a pantalla completa
 

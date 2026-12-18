@@ -5120,7 +5120,7 @@ function pintarUsoWidget() {
   // Compacto: solo lo que queda y cuando se reinicia (el detalle, en la tarjeta).
   txt.textContent = pct == null
     ? `${pre}${l.estado === 'rejected' ? 'agotado' : 'sin %'}${cuando ? ` · ${cuando}` : ''}`
-    : `${pre}queda ${Math.max(0, 100 - pct)}%${cuando ? ` · ${cuando}` : ''}`;
+    : `${pre}${Math.max(0, 100 - pct)}%${cuando ? ` · ${cuando}` : ''}`;
   const agotado = l.estado === 'rejected' || (pct != null && pct >= 100);
   b.classList.toggle('agotado', agotado);
   // Pasado el 90 % usado: rojo palpitante.

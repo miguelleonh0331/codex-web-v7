@@ -16,7 +16,8 @@ test('el widget de uso ya no lleva icono ni barra: solo el texto', () => {
 test('el texto dice lo que queda y la fecha de reinicio; pasado el 90 % se marca como critico', () => {
   const app = leer('public/app.js');
   const f = app.slice(app.indexOf('function pintarUsoWidget'), app.indexOf('function pintarUsoCard'));
-  assert.match(f, /queda \$\{Math\.max\(0, 100 - pct\)\}%/);
+  assert.match(f, /\$\{pre\}\$\{Math\.max\(0, 100 - pct\)\}%\$\{cuando/);
+  assert.ok(!/queda \$\{Math/.test(f), 'sin la palabra «queda»');
   assert.match(f, /classList\.toggle\('critico', agotado \|\| \(pct != null && pct > 90\)\)/);
   assert.ok(!/\$\{pct\}% · queda/.test(f), 'ya no repite el % usado');
 });
