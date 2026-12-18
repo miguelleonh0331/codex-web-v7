@@ -2,8 +2,8 @@
 
 ## 2026-12-18 — Botón «Full»: el chat de Jefe Maestro a pantalla completa
 
-- Botón «⛶ Full» al costado de «Ver mapa», en la cabecera del panel del proyecto (solo se ve con el chat de Jefe Maestro abierto). Al pulsarlo el chat ocupa el 100 % de la ventana: desaparecen la columna de especialistas, el panel derecho (y sus asas) y la barra inferior del móvil; del panel del proyecto queda solo su cabecera, con el mismo botón convertido en «⤡ Salir». También sale con Esc (salvo que haya un diálogo o la lista de @ abiertos) y se sale solo si dejas de tener a Jefe Maestro abierto. No se recuerda al recargar. Clase `body.chat-full` (`ponerChatFull` en `app.js`).
-- Cache `v4-shell-v69`. Pruebas en `test/chat-full.test.js`.
+- Botón «⛶ Full» al costado de «Ver mapa», en la cabecera del panel del proyecto (solo se ve con el chat de Jefe Maestro abierto). Al pulsarlo el chat ocupa el 100 % de la ventana: desaparecen la columna de especialistas, el panel derecho (y sus asas) y la barra inferior del móvil; del panel del proyecto queda solo su cabecera, con el mismo botón convertido en «⤡ Salir». También sale con Esc (salvo que haya un diálogo o la lista de @ abiertos) y se sale solo si dejas de tener a Jefe Maestro abierto. No se recuerda al recargar. También se oculta la cabecera del chat (nombre, Ajustes, A−/A+, Conversaciones e iconos): solo quedan la franja del proyecto con «Salir» y el chat. Clase `body.chat-full` (`ponerChatFull` en `app.js`).
+- Cache `v4-shell-v70`. Pruebas en `test/chat-full.test.js`.
 
 ## 2026-12-18 — CLI en Sistema y botones ▶ en los bloques de código
 

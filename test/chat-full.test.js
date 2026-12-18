@@ -30,4 +30,5 @@ test('Full: el CSS esconde columnas, asas, barra del movil y el cuerpo del panel
   assert.match(css, /body\.chat-full aside\.panel/);
   assert.match(css, /body\.chat-full #app\{grid-template-columns:1fr !important\}/);
   assert.match(css, /body\.chat-full \.panel-proyecto \.pp-cuerpo\{display:none\}/);
+  assert.match(css, /body\.chat-full \.chat-head\{display:none !important\}/, 'tampoco la cabecera del chat');
 });

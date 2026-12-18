@@ -1608,6 +1608,9 @@ html[data-tema="claro"] dialog{box-shadow:0 10px 40px rgba(16,24,40,.18)}
 body.chat-full .sidebar,body.chat-full aside.panel,body.chat-full .panel-asa,body.chat-full .lateral-asa,body.chat-full .mobile-nav{display:none !important}
 body.chat-full #app{grid-template-columns:1fr !important}
 body.chat-full .panel-proyecto .pp-cuerpo{display:none}
+/* Tampoco la cabecera del chat (nombre, Ajustes, A−/A+, Conversaciones, iconos):
+   en Full solo queda la franja del proyecto, con «Salir», y el chat. */
+body.chat-full .chat-head{display:none !important}
 .pp-indicadores{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:.45rem;margin:.5rem 0}
 .pp-ind{display:flex;flex-direction:column;align-items:flex-start;gap:.15rem;min-width:0;text-align:left;
   padding:.5rem .6rem;border:1px solid var(--line);border-left:3px solid var(--line);border-radius:8px;background:var(--bg)}
