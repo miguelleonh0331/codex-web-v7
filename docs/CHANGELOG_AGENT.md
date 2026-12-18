@@ -1,5 +1,11 @@
 # Cambios de agentes
 
+## 2026-12-18 — Widget flotante de uso más compacto y rojo palpitante
+
+- El botón flotante de uso pierde el icono y la barra: queda solo `queda 60% · 18 dic, 14:54` (lo que queda de la ventana principal y cuándo se reinicia). El detalle completo sigue en la tarjeta al pulsarlo. Sin porcentaje informado: `sin %` o `agotado`, más la fecha.
+- Pasado el 90 % usado (o agotada la cuenta) el botón se pone rojo y palpita (`.critico`, animación `uso-palpita`); con «reducir movimiento» en el sistema queda rojo fijo.
+- Cache `v4-shell-v71`. Pruebas en `test/uso-widget.test.js`.
+
 ## 2026-12-18 — Botón «Full»: el chat de Jefe Maestro a pantalla completa
 
 - Botón «⛶ Full» al costado de «Ver mapa», en la cabecera del panel del proyecto (solo se ve con el chat de Jefe Maestro abierto). Al pulsarlo el chat ocupa el 100 % de la ventana: desaparecen la columna de especialistas, el panel derecho (y sus asas) y la barra inferior del móvil; del panel del proyecto queda solo su cabecera, con el mismo botón convertido en «⤡ Salir». También sale con Esc (salvo que haya un diálogo o la lista de @ abiertos) y se sale solo si dejas de tener a Jefe Maestro abierto. No se recuerda al recargar. También se oculta la cabecera del chat (nombre, Ajustes, A−/A+, Conversaciones e iconos): solo quedan la franja del proyecto con «Salir» y el chat. Clase `body.chat-full` (`ponerChatFull` en `app.js`).

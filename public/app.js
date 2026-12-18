@@ -5107,23 +5107,24 @@ function pintarUsoWidget() {
   const b = $('#uso-open');
   if (!b) return;
   const txt = b.querySelector('.uso-txt');
-  const barra = b.querySelector('.uso-barra i');
   const l = usoPrincipal(usoDatos);
   if (!l) {
-    txt.textContent = usoDatos ? 'uso: sin datos aún' : 'uso…';
-    barra.style.width = '0';
+    txt.textContent = usoDatos ? 'uso: sin datos' : 'uso…';
+    b.classList.remove('agotado', 'critico');
     return;
   }
   const pct = l.usado_pct;
-  barra.style.width = `${pct == null ? 0 : Math.min(100, pct)}%`;
-  barra.style.background = usoColor(pct);
   const cuando = usoFecha(l.reinicia_en);
-  // Con dos proveedores en el proyecto, se dice de cual es la barra.
+  // Con dos proveedores en el proyecto, se dice de cual es el dato.
   const pre = usoDatos.proveedores && usoDatos.proveedores.length > 1 ? (usoDatos.proveedor === 'codex' ? 'Codex · ' : 'Claude · ') : '';
+  // Compacto: solo lo que queda y cuando se reinicia (el detalle, en la tarjeta).
   txt.textContent = pct == null
-    ? `${pre}${l.estado === 'rejected' ? 'agotado' : 'sin %'}${cuando ? ` · reinicia ${cuando}` : ''}`
-    : `${pre}${pct}% · queda ${Math.max(0, 100 - pct)}%${cuando ? ` · ${cuando}` : ''}`;
-  b.classList.toggle('agotado', l.estado === 'rejected' || (pct != null && pct >= 100));
+    ? `${pre}${l.estado === 'rejected' ? 'agotado' : 'sin %'}${cuando ? ` · ${cuando}` : ''}`
+    : `${pre}queda ${Math.max(0, 100 - pct)}%${cuando ? ` · ${cuando}` : ''}`;
+  const agotado = l.estado === 'rejected' || (pct != null && pct >= 100);
+  b.classList.toggle('agotado', agotado);
+  // Pasado el 90 % usado: rojo palpitante.
+  b.classList.toggle('critico', agotado || (pct != null && pct > 90));
 }
 
 function pintarUsoCard() {
