@@ -3,7 +3,66 @@ const { spawn } = require('node:child_process');
 const live = require('./cli-vivo');
 const projectExec = require('./project-exec');
 
-async function internal({ req, res, url, store, readBody, json }) {
+// Paradas de especialistas hechas por Jefe Maestro, por proyecto: tope por hora,
+// para que un bucle suyo no deje a todo el equipo detenido una y otra vez.
+const PARADAS_POR_HORA = 10;
+const paradasRecientes = new Map();   // projectId -> [ms]
+
+function paradaPermitida(projectId, ahora = Date.now()) {
+  const lista = (paradasRecientes.get(projectId) || []).filter((t) => ahora - t < 3600000);
+  if (lista.length >= PARADAS_POR_HORA) { paradasRecientes.set(projectId, lista); return false; }
+  lista.push(ahora);
+  paradasRecientes.set(projectId, lista);
+  return true;
+}
+
+/** Herramientas de Jefe Maestro para programar y parar. Devuelve el resultado (texto o datos). */
+function herramientasJefe(operacion, { actor, turn, body, store, orq }) {
+  if (!actor.es_arquitecto) throw new Error('Esta herramienta es solo de Jefe Maestro.');
+  const prog = store.programadas;
+  if (operacion === 'programar_una_vez' || operacion === 'programar_lista' || operacion === 'programar_cancelar') {
+    if (!prog) throw new Error('Las tareas programadas no están disponibles.');
+    // Los turnos que lanza una programada no encadenan otras: es la regla de todo el sistema de programadas.
+    if (operacion === 'programar_una_vez' && turn.origin === 'programada') {
+      throw new Error('Este turno lo lanzó una tarea programada: no puede programar otras (así no hay cadenas). Dile al usuario lo que haría falta.');
+    }
+  }
+  if (operacion === 'programar_una_vez') {
+    const dueno = store.resolveAgent(actor.project_id, body.owner);
+    if (!dueno || dueno.archived) throw new Error('Responsable no disponible en este proyecto.');
+    const p = prog.crear(actor.project_id, { agentId: dueno.id, prompt: body.instrucciones, cuando: 'una_vez', enMinutos: body.enMinutos }, { creadaPor: actor.id });
+    return { ok: true, id: p.id, especialista: dueno.name, saleEn: p.ejecutar_en, aviso: 'Se ejecutará una sola vez a esa hora; el resultado le llega al usuario como aviso. Cancélala con programar_cancelar si ya no hace falta.' };
+  }
+  if (operacion === 'programar_lista') {
+    return prog.lista(actor.project_id).filter((p) => p.cuando === 'una_vez' && p.activa)
+      .map((p) => ({ id: p.id, especialista: p.agent_name, saleEn: p.ejecutar_en, encargo: p.prompt.slice(0, 200) }));
+  }
+  if (operacion === 'programar_cancelar') {
+    const p = prog.get(body.id);
+    if (!p || p.project_id !== actor.project_id) throw new Error('Esa tarea programada no es de este proyecto.');
+    if (p.cuando !== 'una_vez') throw new Error('Solo se pueden cancelar las de una sola vez; las demás las gestiona el usuario desde el panel.');
+    prog.borrar(p.id);
+    return { ok: true, cancelada: p.id };
+  }
+  if (operacion === 'parar_especialista') {
+    const motivo = String(body.motivo || '').trim();
+    if (motivo.length < 5) throw new Error('Indica el motivo (lo verá el especialista y el usuario).');
+    const objetivo = store.resolveAgent(actor.project_id, body.especialista);
+    if (!objetivo || objetivo.archived) throw new Error('Especialista no disponible en este proyecto.');
+    if (objetivo.id === actor.id) throw new Error('No puedes pararte a ti mismo.');
+    if (objetivo.es_arquitecto) throw new Error('No se puede parar a Jefe Maestro.');
+    if (!paradaPermitida(actor.project_id)) throw new Error(`Ya has parado ${PARADAS_POR_HORA} veces en la última hora: avisa al usuario en vez de seguir parando.`);
+    const r = orq.detener(objetivo.id);
+    store.addMessage(objetivo.id, 'system', `⛔ Jefe Maestro detuvo tu trabajo: ${motivo}`, { parado_por: actor.id });
+    store.event('agente.parado_por_jefe', objetivo.id, { por: actor.id, motivo: motivo.slice(0, 500), ...r });
+    orq.notificar('parado', objetivo, { por: actor.name, motivo });
+    return { ok: true, especialista: objetivo.name, turnoEnCursoParado: r.en_curso, tareasEnColaDescartadas: r.en_cola,
+      aviso: 'La tarea que llevaba queda cancelada y el usuario ha recibido un aviso. Decide con él cómo seguir antes de reintentarla.' };
+  }
+  throw new Error('Operación desconocida.');
+}
+
+async function internal({ req, res, url, store, readBody, json, orq }) {
   if (url.pathname !== '/api/internal/workflow') return false;
   try {
     const body = await readBody(req);
@@ -17,7 +76,9 @@ async function internal({ req, res, url, store, readBody, json }) {
     const wf = store.workflow;
     let out;
     if (body.operation === 'task_list') out = wf.list(actor.project_id);
-    else if (body.operation === 'task_create') {
+    else if (['programar_una_vez', 'programar_lista', 'programar_cancelar', 'parar_especialista'].includes(body.operation)) {
+      out = herramientasJefe(body.operation, { actor, turn, body, store, orq });
+    } else if (body.operation === 'task_create') {
       out = wf.create(actor, { ...body, parentId: body.parentId || turn.task_id });
     } else if (body.operation === 'task_update') {
       out = wf.update(actor, body.taskId || turn.task_id, body, turn.id);
@@ -91,4 +152,4 @@ async function user({ req, res, url, store, readBody, json }) {
   return true;
 }
 
-module.exports = { internal, user };
+module.exports = { internal, user, herramientasJefe, paradaPermitida, PARADAS_POR_HORA };

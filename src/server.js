@@ -343,6 +343,13 @@ orq.alAvisar = async (tipo, agent, extra = {}) => {
       agente: agent.id, insignia: extra.sinRevisar ?? sinRevisar,
       etiqueta: `agente-${agent.id}`, urgente: true
     });
+  } else if (tipo === 'parado') {
+    // Jefe Maestro detuvo a un especialista: el usuario tiene que enterarse siempre.
+    await avisar({
+      titulo: `${extra.por || 'Jefe Maestro'} paró a ${agent.name}`,
+      cuerpo: String(extra.motivo || '').slice(0, 180),
+      agente: agent.id, insignia: sinRevisar, etiqueta: `parado-${agent.id}`, urgente: true
+    });
   } else if (tipo === 'contexto.alto') {
     // Llega MIENTRAS trabaja, no al terminar: para eso se sigue el contexto
     // en vivo. Asi da tiempo a decidir antes de que se llene.
@@ -752,7 +759,7 @@ async function api(req, res, url) {
   // --- endpoints internos del puente MCP ---
   if (p.startsWith('/api/internal/')) {
     if (!bridgeOk(req)) return json(res, 401, { error: 'token interno invalido' });
-    if (await workflowHttp.internal({ req, res, url, store, readBody, json })) return;
+    if (await workflowHttp.internal({ req, res, url, store, readBody, json, orq })) return;
 
     // Modo plan (fase 2): un agente con un turno de plan en marcha no puede
     // hacer nada con efectos por el puente (mensajes que despiertan a otros,

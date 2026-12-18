@@ -1,5 +1,13 @@
 # Cambios de agentes
 
+## 2026-12-18 — Tareas «una sola vez» y Jefe Maestro puede parar a un especialista
+
+- **Programadas «una sola vez, dentro de N minutos»** (1 a 10080, es decir 7 días): «revisa el servicio en 10 minutos», «lanza el análisis en 5». Sale en el primer minuto en que ya toca (el reloj mira cada minuto), una sola vez, y queda en la lista del panel *Programadas* como historial («ya se ejecutó»). Si el servidor estaba parado y pasó más de 1 h de su hora, no se lanza y se anota. «Ejecutar ahora» sobre una pendiente la gasta. Respeta cupo y topes de gasto como las demás; el resultado llega como aviso y queda en el chat. Máximo 10 pendientes por proyecto. Columnas nuevas `ejecutar_en` y `creada_por` en `programadas` (migración automática).
+- **Herramientas nuevas de Jefe Maestro** (solo él; el servidor lo comprueba y lo bloquea en turnos de plan o de revisión): `programar_una_vez`, `programar_lista`, `programar_cancelar` (solo las de una sola vez de su proyecto) y `parar_especialista`. Un turno lanzado por una programada no puede programar otras (regla de siempre: sin cadenas).
+- **`parar_especialista`** (nombre o id, con motivo obligatorio): detiene el turno en curso del especialista, descarta lo que tenía en cola y su tarea queda cancelada (igual que el botón *Parar* del usuario). Límites: solo su proyecto, no a sí mismo ni a Jefe Maestro, máximo 10 paradas por hora y proyecto. **Siempre deja rastro y avisa**: mensaje de sistema en el chat del especialista, evento `agente.parado_por_jefe` con el motivo y notificación push urgente «Jefe Maestro paró a X».
+- El panel *Programadas* tiene la opción «una sola vez, dentro de…» y marca las que pidió Jefe Maestro. El prompt de Jefe Maestro y las etiquetas de actividad conocen las herramientas. Cache `v4-shell-v77`.
+- Pruebas: `test/programadas.test.js` (dos nuevas), `test/jefe-herramientas.test.js` (herramientas, permisos, topes y la ruta `/api/internal/workflow` con un turno en marcha) y `test/jefe-http.test.js` (de punta a punta con el servidor real; solo Linux, como `workflow-http`).
+
 ## 2026-12-18 — Clave de administrador: cuentas y modo Sistema
 
 - Nueva capa sobre el token de la API (`src/admin.js`): lo que solo debe hacer el administrador pide una clave. Cubre el botón **Cuentas** (lista, crear, borrar, asignar, iniciar sesión, baúl exportar/importar) y el **equipo** de instalaciones (menos `hola`/`sync`, que son entre servidores y van cifrados), el modo **Sistema** entero (`/api/sistema/*`) y su consola (WebSocket `/api/terminal` y `/api/terminal/ventana` sin proyecto). La consola de cada proyecto no cambia.

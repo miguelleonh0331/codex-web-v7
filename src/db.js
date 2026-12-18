@@ -440,7 +440,10 @@ const COLUMNAS_NUEVAS = [
   ['cuentas', 'cred_at', 'TEXT'],
   ['cuentas', 'huella_sync', 'TEXT'],
   // Equipo de instalaciones: cuándo cambió por última vez quién la usa.
-  ['cuentas', 'uso_at', 'TEXT']
+  ['cuentas', 'uso_at', 'TEXT'],
+  // Programadas «una sola vez»: cuándo toca (ISO) y quién la pidió (usuario o el id del especialista).
+  ['programadas', 'ejecutar_en', 'TEXT'],
+  ['programadas', 'creada_por', 'TEXT']
 ];
 
 function migrar(db) {

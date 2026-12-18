@@ -47,6 +47,65 @@ test('Programadas: hora de Lima, descripción y validación al crear', (t) => {
   assert.throws(() => prog.crear('p', { agentId: 'qa', prompt: 'x', cuando: 'evento', evento: 'lluvia' }), /evento/);
 });
 
+test('Programadas: «una sola vez dentro de N minutos» sale a su hora, una vez, y queda en la lista', (t) => {
+  const { prog, reloj, turnos, termina, store } = fixture(t);
+  reloj.ms = T('2026-12-11T15:00:00Z');
+  assert.equal(describir({ cuando: 'una_vez' }), 'una sola vez');
+  assert.throws(() => prog.crear('p', { agentId: 'qa', prompt: 'x', cuando: 'una_vez', enMinutos: 0 }), /entre 1 y 10080/);
+  assert.throws(() => prog.crear('p', { agentId: 'qa', prompt: 'x', cuando: 'una_vez', enMinutos: 10081 }), /entre 1 y 10080/);
+  assert.throws(() => prog.crear('p', { agentId: 'qa', prompt: 'x', cuando: 'una_vez' }), /entre 1 y 10080/);
+  const p = prog.crear('p', { agentId: 'qa', prompt: 'revisa el servicio y dime si responde', cuando: 'una_vez', enMinutos: 10 });
+  assert.equal(p.ejecutar_en, '2026-12-11T15:10:00.000Z');
+  assert.equal(p.creada_por, 'usuario');
+  assert.equal(prog.proxima(p), '2026-12-11T15:10:00.000Z');
+
+  reloj.ms = T('2026-12-11T15:09:30Z');
+  assert.equal(prog.tick().length, 0, 'todavía no toca');
+  reloj.ms = T('2026-12-11T15:10:05Z');
+  const hechas = prog.tick();
+  assert.equal(hechas.length, 1);
+  assert.equal(turnos().length, 1);
+  assert.match(store.db.prepare('SELECT prompt FROM turns WHERE id=?').get(hechas[0].turn_id).prompt, /una sola vez/);
+  assert.equal(prog.get(p.id).activa, 0, 'queda inactiva: no vuelve a salir');
+  reloj.ms += 60000; assert.equal(prog.tick().length, 0);
+  reloj.ms += 3600000; assert.equal(prog.tick().length, 0);
+  assert.equal(turnos().length, 1);
+  assert.equal(prog.proxima(prog.get(p.id)), null);
+  termina(hechas[0].turn_id);
+  assert.equal(prog.get(p.id).ultimo_estado, 'hecha');
+  assert.throws(() => prog.pausar(p.id, true), /ya pasó de hora/);
+  assert.equal(prog.lista('p').find((x) => x.id === p.id).descripcion, 'una sola vez');
+});
+
+test('Programadas: «una sola vez» tarde, pendiente, a mano y con tope', (t) => {
+  const { prog, reloj, turnos } = fixture(t);
+  reloj.ms = T('2026-12-11T15:00:00Z');
+  // El servidor estuvo parado más de una hora: no se lanza, se anota.
+  const tarde = prog.crear('p', { agentId: 'qa', prompt: 'a', cuando: 'una_vez', enMinutos: 5 });
+  reloj.ms = T('2026-12-11T17:00:00Z');
+  const r = prog.tick();
+  assert.equal(r[0].estado, 'saltada');
+  assert.match(r[0].motivo, /estaba parado/);
+  assert.equal(turnos().length, 0);
+  assert.equal(prog.get(tarde.id).activa, 0);
+  // «Ejecutar ahora» sobre una pendiente la gasta: no sale otra vez a su hora.
+  const b = prog.crear('p', { agentId: 'qa', prompt: 'b', cuando: 'una_vez', enMinutos: 30 });
+  assert.equal(prog.ejecutarAhora(b.id).estado, 'en_cola');
+  reloj.ms += 31 * 60000;
+  assert.equal(prog.tick().length, 0);
+  assert.equal(turnos().length, 1);
+  // Pausar una pendiente la detiene; reanudarla antes de su hora vale.
+  const c = prog.crear('p', { agentId: 'otro', prompt: 'c', cuando: 'una_vez', enMinutos: 20 });
+  prog.pausar(c.id, false);
+  reloj.ms += 21 * 60000;
+  assert.equal(prog.tick().length, 0);
+  assert.throws(() => prog.pausar(c.id, true), /ya pasó de hora/);
+  // Tope de pendientes por proyecto y quién la pidió.
+  for (let i = 0; i < 10; i += 1) prog.crear('p', { agentId: 'qa', prompt: 'x' + i, cuando: 'una_vez', enMinutos: 60 }, { creadaPor: 'chief' });
+  assert.throws(() => prog.crear('p', { agentId: 'qa', prompt: 'una más', cuando: 'una_vez', enMinutos: 60 }), /máximo 10/);
+  assert.equal(prog.lista('p').filter((x) => x.creada_por === 'chief').length, 10);
+});
+
 test('Programadas: «cada día a las 03:00» con reloj falso, varias noches, sin dobles tras reiniciar', async (t) => {
   const { store, prog, reloj, avisos, turnos, termina } = fixture(t);
   const p = prog.crear('p', { agentId: 'qa', prompt: 'corre las pruebas y avísame si algo falla', cuando: 'diaria', hora: '03:00' });

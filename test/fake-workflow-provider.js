@@ -70,6 +70,23 @@ async function main() {
     fs.writeFileSync(destino, /PLAN APROBADO POR EL USUARIO/.test(prompt) ? 'ejecutado con el plan aprobado\n' : 'ejecutado sin plan\n');
   }
   const tools = body => internal('/api/internal/workflow',{agentId:config.V4_AGENT_ID,turnId:Number(config.V4_TURN_ID),...body});
+  // Herramientas de Jefe Maestro (test/jefe-http.test.js): programa, lista,
+  // cancela y para a un especialista, y deja lo que respondio el servidor en un archivo.
+  const salidaJefe = (prompt.match(/JEFE_TOOLS_TEST:(\S+)/) || [])[1];
+  if (salidaJefe) {
+    const res = {};
+    const nuevo = await internal('/api/internal/agents', { createdBy: config.V4_AGENT_ID, name: 'Vigilante', instructions: 'Fixture' });
+    res.crea = nuevo.status;
+    const intenta = async (k, body) => { try { res[k] = (await tools(body)).result; } catch (e) { res[k] = { error: e.message }; } };
+    await intenta('programa', { operation: 'programar_una_vez', owner: 'Vigilante', instrucciones: 'revisa el servicio', enMinutos: 5 });
+    await intenta('lista', { operation: 'programar_lista' });
+    await intenta('cancela', { operation: 'programar_cancelar', id: res.programa && res.programa.id });
+    await intenta('listaVacia', { operation: 'programar_lista' });
+    await intenta('paraSinMotivo', { operation: 'parar_especialista', especialista: 'Vigilante', motivo: '' });
+    await intenta('para', { operation: 'parar_especialista', especialista: 'Vigilante', motivo: 'prueba: lo paro a proposito' });
+    await intenta('paraAMiMismo', { operation: 'parar_especialista', especialista: config.V4_AGENT_ID, motivo: 'no deberia poder' });
+    fs.writeFileSync(salidaJefe, JSON.stringify(res));
+  }
   const tasks = (await tools({operation:'task_list'})).result;
   const current = tasks.find(t => t.turn_id === Number(config.V4_TURN_ID));
   if (current?.instructions === 'MULTI_AGENT_DEPENDENCY_TEST') {

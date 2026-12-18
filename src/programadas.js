@@ -16,10 +16,17 @@
  *
  * Los disparadores tienen un tope de ejecuciones por hora, y los turnos de
  * una programada nunca disparan otros: así no hay cadenas.
+ *
+ * «Una sola vez» («revisa el servicio dentro de 10 minutos»): se crea desde
+ * el panel o, solo Jefe Maestro, con la herramienta programar_una_vez. Se
+ * lanza en el primer minuto en que ya toca y queda inactiva; si el servidor
+ * estaba parado y pasó más de una hora de su hora, no se lanza (se anota).
  */
 const uso = require('./uso');
 
-const CUANDO = ['diaria', 'cada', 'semanal', 'evento'];
+const CUANDO = ['diaria', 'cada', 'semanal', 'evento', 'una_vez'];
+const UNA_VEZ_MAX_MIN = 10080;   // hasta 7 días
+const UNA_VEZ_PENDIENTES = 10;   // por proyecto
 const EVENTOS = {
   turno_falla: 'cuando un turno falla',
   guardia: 'cuando la Guardia detecta un cambio',
@@ -47,6 +54,7 @@ function minutosDe(hora) {
 
 /** «cada día a las 03:00», «cada 6 h», «lunes y jueves a las 08:30», «cuando un turno falla». */
 function describir(p) {
+  if (p.cuando === 'una_vez') return 'una sola vez';
   if (p.cuando === 'diaria') return `cada día a las ${p.hora}`;
   if (p.cuando === 'cada') return `cada ${p.cada_horas} ${p.cada_horas === 1 ? 'hora' : 'horas'}`;
   if (p.cuando === 'semanal') {
@@ -93,7 +101,7 @@ class Programadas {
 
   // ------------------------------------------------------------ alta y lista
 
-  crear(projectId, datos) {
+  crear(projectId, datos, { creadaPor = 'usuario' } = {}) {
     const p = this.store.getProject(projectId);
     if (!p) throw new Error('proyecto no encontrado');
     const agente = this.store.getAgent(datos.agentId);
@@ -103,7 +111,14 @@ class Programadas {
     if (prompt.length > 8000) throw new Error('el encargo es demasiado largo (máx. 8000 caracteres)');
     const cuando = String(datos.cuando || '');
     if (!CUANDO.includes(cuando)) throw new Error('elige cuándo: cada día, cada N horas, días de la semana o un evento');
-    let hora = null; let cada = null; let dias = null; let evento = null; let tope = null;
+    let hora = null; let cada = null; let dias = null; let evento = null; let tope = null; let ejecutarEn = null;
+    if (cuando === 'una_vez') {
+      const min = Number(datos.enMinutos);
+      if (!Number.isInteger(min) || min < 1 || min > UNA_VEZ_MAX_MIN) throw new Error(`dentro de cuántos minutos: un entero entre 1 y ${UNA_VEZ_MAX_MIN} (7 días)`);
+      const pend = this.db.prepare("SELECT COUNT(*) n FROM programadas WHERE project_id=? AND cuando='una_vez' AND activa=1").get(projectId).n;
+      if (pend >= UNA_VEZ_PENDIENTES) throw new Error(`ya hay ${pend} tareas de una sola vez pendientes en este proyecto (máximo ${UNA_VEZ_PENDIENTES}): cancela alguna`);
+      ejecutarEn = this.iso(this.ahora() + min * 60000);
+    }
     if (cuando === 'diaria' || cuando === 'semanal') {
       if (minutosDe(datos.hora) === null) throw new Error('la hora debe ser HH:MM (por ejemplo 03:00)');
       const [h, m] = String(datos.hora).trim().split(':');
@@ -125,11 +140,11 @@ class Programadas {
       tope = datos.topeHora === undefined || datos.topeHora === '' ? TOPE_HORA_DEF : Number(datos.topeHora);
       if (!Number.isInteger(tope) || tope < 1 || tope > 20) throw new Error('el tope por hora debe ser un entero entre 1 y 20');
     }
-    const info = this.db.prepare(`INSERT INTO programadas (project_id,agent_id,prompt,cuando,hora,cada_horas,dias,evento,tope_hora,activa,created_at,base_at)
-                                  VALUES (?,?,?,?,?,?,?,?,?,1,?,?)`)
-      .run(projectId, agente.id, prompt, cuando, hora, cada, dias, evento, tope, this.iso(), this.iso());
+    const info = this.db.prepare(`INSERT INTO programadas (project_id,agent_id,prompt,cuando,hora,cada_horas,dias,evento,tope_hora,activa,created_at,base_at,ejecutar_en,creada_por)
+                                  VALUES (?,?,?,?,?,?,?,?,?,1,?,?,?,?)`)
+      .run(projectId, agente.id, prompt, cuando, hora, cada, dias, evento, tope, this.iso(), this.iso(), ejecutarEn, String(creadaPor));
     const id = Number(info.lastInsertRowid);
-    this.store.event('programada.creada', agente.id, { programada: id, cuando });
+    this.store.event('programada.creada', agente.id, { programada: id, cuando, ejecutar_en: ejecutarEn, creada_por: String(creadaPor) });
     return this.get(id);
   }
 
@@ -149,6 +164,7 @@ class Programadas {
   /** Próxima vez que toca, en ISO (null para eventos o pausadas). */
   proxima(p, ms = this.ahora()) {
     if (!p.activa || p.cuando === 'evento') return null;
+    if (p.cuando === 'una_vez') return p.ejecutar_en || null;
     if (p.cuando === 'cada') return this.iso(Math.max(ms, new Date(p.base_at || p.created_at).getTime() + p.cada_horas * 3600000));
     const h = minutosDe(p.hora);
     const l = horaLocal(ms, this.zona);
@@ -168,6 +184,9 @@ class Programadas {
   pausar(id, activa) {
     const p = this.get(id);
     if (!p) throw new Error('esa programada no existe');
+    if (activa && p.cuando === 'una_vez' && (!p.ejecutar_en || new Date(p.ejecutar_en).getTime() <= this.ahora())) {
+      throw new Error('esa tarea de una sola vez ya pasó de hora: crea otra nueva');
+    }
     // Al reanudar una «cada N horas», cuenta desde ahora: no recupera las que pasaron en pausa.
     this.db.prepare('UPDATE programadas SET activa=?, base_at=CASE WHEN ?=1 AND cuando=\'cada\' THEN ? ELSE base_at END WHERE id=?')
       .run(activa ? 1 : 0, activa ? 1 : 0, this.iso(), p.id);
@@ -197,6 +216,15 @@ class Programadas {
     const activas = this.db.prepare("SELECT * FROM programadas WHERE activa=1 AND cuando<>'evento'").all();
     for (const p of activas) {
       let clave = null;
+      if (p.cuando === 'una_vez') {
+        const toca = new Date(p.ejecutar_en || 0).getTime();
+        if (!toca || ms < toca) continue;
+        // Se apaga antes de lanzar: pase lo que pase, solo sale una vez.
+        this.db.prepare('UPDATE programadas SET activa=0 WHERE id=?').run(p.id);
+        const r = this.lanzar(p, `u${p.ejecutar_en}`, { por: 'una sola vez, a la hora pedida', tarde: ms - toca > VENTANA_MIN * 60000 });
+        if (r) hechas.push(r);
+        continue;
+      }
       if (p.cuando === 'cada') {
         const toca = new Date(p.base_at || p.created_at).getTime() + p.cada_horas * 3600000;
         if (ms < toca) continue;
@@ -223,6 +251,8 @@ class Programadas {
   ejecutarAhora(id) {
     const p = this.get(id);
     if (!p) throw new Error('esa programada no existe');
+    // Una «una sola vez» pendiente que se lanza a mano ya no vuelve a salir sola.
+    if (p.cuando === 'una_vez' && p.activa) this.db.prepare('UPDATE programadas SET activa=0 WHERE id=?').run(p.id);
     return this.lanzar(p, `m${this.ahora()}`, { por: 'a mano («Ejecutar ahora»)', manual: true });
   }
 
@@ -252,7 +282,7 @@ class Programadas {
   }
 
   /** Registra la ejecución (la clave impide la doble) y, si hay cupo, encola el turno. */
-  lanzar(p, clave, { por, detalle = null, manual = false }) {
+  lanzar(p, clave, { por, detalle = null, manual = false, tarde = false }) {
     const ms = this.ahora();
     try {
       this.db.prepare(`INSERT INTO programadas_ejecuciones (programada_id,clave,estado,created_at) VALUES (?,?,'en_cola',?)`).run(p.id, clave, this.iso(ms));
@@ -267,6 +297,7 @@ class Programadas {
       this.store.event('programada.saltada', p.agent_id, { programada: p.id, motivo });
       return { ...ej, estado: 'saltada', motivo };
     };
+    if (tarde) return saltar('el servidor estaba parado y pasó más de una hora de su hora: no se lanzó');
     const agente = this.store.getAgent(p.agent_id);
     const proyecto = this.store.getProject(p.project_id);
     if (!agente || agente.archived || !proyecto) return saltar('el especialista ya no existe o está archivado');
@@ -321,4 +352,4 @@ class Programadas {
   }
 }
 
-module.exports = { Programadas, describir, horaLocal, EVENTOS, CUANDO };
+module.exports = { Programadas, describir, horaLocal, EVENTOS, CUANDO, UNA_VEZ_MAX_MIN, UNA_VEZ_PENDIENTES };

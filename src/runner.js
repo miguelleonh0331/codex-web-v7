@@ -199,7 +199,9 @@ function buildSystemPrompt(agent, cfg) {
         + 'sus turnos, de todos modos, pasan a ese usuario lo que sea de root dentro de su contrato. '
         + 'Crea especialistas y contratos, asigna tareas con dependencias, valida y entrega el resultado. '
         + 'Las tareas en estado «plan» esperan a que el usuario apruebe su plan: no las ejecutes ni hagas su trabajo por otra vía. '
-        + 'En tareas grandes o arriesgadas puedes pedir planPrimero en task_create.');
+        + 'En tareas grandes o arriesgadas puedes pedir planPrimero en task_create. '
+        + 'Para algo que debe ocurrir más tarde («revisa esto en 10 minutos») usa programar_una_vez; no esperes dentro de un turno ni uses sleep. '
+        + 'Si un especialista está colgado o hace algo que ya no hace falta puedes pararlo con parar_especialista (di el motivo; el usuario recibe siempre un aviso) y después decidir con él cómo seguir.');
     } else {
       const escritura = (agent.contract && agent.contract.rutas_escritura) || [];
       p.push(escritura.length

@@ -43,12 +43,15 @@
             <option value="diaria"${sel('diaria')}>cada día a las…</option>
             <option value="cada"${sel('cada')}>cada N horas</option>
             <option value="semanal"${sel('semanal')}>ciertos días de la semana</option>
-            <option value="evento"${sel('evento')}>cuando pase algo</option></select></label>
+            <option value="evento"${sel('evento')}>cuando pase algo</option>
+            <option value="una_vez"${sel('una_vez')}>una sola vez, dentro de…</option></select></label>
         </div>
         <div class="pg-fila" data-pg-para="diaria semanal"><label>Hora <input data-pg="hora" type="time" value="${h(b.hora || '03:00')}"></label>
           <span class="muted">hora de Lima</span></div>
         <div class="pg-fila pg-dias" data-pg-para="semanal">${DIAS.map(([v, t]) => `<label><input type="checkbox" data-pg-dia value="${v}"${dias.includes(v) ? ' checked' : ''}>${t}</label>`).join('')}</div>
         <div class="pg-fila" data-pg-para="cada"><label>Cada <input data-pg="cadaHoras" type="number" min="1" max="168" value="${h(b.cadaHoras || 6)}"> horas</label></div>
+        <div class="pg-fila" data-pg-para="una_vez"><label>Dentro de <input data-pg="enMinutos" type="number" min="1" max="10080" value="${h(b.enMinutos || 10)}"> minutos</label>
+          <span class="muted">se ejecuta una vez y queda en la lista</span></div>
         <div class="pg-fila" data-pg-para="evento"><label>Evento <select data-pg="evento">${evs}</select></label>
           <label>Máx. por hora <input data-pg="topeHora" type="number" min="1" max="20" value="${h(b.topeHora || 3)}"></label></div>
         <div class="pg-fila"><button class="pg-crear">Crear</button><span class="muted">Si no hay cupo cuando toca, se salta y queda anotado por qué.</span></div>
@@ -65,13 +68,13 @@
         ${e.motivo || e.resultado ? `<div class="pg-e-texto">${h(e.motivo || e.resultado)}</div>` : ''}</li>`;
     }).join('');
     return `<div class="pg-item${p.activa ? '' : ' pg-pausada'}" data-pg-id="${p.id}">
-      <div class="pg-cab"><b>${h(p.agent_name || '¿?')}</b> · <span class="pg-cuando">${h(p.descripcion)}</span>${p.activa ? '' : ' <span class="pg-etq">en pausa</span>'}</div>
+      <div class="pg-cab"><b>${h(p.agent_name || '¿?')}</b> · <span class="pg-cuando">${h(p.descripcion)}</span>${p.activa ? '' : ` <span class="pg-etq">${p.cuando === 'una_vez' && p.ultima_at ? 'ya se ejecutó' : 'en pausa'}</span>`}${p.cuando === 'una_vez' && p.creada_por && p.creada_por !== 'usuario' ? ' <span class="pg-etq">la pidió Jefe Maestro</span>' : ''}</div>
       <div class="pg-prompt">${h(p.prompt)}</div>
       <div class="pg-ult pg-ult-${h(p.ultimo_estado || 'nada')}">${h(ult)}${p.proxima ? ` <span class="muted">· próxima ${h(cuando(p.proxima))}</span>` : ''}</div>
       ${detalle ? `<div class="pg-detalle">${h(detalle.length > 400 ? `${detalle.slice(0, 400)}…` : detalle)}</div>` : ''}
       <div class="pg-botones">
         <button data-pg-accion="ejecutar">▶ Ejecutar ahora</button>
-        <button data-pg-accion="${p.activa ? 'pausar' : 'reanudar'}">${p.activa ? '⏸ Pausar' : '▶ Reanudar'}</button>
+        ${p.cuando === 'una_vez' && !p.activa && p.ultima_at ? '' : `<button data-pg-accion="${p.activa ? 'pausar' : 'reanudar'}">${p.activa ? '⏸ Pausar' : '▶ Reanudar'}</button>`}
         <button data-pg-accion="borrar" class="pg-borrar">Borrar</button>
       </div>
       ${historial ? `<details class="pg-hist"><summary>Últimas ejecuciones</summary><ul>${historial}</ul></details>` : ''}
@@ -82,7 +85,7 @@
     const v = (k) => { const el = box.querySelector(`[data-pg="${k}"]`); return el ? el.value : ''; };
     return {
       prompt: v('prompt'), agentId: v('agentId'), cuando: v('cuando'), hora: v('hora'),
-      cadaHoras: Number(v('cadaHoras')), evento: v('evento'), topeHora: Number(v('topeHora')),
+      cadaHoras: Number(v('cadaHoras')), evento: v('evento'), topeHora: Number(v('topeHora')), enMinutos: Number(v('enMinutos')),
       dias: [...box.querySelectorAll('[data-pg-dia]:checked')].map((x) => Number(x.value))
     };
   }

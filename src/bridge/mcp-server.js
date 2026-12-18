@@ -193,6 +193,19 @@ const TOOLS = [
 ];
 
 TOOLS.push(
+  { name: 'programar_una_vez', description: 'SOLO Jefe Maestro. Programa un encargo para un especialista que se ejecutará UNA sola vez dentro de N minutos (por ejemplo «revisa el servicio en 10 minutos», «lanza el análisis en 5»). El resultado le llega al usuario como aviso. Máximo 10 pendientes por proyecto y hasta 7 días (10080 minutos). No funciona dentro de un turno que ya lanzó una tarea programada. Para tareas que se repiten, el usuario las crea en el panel «Programadas».',
+    inputSchema: { type: 'object', properties: {
+      owner: { type: 'string', description: 'Nombre o id del especialista que lo hará' },
+      instrucciones: { type: 'string', description: 'Qué debe hacer, con todo el contexto: cuando salga no recordará esta conversación.' },
+      enMinutos: { type: 'integer', minimum: 1, maximum: 10080 }
+    }, required: ['owner', 'instrucciones', 'enMinutos'], additionalProperties: false } },
+  { name: 'programar_lista', description: 'SOLO Jefe Maestro. Lista las tareas de una sola vez que están pendientes en tu proyecto, con su id y a qué hora saldrán.', inputSchema: { type: 'object', properties: {}, additionalProperties: false } },
+  { name: 'programar_cancelar', description: 'SOLO Jefe Maestro. Cancela una tarea de una sola vez que aún no ha salido (id de programar_lista).', inputSchema: { type: 'object', properties: { id: { type: 'integer' } }, required: ['id'], additionalProperties: false } },
+  { name: 'parar_especialista', description: 'SOLO Jefe Maestro. Detiene el turno en curso de un especialista de tu proyecto y descarta lo que tenía en cola; su tarea queda cancelada. Úsalo solo si está colgado, hace daño o trabaja en algo que ya no hace falta, y diles el motivo. El usuario recibe siempre un aviso. No puedes pararte a ti mismo; tope de 10 paradas por hora. Después de parar, decide con el usuario cómo seguir: no relances la misma tarea sin reconciliar qué efectos dejó.',
+    inputSchema: { type: 'object', properties: {
+      especialista: { type: 'string', description: 'Nombre o id del especialista' },
+      motivo: { type: 'string', description: 'Por qué lo paras (lo leerán el especialista y el usuario)' }
+    }, required: ['especialista', 'motivo'], additionalProperties: false } },
   { name: 'task_list', description: 'Lista tareas y dependencias de TU proyecto, con responsables y resultados.', inputSchema: { type: 'object', properties: {}, additionalProperties: false } },
   { name: 'task_create', description: 'SOLO Jefe Maestro. Delega trabajo persistente; espera automáticamente las dependencias. Devuelve el id de tarea para encadenar otras. Elige "nivel" segun lo que pida el trabajo: el nivel decide con que capacidad se ejecuta y es lo que mas mueve el coste y el tiempo de respuesta.',
     inputSchema: { type: 'object', properties: {
@@ -236,7 +249,7 @@ async function api(pathname, options = {}) {
 }
 
 async function callTool(name, args = {}) {
-  if (['task_list','task_create','task_update','server_exec','project_exec'].includes(name)) {
+  if (['task_list','task_create','task_update','server_exec','project_exec','programar_una_vez','programar_lista','programar_cancelar','parar_especialista'].includes(name)) {
     const out = await api('/api/internal/workflow', { method: 'POST', body: JSON.stringify({
       ...args, agentId: AGENT_ID, turnId: Number(process.env.V4_TURN_ID || 0), operation: name
     }) });

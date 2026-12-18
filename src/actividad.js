@@ -1059,6 +1059,10 @@ function deMcp(nombre, input) {
     case 'list_claims': return 'Revisando las reservas de archivos';
     case 'reiniciar_servicio': return `Reiniciando el servicio ${quien(String(i.servicio || '').replace(/\.service$/, '')) || ''}`.trim();
     case 'actualizar_contrato': return `Actualizando el contrato${quien(i.especialista) ? ' de ' + quien(i.especialista) : ''}`;
+    case 'programar_una_vez': return `Programando ${quien(i.owner) ? 'para ' + quien(i.owner) + ' ' : ''}dentro de ${Number(i.enMinutos) || '?'} min`;
+    case 'programar_lista': return 'Revisando lo que hay programado';
+    case 'programar_cancelar': return 'Cancelando una tarea programada';
+    case 'parar_especialista': return `Parando a ${quien(i.especialista) || 'un especialista'}`;
     case 'task_list': return 'Revisando las tareas';
     case 'task_create': return `Encargando «${objeto(i.title, 40) || 'una tarea'}»${quien(i.owner) ? ' a ' + quien(i.owner) : ''}`;
     case 'task_update': {
