@@ -13,22 +13,32 @@ Si existe el skill **documentador** (PC del usuario), su ficha `codex-web-v7` ti
 actual, los pendientes y las instalaciones: léela al empezar («documentador, retoma codex-web-v7»)
 y actualízala al terminar una tarea.
 
+## Vocabulario
+- **MADRE FUENTE**: el GitHub con el código fuente (`origin`, `miguelleonh0331/codex-web-v7`).
+  Este repo es su copia de trabajo.
+- **MADRE LOCAL**: la instalación de este PC (`C:\Users\migue\codex-web-local`, puerto 3300).
+Usa siempre estos dos nombres al hablar con el usuario.
+
 ## Flujo: local → GitHub → instalaciones
 1. Cambia aquí, con pruebas y una entrada en `docs/CHANGELOG_AGENT.md`.
    Si cambia la interfaz, sube la versión de caché en `public/sw.js` (`v4-shell-vNN`).
 2. Pruebas: `node --test`. En Windows excluye `test/workflow-http*` y `test/project-queues-http*`.
    `test/puntos.test.js` puede fallar bajo carga: repítelo solo antes de darlo por roto.
 3. Commit y push a `main` solo con las pruebas en verde.
-4. Instalaciones (se actualizan desde este repo o desde GitHub, siempre `--ff-only` y con respaldo
-   de la base antes): **nunca sin que el usuario lo pida**; en servidores, solo tras la palabra
-   exacta «procede», que vale para esa acción.
+4. Instalaciones (siempre `--ff-only` y con respaldo de la base antes):
+   - **MADRE LOCAL: siempre al día con MADRE FUENTE, sin preguntar** (autorización permanente del
+     usuario). Tras subir un cambio, actualízala y reiníciala en la misma tarea. Ambas deben
+     quedar iguales.
+   - Servidores: solo tras la palabra exacta «procede», que vale para esa acción.
 
 ## En el PC del usuario (Windows)
 - Antes de node/npm en PowerShell: `. E:\MADRE\CORE\tools\dev-env.ps1`. En Bash no hay node.
-- La instalación que el usuario llama **«madre»**: `C:\Users\migue\codex-web-local`
-  (http://127.0.0.1:3300/). Su `app\` es un clon de ESTE repo local y tiene un cambio propio sin
-  commit en `public/workflow.js` que hay que conservar (stash → pull --ff-only → stash pop).
-  El usuario la está usando: **avísale antes de pararla** y comprueba que ningún chat trabaja.
+- **MADRE LOCAL**: `C:\Users\migue\codex-web-local` (http://127.0.0.1:3300/). Su `app\` es un
+  clon de ESTE repo local y tiene un cambio propio sin commit en `public/workflow.js` que hay
+  que conservar (stash → pull --ff-only → stash pop).
+  Para actualizarla: respaldo de `datos\v4.db` (`VACUUM INTO` en `datos\respaldos\`), comprueba
+  que ningún chat trabaja (si trabaja, espera o avisa), actualiza y reinicia solo su `node.exe`
+  (el de `node\node.exe`, con `V4_CONFIG` y logs como en `abrir.ps1`, sin abrir ventana).
   Para probar, levanta otra instancia en otro puerto (p. ej. 3299) con datos temporales.
 
 ## Reglas
