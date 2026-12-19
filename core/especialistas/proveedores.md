@@ -79,7 +79,7 @@ proveedor más limitado no marca el techo de todos."*
 | Límites de uso | formato **verificado**: `rate_limit_event` + `rate_limit_info` | **heurística** por nombre de tipo (`/rate.?limit|usage.?limit/i`) |
 | Detección de binario | `cfg.claudeBin` (lo detecta `config.js`) | **autodetecta** 4 rutas candidatas |
 | Actividad de herramientas | `tool_use` en `assistant.content[]` → se registra | **no se registra** |
-| Modelos | `haiku, sonnet, opus, opusplan, fable` | `gpt-6.1-sol, gpt-6.1-terra, gpt-6-sol` |
+| Modelos | `haiku, sonnet, opus, opusplan, fable` | los del `models_cache.json` del CLI (`modelosPara(cfg)`); respaldo `gpt-6.2-sol, gpt-6.1-sol, gpt-6.1-terra, gpt-6-sol` |
 | Esfuerzos | `low, medium, high, xhigh, max` | `low, medium, high` |
 
 ### Por qué Codex mete el MCP en la línea de comandos
@@ -109,10 +109,12 @@ El `uso` se **normaliza al vocabulario de Claude**: `cached_input_tokens` →
 
 ### Sobre los modelos de Codex
 
-Verificado con cuenta ChatGPT Plus: el esquema es `gpt-<generacion>-<nombre>`; los nombres
-sueltos (`sol`, `luna`, `terra`) no valen. Rechazados por esta vía: `gpt-6.1-luna/astra/spark`,
-`gpt-6-terra`, toda la familia `*-codex`, y los `gpt-5`/`o3` con *"not supported when using
-Codex with a ChatGPT account"* (posiblemente cuestión de plan).
+El esquema es `gpt-<generacion>-<nombre>`; los nombres sueltos (`sol`, `luna`, `terra`) no
+valen. Desde 2026-12-19 la lista **no se escribe a mano**: el CLI descarga los modelos de la
+cuenta en `<CODEX_HOME>/models_cache.json` y `modelosPara(cfg)` ofrece los `visibility: "list"`
+del cache más reciente (instalación, pool y proyectos), por `priority`. El por defecto es el
+`gpt-<n>-sol` de versión más alta. Sin cache, la lista de respaldo. (Antes, con Plus, se habían
+rechazado `gpt-6.1-astra` y otros; hoy el cache de esas cuentas sí ofrece la familia astra.)
 
 ---
 

@@ -1,5 +1,19 @@
 # Cambios de agentes
 
+## 2026-12-19 — Los modelos de Codex salen de tu cuenta: aparecen los astra y el sol nuevo
+
+- **El problema:** la lista de modelos de Codex estaba escrita a mano (`gpt-6.1-sol`, `gpt-6.1-terra`, `gpt-6-sol`, `gpt-6.2-sol`). No salían `gpt-6.3-astra`, `gpt-6.2-astra` ni `gpt-6-astra`. Además el modelo por defecto era `gpt-6.1-sol`, y Sistema lo enviaba tal cual al crear un chat, así que los chats nuevos usaban un sol viejo.
+- **La solución:** `src/proveedores/codex.js`, con `modelosPara(cfg)`.
+  - El propio Codex CLI descarga los modelos que la cuenta puede usar en `<CODEX_HOME>/models_cache.json`.
+  - Se lee el cache más reciente de las sesiones de la instalación: la propia, las de las cuentas del pool y las de los proyectos.
+  - Se ofrecen los visibles (`visibility: "list"`), en el orden de prioridad que da OpenAI.
+  - **Por defecto: el `sol` de versión más alta**, hoy `gpt-6.2-sol`.
+  - Un modelo nuevo aparece solo, sin tocar el código.
+  - Si no hay ningún cache, se usa una lista de respaldo. Un cache roto se ignora.
+- Lo usan las dos interfaces, el selector de modelo del especialista y el de Sistema, a través de `proveedores.disponibles(cfg)`.
+- Los chats y especialistas que ya tenían `gpt-6.1-sol` guardado lo conservan hasta que se cambie en su selector.
+- Pruebas: `test/codex-modelos.test.js`, más `selftest.js` actualizado.
+
 ## 2026-12-18 — Las aprobaciones salen dentro del chat y de una en una
 
 - **Dentro del chat.** La prueba (o el plan) que Jefe Maestro espera de ti sale en una tarjeta **debajo de la conversación**, encima del cuadro de escribir: la pregunta, los botones de respuesta cerrada («Funciona», «Da error 500»…), un cuadro para escribir otra respuesta y «Enviar y continuar». Para un plan: «Aprobar y ejecutar», «Pedir cambios» (con su texto) y «Cancelar». Ya no hace falta abrir «Trabajo y avisos». Lo que estás escribiendo no se pierde cuando el panel se refresca. El panel viejo sigue ahí, con las mismas respuestas.

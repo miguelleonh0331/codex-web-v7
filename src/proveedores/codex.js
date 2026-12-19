@@ -44,22 +44,81 @@ function opcionesMcp(cfg, agent, { chainId, hop, turnId }) {
   return pares.flatMap(([k, v]) => ['-c', `${k}=${v}`]);
 }
 
+/*
+ * Modelos de verdad, no una lista escrita a mano.
+ *
+ * El propio Codex CLI descarga los modelos que la cuenta puede usar y los
+ * guarda en <CODEX_HOME>/models_cache.json (slug, visibility, priority...).
+ * Se lee el mas reciente de las sesiones de esta instalacion y se ofrecen
+ * los visibles ("list"), en el orden de prioridad que da OpenAI. Asi un
+ * modelo nuevo (p. ej. gpt-6.3-astra) aparece solo, sin tocar el codigo.
+ * Si no hay ningun cache (instalacion recien hecha), queda MODELOS_RESPALDO.
+ */
+const MODELOS_RESPALDO = ['gpt-6.2-sol', 'gpt-6.1-sol', 'gpt-6.1-terra', 'gpt-6-sol'];
+const SOL_RESPALDO = 'gpt-6.2-sol';
+const leidos = new Map(); // archivo -> { mtimeMs, datos }
+
+function leerCacheModelos(archivo) {
+  try {
+    const st = fs.statSync(archivo);
+    const previo = leidos.get(archivo);
+    if (previo && previo.mtimeMs === st.mtimeMs) return previo.datos;
+    const j = JSON.parse(fs.readFileSync(archivo, 'utf8'));
+    const modelos = (Array.isArray(j.models) ? j.models : [])
+      .filter((m) => m && m.visibility === 'list' && typeof m.slug === 'string' && /^[A-Za-z0-9._:-]{1,80}$/.test(m.slug))
+      .sort((a, b) => (a.priority ?? 999) - (b.priority ?? 999))
+      .map((m) => m.slug);
+    const datos = { modelos, cuando: Date.parse(j.fetched_at) || st.mtimeMs };
+    leidos.set(archivo, { mtimeMs: st.mtimeMs, datos });
+    return datos;
+  } catch { return null; }
+}
+
+/** Carpetas CODEX_HOME de esta instalacion: la suya, las del pool y las de proyectos. */
+function carpetasSesion(cfg) {
+  if (!cfg || !cfg.dataDir) return [];
+  const dirs = [cfg.sessionDirCodex || path.join(cfg.dataDir, 'session-codex')];
+  for (const base of ['cuentas', 'proyectos']) {
+    try {
+      for (const d of fs.readdirSync(path.join(cfg.dataDir, base))) dirs.push(path.join(cfg.dataDir, base, d, 'session'));
+    } catch { /* no existe todavia */ }
+  }
+  return [...new Set(dirs)];
+}
+
+/** Los modelos del cache mas reciente, o null si no hay ninguno usable. */
+function modelosVivos(cfg) {
+  let mejor = null;
+  for (const dir of carpetasSesion(cfg)) {
+    const d = leerCacheModelos(path.join(dir, 'models_cache.json'));
+    if (d && d.modelos.length && (!mejor || d.cuando > mejor.cuando)) mejor = d;
+  }
+  return mejor ? mejor.modelos : null;
+}
+
+/** El «sol» de version mas alta (gpt-6.2-sol gana a gpt-6.1-sol y a gpt-6-sol). */
+function solMasNuevo(lista) {
+  const version = (s) => s.match(/^gpt-([\d.]+)-sol$/)[1].split('.').map(Number);
+  const mayor = (a, b) => {
+    const va = version(a), vb = version(b);
+    for (let i = 0; i < Math.max(va.length, vb.length); i++) {
+      if ((va[i] || 0) !== (vb[i] || 0)) return (va[i] || 0) > (vb[i] || 0) ? a : b;
+    }
+    return a;
+  };
+  const soles = (lista || []).filter((m) => /^gpt-[\d.]+-sol$/.test(m));
+  return soles.length ? soles.reduce(mayor) : null;
+}
+
 module.exports = {
   nombre: 'codex',
   etiqueta: 'ChatGPT (Codex)',
   /*
-   * Comprobados ejecutando un turno real con una cuenta ChatGPT Plus: un
-   * nombre invalido devuelve 400 model_not_found al instante.
-   *
-   * El esquema es gpt-<generacion>-<nombre>. Los nombres sueltos (sol, luna,
-   * terra) NO valen como --model: les falta el prefijo.
-   *
-   * Rechazados por esta via, aunque existan: gpt-6.1-luna, gpt-6.1-astra,
-   * gpt-6.1-spark, gpt-6-terra, toda la familia *-codex y los gpt-5 / o3.
-   * El mensaje es "not supported when using Codex with a ChatGPT account",
-   * asi que puede ser cuestion de plan: con Pro quiza aparezcan mas.
+   * Respaldo sin cache. El esquema es gpt-<generacion>-<nombre>; los nombres
+   * sueltos (sol, luna, terra) NO valen como --model. Un nombre invalido
+   * devuelve 400 model_not_found al instante. Con cache, manda modelosPara().
    */
-  modelos: ['gpt-6.1-sol', 'gpt-6.1-terra', 'gpt-6-sol', 'gpt-6.2-sol'],
+  modelos: MODELOS_RESPALDO,
   esfuerzos: ['low', 'medium', 'high'],
 
   /*
@@ -76,8 +135,16 @@ module.exports = {
    */
 
   reanuda: true,
-  // Lo que usa el CLI si no se le dice nada, comprobado en ejecucion.
-  modeloPorDefecto: 'gpt-6.1-sol',
+  // El sol mas nuevo. Sistema lo envia tal cual al crear un chat.
+  modeloPorDefecto: SOL_RESPALDO,
+
+  /** Lista y modelo por defecto de esta instalacion, segun el cache del CLI. */
+  modelosPara(cfg) {
+    const vivos = modelosVivos(cfg);
+    const modelos = vivos || MODELOS_RESPALDO;
+    return { modelos, modeloPorDefecto: solMasNuevo(modelos) || modelos[0] || SOL_RESPALDO };
+  },
+  _solMasNuevo: solMasNuevo,
 
   binario(cfg) {
     if (cfg.codexBin) return cfg.codexBin;

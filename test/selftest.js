@@ -683,8 +683,8 @@ function check(nombre, condicion, detalle) {
   // invalido devuelve 400 model_not_found. "gpt-5" y "o3" NO valen por esta
   // via, asi que no deben volver a colarse en la lista.
   const modsCodex = provs.obtener('codex').modelos;
-  check('la lista de modelos de Codex es la que el CLI acepta',
-    modsCodex.every((m) => /^gpt-\d/.test(m)) && modsCodex.includes('gpt-6.1-sol'),
+  check('la lista de respaldo de Codex es la que el CLI acepta',
+    modsCodex.every((m) => /^gpt-\d/.test(m)) && modsCodex.includes('gpt-6.2-sol'),
     JSON.stringify(modsCodex));
   check('no se ofrecen nombres sueltos sin prefijo ni modelos retirados',
     !modsCodex.some((m) => /^(sol|luna|terra|astra)$/.test(m)) &&
@@ -693,7 +693,7 @@ function check(nombre, condicion, detalle) {
     'probados ejecutando un turno real: devuelven model_not_found');
   check('el "por defecto" del desplegable es el del proveedor elegido',
     provs.obtener('claude').modeloPorDefecto === 'sonnet' &&
-    provs.obtener('codex').modeloPorDefecto === 'gpt-6.1-sol' &&
+    provs.obtener('codex').modeloPorDefecto === 'gpt-6.2-sol' &&
     /prov\.modeloPorDefecto \|\| 'el que elija el CLI'/.test(appAct),
     'con Codex elegido decia "por defecto (sonnet)", que es el de Claude');
 

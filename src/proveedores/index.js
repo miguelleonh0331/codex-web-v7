@@ -37,15 +37,20 @@ function paraAgente(agent, cfg) {
 
 /** Cuales estan realmente usables en este servidor, para pintarlos. */
 function disponibles(cfg) {
-  return Object.values(PROVEEDORES).map((p) => ({
-    nombre: p.nombre,
-    etiqueta: p.etiqueta,
-    modelos: p.modelos,
-    esfuerzos: p.esfuerzos || [],
-    modeloPorDefecto: p.modeloPorDefecto === undefined ? null : p.modeloPorDefecto,
-    reanuda: !!p.reanuda,
-    instalado: !!p.binario(cfg)
-  }));
+  return Object.values(PROVEEDORES).map((p) => {
+    // Un proveedor puede saber que modelos tiene esta instalacion (Codex los
+    // lee del cache del propio CLI); si no, su lista fija.
+    const vivos = typeof p.modelosPara === 'function' ? p.modelosPara(cfg) : null;
+    return {
+      nombre: p.nombre,
+      etiqueta: p.etiqueta,
+      modelos: vivos ? vivos.modelos : p.modelos,
+      esfuerzos: p.esfuerzos || [],
+      modeloPorDefecto: vivos ? vivos.modeloPorDefecto : (p.modeloPorDefecto === undefined ? null : p.modeloPorDefecto),
+      reanuda: !!p.reanuda,
+      instalado: !!p.binario(cfg)
+    };
+  });
 }
 
 module.exports = { obtener, paraAgente, disponibles, PROVEEDORES, POR_DEFECTO };
