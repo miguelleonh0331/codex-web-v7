@@ -37,5 +37,6 @@ test('las que van detrás se muestran sin botones en el panel y en el plan del c
 
 test('estilos y caché: la tarjeta existe en el CSS y la versión de la caché subió', () => {
   assert.match(leer('public', 'style.css'), /\.aprobacion-tarjeta\{/);
-  assert.match(leer('public', 'sw.js'), /v4-shell-v78/);
+  // Al menos la v78, la que trajo la tarjeta (luego sigue subiendo).
+  assert.ok(Number((leer('public', 'sw.js').match(/v4-shell-v(\d+)/) || [])[1]) >= 78);
 });

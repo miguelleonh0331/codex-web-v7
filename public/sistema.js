@@ -141,6 +141,7 @@ async function nuevoChat({ enfocar = true } = {}) {
 async function abrirChat(id) {
   estado.chatId = id;
   localStorage.setItem('sistema.chat', id);
+  if (window.VISTA) VISTA.alCambiarChat(id); // cada chat recuerda la web de su vista
   estado.mensajes = []; estado.acciones = []; estado.ultimoMensaje = 0; estado.ultimaAccion = 0;
   cerrarHojas();
   pintarLista();
@@ -636,6 +637,7 @@ if (candado) candado.onclick = async () => { await ADMIN.salir('sistema'); locat
     await cargarChats();
     if (estado.chatId && !estado.chats.some((c) => c.id === estado.chatId)) estado.chatId = estado.chats[0] ? estado.chats[0].id : null;
     if (!estado.chatId && estado.chats[0]) estado.chatId = estado.chats[0].id;
+    if (window.VISTA) VISTA.alCambiarChat(estado.chatId);
     await refrescar(true);
   } catch (e) {
     if (e.codigo === 'admin') {

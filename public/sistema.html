@@ -129,6 +129,26 @@ h3{font-size:13px;color:var(--muted);font-weight:normal;margin:18px 0 8px}
 #ver-chats{display:none}
 .barra-movil,.velo{display:none}
 
+/* Vista web: la web que se desarrolla, a la derecha del chat. */
+#vista-btn.activo{background:var(--accent2);border-color:var(--accent2);color:var(--sobre-acento)}
+.vista-sep{flex:0 0 6px;cursor:col-resize;background:var(--line);border-left:1px solid var(--line2)}
+.vista-sep:hover,.vista-sep:focus-visible{background:var(--accent2);outline:none}
+.vista-sep[hidden],.vista[hidden]{display:none}
+.vista{flex:0 0 var(--vista-ancho,45vw);min-width:0;display:flex;flex-direction:column;background:var(--bg2)}
+.vista-barra{display:flex;gap:6px;padding:9px 10px;border-bottom:1px solid var(--line);font-size:13px}
+.vista-barra input{flex:1;min-width:0;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12.5px}
+.vista-barra button{padding:4px 10px}
+.vista-aviso{padding:6px 12px;font-size:12px;color:var(--warn);border-bottom:1px solid var(--warn-borde)}
+.vista-aviso[hidden]{display:none}
+.vista-cuerpo{flex:1;min-height:0;position:relative;background:white}
+.vista-cuerpo iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:white}
+.vista-cuerpo iframe[hidden]{display:none}
+body.arrastrando-vista{cursor:col-resize;user-select:none}
+body.arrastrando-vista .vista-cuerpo iframe{pointer-events:none}
+.vista-vacia{position:absolute;inset:0;padding:40px 28px;background:var(--bg2);color:var(--muted);font-size:13px;line-height:1.5}
+.vista-vacia[hidden]{display:none}
+@media (max-width:900px){#vista-btn,.vista,.vista-sep{display:none!important}}
+
 /* ------------------------------------------------ movil a una mano -----
    Lo que se toca a menudo, abajo: barra con Chats, Conversacion, Registro y
    Ajustes; la lista de chats y los selectores suben como hojas desde abajo;
@@ -243,6 +263,7 @@ body.con-cli .cli-panel{display:flex}
       <label>Cuenta <select id="cuenta"></select></label>
       <label title="Si la cuenta se queda sin cuota, seguir con la siguiente del mismo proveedor"><input type="checkbox" id="auto-cuenta"> cambiar si se agota</label>
       <span class="sep"></span>
+      <button id="vista-btn" type="button" aria-pressed="false" title="Ver tu web a la derecha del chat, para navegarla sin abrir otra ventana">🖥 Vista web</button>
       <button id="navegador" hidden title="El navegador del agente: Chrome con su propio perfil y tus sesiones. Ábrelo para ver lo que hace o para usarlo a la vez.">🌐 Navegador</button>
       <button id="nav-sesion" hidden title="Abre el mismo navegador sin control del agente, para iniciar sesión en Gmail y otras webs que bloquean los navegadores controlados. Al cerrarlo, las sesiones quedan guardadas.">🔑 Iniciar sesión</button>
       <button id="renombrar">Renombrar</button>
@@ -261,6 +282,25 @@ body.con-cli .cli-panel{display:flex}
       <button id="enviar">Enviar</button>
     </div>
   </main>
+  <div id="vista-sep" class="vista-sep" hidden tabindex="0" role="separator" aria-orientation="vertical" aria-label="Ancho de la vista web" title="Arrastra (o flechas ← →) para cambiar el ancho"></div>
+  <section id="vista" class="vista" hidden aria-label="Vista web">
+    <form id="vista-form" class="vista-barra" autocomplete="off">
+      <input id="vista-url" type="text" spellcheck="false" placeholder="Dirección de tu web: localhost:5173, http://127.0.0.1:8080, https://miweb.com" aria-label="Dirección">
+      <button type="submit">Ir</button>
+      <button type="button" id="vista-recargar" title="Volver a cargar">↻</button>
+      <button type="button" id="vista-fuera" title="Abrir en una pestaña nueva">↗</button>
+      <button type="button" id="vista-cerrar" title="Cerrar la vista web">×</button>
+    </form>
+    <div id="vista-aviso" class="vista-aviso" hidden></div>
+    <div class="vista-cuerpo">
+      <iframe id="vista-marco" title="Vista web" hidden referrerpolicy="no-referrer"
+        sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads"></iframe>
+      <div id="vista-vacia" class="vista-vacia">
+        <p>Escribe arriba la dirección de la web que estás desarrollando y pulsa <b>Ir</b>.</p>
+        <p>Cada chat recuerda la suya. Si una web sale en blanco es que no se deja mostrar dentro de otra página (pasa con Google, Gmail o los bancos): ábrela con <b>↗</b>.</p>
+      </div>
+    </div>
+  </section>
 </div>
 <div id="velo" class="velo" hidden></div>
 <nav class="barra-movil" aria-label="Navegación">
@@ -273,6 +313,7 @@ body.con-cli .cli-panel{display:flex}
 <script src="/temas.js"></script>
 <script src="/fondos.js"></script>
 <script src="/bloques.js"></script>
+<script src="/sistema-vista.js"></script>
 <script src="/sistema.js"></script>
 <script src="/cli.js"></script>
 <script>FONDOS.montar({ lienzo: document.getElementById("matrix"), casilla: document.getElementById("matrix-on"), sinLluvia: true });</script>

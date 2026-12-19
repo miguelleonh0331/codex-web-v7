@@ -1,5 +1,24 @@
 # Cambios de agentes
 
+## 2026-12-19 — Sistema: «🖥 Vista web», tu web a la derecha del chat
+
+- **Para qué:** la parte derecha de Sistema quedaba vacía. Ahora puedes ver y navegar ahí la web que estás desarrollando, al lado del chat, sin abrir otra ventana.
+- **Cómo se usa:** el botón **🖥 Vista web** de la barra abre un panel a la derecha.
+  - Escribe la dirección y pulsa Ir: vale `localhost:5173`, solo `5173`, `http://127.0.0.1:8080` o `https://miweb.com`. Lo local va por http y lo demás por https.
+  - **↻** vuelve a cargar, **↗** abre la web en una pestaña nueva y **×** cierra el panel.
+  - El separador se arrastra, o se mueve con las flechas, para cambiar el ancho.
+  - **Cada chat recuerda su web.** El panel abierto y su ancho valen para todos y se recuerdan al recargar.
+  - En móvil no aparece.
+- **Seguridad:** solo carga la dirección que escribes tú; el agente no la cambia.
+  - Solo `http`/`https`: se rechazan `javascript:`, `data:`, `file:` y similares.
+  - El iframe va aislado (`sandbox` sin `allow-top-navigation`), así que la web no puede sacar a Sistema de su página. Comprobado con una web que lo intenta.
+- **Límites:**
+  - Las webs que prohíben mostrarse dentro de otra página (Google, Gmail, bancos…) salen en blanco: para esas está **↗**.
+  - Si Sistema va por https (por ejemplo contabo77 por su dominio), el navegador bloquea dentro una web `http`, y se avisa de ello.
+  - En una web de otro origen, **↻** vuelve a la dirección escrita, porque la página en la que estés no se puede leer.
+- Todo está en la interfaz: `public/sistema-vista.js` y `public/sistema.html`, más dos líneas en `sistema.js`. El servidor no cambia. Caché `v4-shell-v79`.
+- Pruebas: `test/sistema-vista.test.js`. Recorrido en una instancia aparte (3299) con una web de prueba de dos páginas: carga, navegación interna, ancho guardado, reapertura al recargar, una web por chat, dirección peligrosa rechazada y panel oculto en móvil.
+
 ## 2026-12-19 — Los modelos de Codex salen de tu cuenta: aparecen los astra y el sol nuevo
 
 - **El problema:** la lista de modelos de Codex estaba escrita a mano (`gpt-6.1-sol`, `gpt-6.1-terra`, `gpt-6-sol`, `gpt-6.2-sol`). No salían `gpt-6.3-astra`, `gpt-6.2-astra` ni `gpt-6-astra`. Además el modelo por defecto era `gpt-6.1-sol`, y Sistema lo enviaba tal cual al crear un chat, así que los chats nuevos usaban un sol viejo.
