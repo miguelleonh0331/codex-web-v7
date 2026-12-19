@@ -39,6 +39,10 @@ Usa siempre estos dos nombres al hablar con el usuario.
   Para actualizarla: respaldo de `datos\v4.db` (`VACUUM INTO` en `datos\respaldos\`), comprueba
   que ningún chat trabaja (si trabaja, espera o avisa), actualiza y reinicia solo su `node.exe`
   (el de `node\node.exe`, con `V4_CONFIG` y logs como en `abrir.ps1`, sin abrir ventana).
+  **Arráncalo fuera del árbol de procesos de Claude** (`Invoke-CimMethod Win32_Process Create`
+  con `cmd /c set V4_CONFIG=… && node src/server.js >> logs`): si lo lanzas con `Start-Process`
+  desde tu sesión queda como hijo de la app de Claude y muere cuando la app se cierra o se
+  actualiza (pasó el 2026-12-19). Comprueba que su padre/abuelo sea `WmiPrvSE.exe`.
   Para probar, levanta otra instancia en otro puerto (p. ej. 3299) con datos temporales.
 
 ## Reglas
