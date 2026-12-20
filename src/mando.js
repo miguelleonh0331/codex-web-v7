@@ -198,10 +198,14 @@ class Mando {
       const antes = this.estado.conectado;
       this.estado = { ...this.estado, conectado: false, error: e.message };
       if (antes) this.store.event('mando.desconectado', null, { url: this.url, error: e.message });
-      // Sin respuesta: puede que la red haya cambiado; se vuelve a buscar.
-      if (!this.cfg.mandoUrl) this.url = null;
+      // Un corte suelto de la red no cambia la direccion: se reintenta en
+      // 30 s. Tras varios seguidos puede que la red sea otra: se vuelve a
+      // buscar el mando enseguida, sin esperar los 5 minutos.
+      this.fallos = (this.fallos || 0) + 1;
+      if (!this.cfg.mandoUrl && this.fallos >= 3) { this.url = null; this.ultimaBusqueda = 0; this.fallos = 0; }
       return 30000;
     }
+    this.fallos = 0;
     if (!this.estado.conectado) this.store.event('mando.conectado', null, { url: this.url, estado: r.estado });
     this.estado = { conectado: true, url: this.url, estado: r.estado, ultima: new Date().toISOString(), error: null };
     this.aplicadas.clear();   // el mando ya las tiene

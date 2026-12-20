@@ -148,5 +148,24 @@ test('Mando: sin respuesta del mando no rompe nada y vuelve a buscarlo más tard
   assert.equal(espera, 30000);
   assert.equal(m.estado.conectado, false);
   assert.match(m.estado.error, /ECONNREFUSED/);
-  assert.equal(m.url, null, 'sin mandoUrl fijo, se vuelve a detectar');
+  assert.equal(m.url, 'https://amdetecter.ejemplo.ts.net:8444', 'un corte suelto conserva la dirección');
+  await m.vuelta(); await m.vuelta();
+  assert.equal(m.url, null, 'tras 3 cortes seguidos se vuelve a detectar');
+  assert.equal(m.ultimaBusqueda, 0, 'y enseguida, sin esperar 5 minutos');
+});
+
+test('Mando: tras un corte vuelve a conectar en la vuelta siguiente', async (t) => {
+  const { dir, store } = fixture(t);
+  let caido = true;
+  const fetchImpl = async () => {
+    if (caido) throw new Error('fetch failed');
+    return { ok: true, status: 200, json: async () => ({ estado: 'activa', decisiones: [] }) };
+  };
+  const m = new Mando({ cfg: { dataDir: dir }, store, red: async () => 'ejemplo.ts.net', fetchImpl });
+  await m.vuelta();
+  assert.equal(m.estado.conectado, false);
+  caido = false;
+  await m.vuelta();
+  assert.equal(m.estado.conectado, true);
+  assert.equal(m.fallos, 0);
 });

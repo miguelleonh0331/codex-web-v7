@@ -1,5 +1,12 @@
 # Cambios de agentes
 
+## 2026-12-20 — Mando: un corte suelto de la red ya no deja la MADRE desconectada 5 minutos
+
+- **Qué pasaba:** al primer fallo al hablar con el mando (un corte de Tailscale de unos segundos), la MADRE olvidaba la dirección y no la volvía a buscar hasta pasados 5 minutos. Mientras, no enviaba ni recibía nada. Se vio en MADRE LOCAL el 2026-12-20.
+- **Ahora:** un fallo suelto conserva la dirección y se reintenta a los 30 s. Solo tras 3 fallos seguidos se vuelve a buscar el mando, y enseguida.
+- **Pruebas:** `test/mando.test.js` comprueba las dos cosas, y que tras el corte vuelve a conectar en la vuelta siguiente.
+
+
 ## 2026-12-20 — Conexión con el «mando»: las aprobaciones de todas las MADRE en el móvil
 
 - **Para qué:** el mando es una PWA aparte, en amd_detecter y solo por Tailscale, que reúne en una bandeja lo que cada instalación espera de ti. Desde el móvil apruebas, rechazas o escribes, y la respuesta se aplica en su MADRE como si la hubieras dado aquí.
