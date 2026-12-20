@@ -504,6 +504,7 @@ class Sistema {
     const prompt = archivos.length
       ? `${limpio || 'Revisa los archivos adjuntos.'}\n\n${MARCA_ADJUNTOS}\n${archivos.map((r) => `- ${r}`).join('\n')}` : limpio;
     const msg = this._mensaje(chatId, 'usuario', visible, null);
+    this.store.borrarBorrador(`sistema:${chatId}`);   // enviado: que no reaparezca en otro dispositivo
     this.db.prepare('UPDATE sistema_chats SET updated_at=? WHERE id=?').run(ahora(), chatId);
     const turno = await this._lanzar(chat, prompt, { intento: 1, probadas: [] });
     return { mensaje: msg, turno };

@@ -444,8 +444,20 @@ function renderAgents() {
   }
 }
 
+// Lo escrito y sin enviar, por especialista, guardado en el servidor (borradores.js).
+let borradorChat = null;
+function borradorTexto() {
+  return borradorChat || (borradorChat = BORRADOR({
+    campo: $('#send-text'),
+    url: () => (selected ? `/api/agents/${encodeURIComponent(selected)}/borrador` : null),
+    cabeceras: () => ({ 'x-v4-token': TOKEN }),
+    alCargar: () => ajustarCompositor()
+  }));
+}
+
 async function selectAgent(id) {
   selected = id;
+  borradorTexto().abrir();  // guarda el del anterior y trae el de este
   refrescarUso();           // el widget de uso sigue al proveedor de este especialista
   activeConversation = 'user';
   if (typeof resetConversations === 'function') resetConversations();
@@ -1924,6 +1936,7 @@ $('#send-form').addEventListener('submit', async (e) => {
     method: 'POST',
     body: JSON.stringify({ text, conversation: activeConversation, planPrimero: planPrimeroActivo(), attachments: listos.map((f) => ({ nombre: f.nombre, ruta: f.ruta, url: f.url, bytes: f.bytes })) })
   });
+  borradorTexto().enviado();
   if (submitted.chief_id && submitted.chief_id !== selected) await selectAgent(submitted.chief_id);
   // Enviado y sin borrador: ya puede esconderse si el especialista arranca.
   composerForzado = false;

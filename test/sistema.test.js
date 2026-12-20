@@ -282,6 +282,20 @@ test('Detener corta el turno y lo deja registrado', async (t) => {
   assert.ok(s.mensajes(chat.id).some((m) => /detenido/.test(m.texto)));
 });
 
+test('Borrador: enviar un mensaje borra el borrador de ese chat, no el de otro', async (t) => {
+  const e = entorno(t);
+  e.cred('claude', e.cfg.sessionDir, { cuenta: 'inst', modo: 'ok' });
+  const s = e.nuevo();
+  const a = s.crearChat({ proveedor: 'claude' });
+  const b = s.crearChat({ proveedor: 'claude' });
+  e.store.guardarBorrador(`sistema:${a.id}`, 'hola');
+  e.store.guardarBorrador(`sistema:${b.id}`, 'otro');
+  await s.enviar(a.id, 'hola');
+  assert.equal(e.store.borrador(`sistema:${a.id}`).texto, '');
+  assert.equal(e.store.borrador(`sistema:${b.id}`).texto, 'otro');
+  await esperar(terminado(s, a.id), 15000, 'turno');
+});
+
 test('Habitos: Codex los lee de su AGENTS.md en cada turno; Claude, en su prompt; ponytail en los dos', async (t) => {
   const e = entorno(t);
   e.cfg.skillsBase = ['ponytail'];

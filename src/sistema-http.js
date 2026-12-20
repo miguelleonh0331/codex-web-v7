@@ -14,6 +14,8 @@
  *   GET    /api/sistema/chats/:id/adjuntos/:nombre
  *   POST   /api/sistema/chats/:id/detener
  *   POST   /api/sistema/chats/:id/compactar      resume la conversacion (Claude /compact, Codex app-server)
+ *   GET    /api/sistema/chats/:id/borrador       lo escrito sin enviar {texto, actualizado}
+ *   PUT    /api/sistema/chats/:id/borrador       {texto}; vacio lo borra. Al enviar se borra solo
  *   GET    /api/sistema/chats/:id/turnos
  *   GET    /api/sistema/turnos/:id/salida        salida cruda del CLI (JSONL)
  *   GET    /api/sistema/registro[?dia=AAAA-MM-DD&limite=N]
@@ -114,7 +116,7 @@ function crear(sistema) {
         fs.createReadStream(ruta).pipe(res);
         return true;
       }
-      mm = p.match(/^\/api\/sistema\/chats\/([A-Za-z0-9-]+)(?:\/(mensaje|detener|turnos|compactar))?$/);
+      mm = p.match(/^\/api\/sistema\/chats\/([A-Za-z0-9-]+)(?:\/(mensaje|detener|turnos|compactar|borrador))?$/);
       if (!mm) { json(res, 404, { error: 'ruta de sistema desconocida' }); return true; }
       const [, id, accion] = mm;
       if (!sistema.getChat(id)) { json(res, 404, { error: 'chat no encontrado' }); return true; }
@@ -133,6 +135,15 @@ function crear(sistema) {
       if (accion === 'mensaje' && m === 'POST') {
         const b = await readBody(req);
         json(res, 202, await sistema.enviar(id, b.texto, b.adjuntos));
+        return true;
+      }
+      if (accion === 'borrador' && m === 'GET') {
+        json(res, 200, sistema.store.borrador(`sistema:${id}`));
+        return true;
+      }
+      if (accion === 'borrador' && m === 'PUT') {
+        const b = await readBody(req);
+        json(res, 200, sistema.store.guardarBorrador(`sistema:${id}`, b.texto));
         return true;
       }
       if (accion === 'compactar' && m === 'POST') {

@@ -1,5 +1,27 @@
 # Cambios de agentes
 
+## 2026-12-20 — Borradores: lo escrito sin enviar se guarda en el servidor
+
+- **Para qué:** lo que escribes en el chat de Sistema o en el de un especialista (Jefe Maestro incluido) ya no se pierde al recargar o cerrar la página. Además te sigue entre dispositivos: empiezas en el PC y lo terminas en el móvil.
+- **Cómo funciona:**
+  - Hay un borrador por chat. Se guarda 0,7 s después de dejar de escribir, y también al ocultar o cerrar la página (`keepalive`).
+  - Al abrir un chat se carga el suyo.
+  - **Otros dispositivos:** al volver a la pestaña o a la ventana, o al pulsar en el cuadro, trae la última versión si no has tocado el tuyo. Nunca pisa lo que estás escribiendo.
+  - Lo escrito en Sistema sin chat abierto pasa a ser el borrador del chat que se crea al enviar.
+  - **Al enviar:** el servidor borra el borrador en cuanto acepta el mensaje, para que no reaparezca en el otro dispositivo.
+- **Cambio de comportamiento:** en el chat de los especialistas, el texto ya no pasa de un especialista a otro al cambiar. Cada uno conserva el suyo.
+- **Por dentro:**
+  - Tabla `borradores` (clave `agente:<id>` o `sistema:<id>`, máximo 100 KB, solo texto; los adjuntos sin enviar no se guardan).
+  - Rutas: `GET/PUT /api/agents/:id/borrador` con el acceso normal, y `GET/PUT /api/sistema/chats/:id/borrador`, detrás de la clave de administrador como el resto de Sistema.
+  - `public/borradores.js` es común a las dos páginas. Caché `v4-shell-v82`.
+- **Pruebas:**
+  - Nuevo `test/borradores.test.js`: base, HTTP, y la lógica del navegador (cargar, guardar al escribir, cambiar de chat, otro dispositivo, no pisar, al salir, enviar, chat creado al enviar).
+  - Un caso nuevo en `test/sistema.test.js`.
+  - **Recorrido en una instancia aparte**, con dos pestañas como dos dispositivos:
+    - en Sistema: escribir, recargar, verlo en la otra pestaña, cambiarlo allí, que aparezca aquí al pulsar en el cuadro, y enviar con el borrador vacío en las dos;
+    - en Jefe Maestro: escribir y recargar.
+  - En ese recorrido se vio que dos pestañas visibles a la vez no avisan de que «vuelves», y por eso se añadieron también el foco de la ventana y el del cuadro.
+
 ## 2026-12-20 — Hábitos comunes: rtk, búsqueda con rg, ponytail y estilo cavernícola para todos
 
 - **Por qué:** la auditoría de herramientas, hecha en solo lectura en MADRE LOCAL, contabo77, contabo44 y soundhound, encontró lo siguiente:

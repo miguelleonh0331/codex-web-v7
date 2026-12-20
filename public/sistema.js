@@ -410,7 +410,18 @@ function pintarEstado() {
   }
 }
 
+// Lo escrito y sin enviar, por chat, guardado en el servidor (borradores.js).
+let borradorChat = null;
+function borradorTexto() {
+  return borradorChat || (borradorChat = BORRADOR({
+    campo: $('#texto'),
+    url: () => (estado.chatId ? `/api/sistema/chats/${encodeURIComponent(estado.chatId)}/borrador` : null),
+    cabeceras: () => ({ 'x-v4-token': TOKEN })
+  }));
+}
+
 async function refrescar(completo = false) {
+  borradorTexto().abrir();   // si cambio el chat: guarda el del anterior y trae el suyo
   if (!estado.chatId) { estado.chat = null; estado.activo = null; pintarSelectores(); pintarFlujo(); pintarEstado(); pintarCompactando(); return; }
   try {
     const d = await api(`/api/sistema/chats/${estado.chatId}?desdeMensaje=${estado.ultimoMensaje}&desdeAccion=${estado.ultimaAccion}`);
@@ -456,6 +467,7 @@ async function enviar() {
     await asegurarChat();
     await api(`/api/sistema/chats/${estado.chat.id}/mensaje`, { method: 'POST', body: { texto, adjuntos: listos.map((a) => a.nombre) } });
     $('#texto').value = '';
+    borradorTexto().enviado();
     limpiarAdjuntos();
   } catch (e) { aviso('No se pudo enviar: ' + e.message); }
   await refrescar();

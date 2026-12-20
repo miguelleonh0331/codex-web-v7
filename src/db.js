@@ -392,6 +392,14 @@ CREATE TABLE IF NOT EXISTS programadas_ejecuciones (
 );
 CREATE INDEX IF NOT EXISTS idx_prog_ejec_turno ON programadas_ejecuciones(turn_id);
 
+-- Lo escrito y sin enviar en un chat, para no perderlo al recargar o al
+-- cambiar de dispositivo. Clave: «agente:<id>» o «sistema:<id de chat>».
+CREATE TABLE IF NOT EXISTS borradores (
+  clave      TEXT PRIMARY KEY,
+  texto      TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_agents_project ON agents(project_id, archived);
 CREATE INDEX IF NOT EXISTS idx_paths_project ON project_paths(project_id);
 CREATE INDEX IF NOT EXISTS idx_services_project ON project_services(project_id);
@@ -1434,6 +1442,25 @@ class Store {
     return t ? { turno: t.id, desde: t.started_at || null } : null;
   }
 
+  /** Borrador de un chat: { texto, actualizado } (texto vacio si no hay). */
+  borrador(clave) {
+    const r = this.db.prepare('SELECT texto, updated_at FROM borradores WHERE clave = ?').get(clave);
+    return { texto: r ? r.texto : '', actualizado: r ? r.updated_at : null };
+  }
+
+  /** Guarda el borrador; vacio (o solo espacios) lo borra. */
+  guardarBorrador(clave, texto) {
+    const t = String(texto || '').slice(0, Store.MAX_BORRADOR);
+    if (!t.trim()) { this.borrarBorrador(clave); return this.borrador(clave); }
+    this.db.prepare(`INSERT INTO borradores (clave, texto, updated_at) VALUES (?, ?, ?)
+      ON CONFLICT(clave) DO UPDATE SET texto = excluded.texto, updated_at = excluded.updated_at`).run(clave, t, now());
+    return this.borrador(clave);
+  }
+
+  borrarBorrador(clave) {
+    this.db.prepare('DELETE FROM borradores WHERE clave = ?').run(clave);
+  }
+
   cerrarIntento(id, status, detalle = null) {
     this.db.prepare("UPDATE turn_runs SET ended_at=?,status=?,detalle=COALESCE(?,detalle),proveedor=COALESCE(?,proveedor),modelo=COALESCE(?,modelo) WHERE turn_id=? AND ended_at IS NULL")
       .run(now(), status, detalle ? JSON.stringify(detalle) : null, detalle?.proveedor || null, detalle?.modelo || null, id);
@@ -1590,5 +1617,8 @@ class Store {
     this.db.prepare('DELETE FROM claims WHERE agent_id = ?').run(agentId);
   }
 }
+
+// Un borrador es texto escrito a mano: 100 KB sobra y evita llenar la base.
+Store.MAX_BORRADOR = 100000;
 
 module.exports = { Store, now, uid };

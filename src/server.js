@@ -1582,6 +1582,20 @@ async function api(req, res, url) {
     return json(res, 405, { error: 'metodo no admitido' });
   }
 
+  // Lo escrito y sin enviar en el chat del especialista: sobrevive a recargar
+  // la pagina y se ve desde otro dispositivo. Al enviar se borra (POST messages).
+  mm = p.match(/^\/api\/agents\/([^/]+)\/borrador$/);
+  if (mm) {
+    const a = store.getAgent(decodeURIComponent(mm[1]));
+    if (!a) return json(res, 404, { error: 'no existe' });
+    if (m === 'GET') return json(res, 200, store.borrador(`agente:${a.id}`));
+    if (m === 'PUT') {
+      const b = await readBody(req);
+      return json(res, 200, store.guardarBorrador(`agente:${a.id}`, b.texto));
+    }
+    return json(res, 405, { error: 'metodo no admitido' });
+  }
+
   mm = p.match(/^\/api\/agents\/([^/]+)\/attachments$/);
   if (mm && m === 'POST') {
     const a = store.getAgent(decodeURIComponent(mm[1]));
@@ -1667,6 +1681,7 @@ async function api(req, res, url) {
 
       const metaUsuario = { ...(adjuntos.length ? { attachments: adjuntos } : {}), ...(body.planPrimero === true ? { plan_primero: true } : {}) };
       store.addMessage(id, 'user', text || '(archivos adjuntos)', Object.keys(metaUsuario).length ? metaUsuario : null);
+      store.borrarBorrador(`agente:${id}`);   // enviado: que no reaparezca en otro dispositivo
 
       // Al agente se le pasa la RUTA real: asi abre el archivo con su propia
       // herramienta de lectura en vez de recibir una copia en el texto.
