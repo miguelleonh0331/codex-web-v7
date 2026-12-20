@@ -1,5 +1,29 @@
 # Cambios de agentes
 
+## 2026-12-20 — Conexión con el «mando»: las aprobaciones de todas las MADRE en el móvil
+
+- **Para qué:** el mando es una PWA aparte, en amd_detecter y solo por Tailscale, que reúne en una bandeja lo que cada instalación espera de ti. Desde el móvil apruebas, rechazas o escribes, y la respuesta se aplica en su MADRE como si la hubieras dado aquí.
+- **Qué se envía (solo aprobaciones):**
+  - la prueba o el plan de Jefe Maestro que encabeza cada proyecto (se contestan de una en una, como en la web, y se indica cuántos quedan en cola);
+  - un especialista que pide permiso y sigue esperando (las frases de LILIT, `PIDE_APROBACION`);
+  - un chat de Sistema que pide permiso.
+- **Cómo se aplica:** por la misma vía que los botones de la web:
+  - `workflow.resolveNotice` para pruebas y planes;
+  - un mensaje tuyo al especialista (`POST /api/agents/:id/messages`);
+  - `sistema.enviar` para el chat de Sistema.
+- **Cómo se conecta:** `src/mando.js` sincroniza cada 8 s.
+  - Modo `mando: 'auto'`: solo si la máquina está en una red Tailscale; la dirección es `https://<mandoHost>.<red>.ts.net:<mandoPuerto>` (por defecto `amdetecter`, `8444`).
+  - `mandoUrl` fija la dirección y `mando: false` lo apaga.
+  - Sin red o sin mando no hace nada y vuelve a buscar cada 5 min.
+  - En las pruebas automáticas nunca busca el mando real.
+- **Seguridad:**
+  - Cada instalación crea su token en `<datos>/secretos/mando.json` (0600). La primera vez queda «por aceptar» hasta que la aceptas desde el móvil.
+  - Lo interno (ids para aplicar) no sale de la máquina.
+- **Estado:** `/api/health` incluye `mando: {conectado, estado, ultima}`.
+- **Pruebas:**
+  - Nuevo `test/mando.test.js`: qué se recolecta, las palabras de cada respuesta, la dirección, el token, el ciclo completo con un mando falso y que sin mando no rompe nada.
+  - Recorrido con el mando real en local y una MADRE de prueba: alta aceptada desde el móvil, petición de aprobación en la bandeja y «Aprobar» con nota. Al Jefe Maestro le llegó «Aprobado, adelante. …» y el mando lo marcó como hecho.
+
 ## 2026-12-20 — «✓ Aprobar todos» en «Versiones»
 
 - **Para qué:** dar por revisados de una vez todos los turnos pendientes de un proyecto, en vez de abrir y aprobar uno por uno.

@@ -67,6 +67,13 @@ const DEFAULTS = {
   requireAuth: false,         // la UI solo escucha en redes privadas; sin token por defecto
   authToken: null,            // se genera al primer arranque (solo se exige si requireAuth)
   bridgeToken: null,          // se genera al primer arranque
+  // Mando (bandeja de aprobaciones en el movil, src/mando.js): 'auto' se
+  // conecta si esta maquina esta en una red Tailscale; false lo apaga.
+  mando: 'auto',
+  mandoUrl: null,             // fija la direccion y se salta la deteccion
+  mandoHost: 'amdetecter',    // https://<mandoHost>.<red>.ts.net:<mandoPuerto>
+  mandoPuerto: 8444,
+  mandoCadaMs: 8000,
   project: {
     name: 'proyecto',
     path: null,

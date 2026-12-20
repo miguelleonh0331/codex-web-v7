@@ -102,6 +102,12 @@ cliVivo.usarIA(require('./actividad-ia').crear(cfg));
 // Chat de sistema: agente autonomo con root, fuera de proyectos y especialistas.
 const sistema = new Sistema({ cfg, store }).iniciar();
 const sistemaApi = sistemaHttp.crear(sistema);
+// Mando: lleva las aprobaciones de esta instalacion a la bandeja del movil
+// (solo si la encuentra en la red Tailscale o en cfg.mandoUrl).
+const mando = new (require('./mando').Mando)({ cfg, store, sistema, version: (() => {
+  try { return require('node:child_process').execFileSync('git', ['-C', cfg.appDir || path.join(__dirname, '..'), 'rev-parse', '--short', 'HEAD'],
+    { encoding: 'utf8', timeout: 5000, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { return null; }
+})() }).iniciar();
 // LILIT resume en lenguaje sencillo cada respuesta de Jefe Maestro.
 const resumenesJefe = new ResumenesJefe({ cfg, store }).iniciar();
 const parteLilit = new ParteLilit({ store, cfg, resumenes: resumenesJefe });
@@ -750,6 +756,7 @@ async function api(req, res, url) {
       running: orq.busy, claude: !!cfg.claudeBin, port: cfg.port,
       auth: !!cfg.requireAuth,
       ui: assetVersion(),
+      mando: { conectado: mando.estado.conectado, estado: mando.estado.estado, ultima: mando.estado.ultima },
       session: (() => {
         const e = sesion.estado(sesion.archivoSesion(cfg));
         // valida = podra trabajar. Un token caducado pero renovable lo es:
