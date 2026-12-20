@@ -1,5 +1,29 @@
 # Cambios de agentes
 
+## 2026-12-20 — Hábitos comunes: rtk, búsqueda con rg, ponytail y estilo cavernícola para todos
+
+- **Por qué:** la auditoría de herramientas, hecha en solo lectura en MADRE LOCAL, contabo77, contabo44 y soundhound, encontró lo siguiente:
+  - **`rg`:** Codex ya trae el suyo (`.../codex-path/rg`) y lo usa mucho; en contabo77, 3.821 veces con 5 fallos. No hace falta instalarlo.
+  - **fd:** los agentes lo intentaban y no existe (31 veces en contabo77).
+  - **rtk:** solo funcionaba en soundhound. En MADRE LOCAL está instalado, pero `detectRtk` solo miraba rutas de Linux, y el modo Sistema nunca lo mencionaba.
+  - **ponytail y caveman ultra:** no estaban activos por defecto en ningún sitio.
+- **Nuevo `src/habitos.js`:** reglas comunes a especialistas y Sistema.
+  - **Reconocimiento con rtk:** en Windows sin `rtk ls`, porque allí no hay `ls`. Porcentajes medidos en soundhound: `ls` −77 %, `read -m 80` −95 %, `read -l aggressive` −82 %.
+  - **Búsqueda:** Codex con `rg -n <patrón> <ruta>` y `rg --files`, siempre con una ruta (sin ella, `rg` lee la entrada estándar y se cuelga). Se avisa de que no hay `fd` ni ast-grep y de que no se escriba python para buscar o leer. Claude usa sus herramientas Grep y Glob.
+  - **Estilo cavernícola ultra** (`cfg.cavernicola`, activo por defecto): las reglas de la skill `ultracave`, que solo se activa a mano, con sus excepciones (seguridad, acciones irreversibles, preguntas y todo lo que queda escrito).
+  - **Skills por defecto** (`cfg.skillsBase`, por defecto `['ponytail']`): se copian de `assets/skills` a la carpeta de sesión del CLI (`CLAUDE_CONFIG_DIR` o `CODEX_HOME`). No pisan una copia que ya exista.
+- **Especialistas:** el bloque de economía de contexto suma la regla D (búsqueda) y después el estilo. Las skills se siembran al empezar cada turno.
+- **Sistema:**
+  - Con Claude, los hábitos van en `--append-system-prompt`.
+  - Con Codex van en el `AGENTS.md` de su `CODEX_HOME`, reescrito en cada turno: el prompt de sistema solo le llega en el primer mensaje, y así también lo ven los chats ya empezados.
+  - rtk va delante en el PATH.
+- **rtk en Windows:** `detectRtk` busca en la carpeta de winget (`WinGet\Packages\rtk-ai.rtk_*`, `WinGet\Links`) y en el PATH.
+- **Bug corregido:** en Windows, el PATH se unía con `:` en `runner.js` (rtk) y en `proveedores/codex.js`. Rompía la primera entrada del PATH de cada turno de Codex; ahora usa `path.delimiter`.
+- **Pruebas:**
+  - nuevo `test/habitos.test.js`;
+  - un caso nuevo en `test/sistema.test.js` (AGENTS.md de Codex, prompt de Claude, ponytail);
+  - las comprobaciones de rtk de `test/selftest.js` apuntan a `habitos.js`.
+
 ## 2026-12-20 — Sistema: botón «🗜 Compactar», también con Codex
 
 - **Para qué:** el chat de Sistema no podía compactarse de ninguna forma. Ahora el botón **🗜 Compactar** de la barra (junto a Renombrar) resume la conversación para liberar contexto. El agente conserva lo importante y sigue en el mismo hilo.

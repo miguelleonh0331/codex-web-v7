@@ -4,6 +4,7 @@ const path = require('node:path');
 const { spawn } = require('node:child_process');
 const proveedores = require('./proveedores');
 const memoria = require('./memoria');
+const habitos = require('./habitos');
 const jaula = require('./jaula');
 const permisosContrato = require('./permisos-contrato');
 
@@ -119,29 +120,8 @@ ${crearEspecialista}
 // CADA paso interno del turno. Un listado de 1.200 caracteres leido veinte
 // veces son 24.000. Medido en este servidor, el coste de un turno sigue al
 // contexto arrastrado con una correlacion de 0,71: pesa mas lo que acumulas
-// que lo que piensas. De ahi estas tres reglas.
-const AHORRO_RTK = `
-A. RECONOCE CON FILTRO, LEE ENTERO SOLO LO QUE VAS A TOCAR.
-   Tienes "rtk" instalado, que recorta salidas antes de que lleguen a tu
-   contexto. Medido sobre este codigo:
-     rtk ls <dir>              en vez de ls -la      -> 76% menos
-     rtk git status            en vez de git status  -> 51% menos
-     rtk read -m 80 <archivo>  vista estructural     -> 95% menos
-     rtk read -l aggressive <archivo>  firmas sin cuerpos -> 89% menos
-   Uso correcto: rtk para ORIENTARTE (que hay, donde esta, que forma tiene).
-   Cuando ya sabes que archivo vas a editar, leelo entero con tu herramienta
-   normal: para editar necesitas el texto exacto.
-   Aviso: "rtk read" sin banderas NO filtra nada, es un paso a traves. El
-   ahorro esta en -m y en -l aggressive.
-`.trim();
-
-const AHORRO_SIN_RTK = `
-A. RECONOCE ANTES DE LEER ENTERO.
-   Para orientarte usa busquedas y listados acotados, no volcados completos:
-   grep con contexto corto, listados sin -l, lecturas por rango de lineas.
-   Lee un archivo entero solo cuando ya sabes que vas a editarlo.
-`.trim();
-
+// que lo que piensas. De ahi estas reglas (A y D salen de habitos.js, que
+// comparte con el chat de Sistema).
 const AHORRO = `
 ECONOMIA DEL CONTEXTO (obligatorio)
 
@@ -165,6 +145,8 @@ C. NO REHAGAS TU PROPIO TRABAJO.
    la misma comprobacion, dejala ahi como script con argumentos y apuntala en
    tu memoria. A la tercera ya te sale gratis.
    Antes de escribir un script, mira si ya lo tienes.
+
+%BUSQUEDA%
 `.trim();
 
 /**
@@ -225,8 +207,11 @@ function buildSystemPrompt(agent, cfg) {
     arquitectoNombre: agent.arquitecto ? agent.arquitecto.name : null
   }));
   if (cfg.ahorroContexto !== false) {
-    partes.push(AHORRO.replace('%RECONOCIMIENTO%', cfg.rtkBin ? AHORRO_RTK : AHORRO_SIN_RTK));
+    partes.push(AHORRO.replace('%RECONOCIMIENTO%', habitos.reconocimiento(cfg))
+      .replace('%BUSQUEDA%', habitos.busqueda(prov.nombre)));
   }
+  const estilo = habitos.estilo(cfg);
+  if (estilo) partes.push(estilo);
   return partes.join('\n\n');
 }
 
@@ -271,11 +256,12 @@ function runTurn(cfg, agent, turn, rutaLog, onEvento, onProceso) {
 
     // El PATH del servicio es /usr/sbin:/usr/bin:/sbin:/bin, sin /usr/local/bin.
     // Sin esto, pedirle al especialista que use rtk seria pedirle un comando
-    // que no puede encontrar.
-    if (cfg.rtkBin) {
-      const dir = path.dirname(cfg.rtkBin);
-      const actual = plan.env.PATH || process.env.PATH || '';
-      if (!actual.split(':').includes(dir)) plan.env.PATH = `${dir}:${actual}`;
+    // que no puede encontrar. (Con path.delimiter: en Windows el separador es «;».)
+    if (cfg.rtkBin) plan.env.PATH = habitos.pathConRtk(cfg, plan.env.PATH || process.env.PATH);
+    // Skills por defecto (ponytail) en la carpeta de sesion que lee el CLI.
+    const sembradas = habitos.sembrarSkills(prov.nombre === 'codex' ? prov.dirSesion(cfg) : cfg.sessionDir, cfg);
+    if (sembradas.length && rutaLog) {
+      try { fs.appendFileSync(rutaLog, `\n==== skills por defecto: ${sembradas.join(', ')} ====\n`); } catch { /* no tumba el turno */ }
     }
 
     // La jaula: lo que este turno puede ESCRIBIR es exactamente el contrato

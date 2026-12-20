@@ -282,6 +282,35 @@ test('Detener corta el turno y lo deja registrado', async (t) => {
   assert.ok(s.mensajes(chat.id).some((m) => /detenido/.test(m.texto)));
 });
 
+test('Habitos: Codex los lee de su AGENTS.md en cada turno; Claude, en su prompt; ponytail en los dos', async (t) => {
+  const e = entorno(t);
+  e.cfg.skillsBase = ['ponytail'];
+  e.cred('codex', e.cfg.sessionDirCodex, { cuenta: 'cx', modo: 'ok' });
+  e.cred('claude', e.cfg.sessionDir, { cuenta: 'inst', modo: 'ok' });
+  const s = e.nuevo();
+  const cx = s.crearChat({ proveedor: 'codex' });
+  await s.enviar(cx.id, 'hola');
+  await esperar(terminado(s, cx.id), 15000, 'turno codex');
+  const dirCx = path.join(e.dir, 'sistema', 'chats', cx.id, 'codex');
+  const agents = fs.readFileSync(path.join(dirCx, 'AGENTS.md'), 'utf8');
+  assert.match(agents, /D\. BUSCA CON rg\./);
+  assert.match(agents, /cavernicola ultra/);
+  assert.ok(fs.existsSync(path.join(dirCx, 'skills', 'ponytail', 'SKILL.md')));
+  const a1 = JSON.parse(fs.readFileSync(path.join(dirCx, 'args-1.json'), 'utf8')).args;
+  assert.doesNotMatch(a1.at(-1), /HABITOS DE TRABAJO/, 'a Codex no se le repiten en el mensaje');
+
+  const cl = s.crearChat({ proveedor: 'claude' });
+  await s.enviar(cl.id, 'hola');
+  await esperar(terminado(s, cl.id), 15000, 'turno claude');
+  const dirCl = path.join(e.dir, 'sistema', 'chats', cl.id, 'claude');
+  const a = JSON.parse(fs.readFileSync(path.join(dirCl, 'args-1.json'), 'utf8')).args;
+  const prompt = a[a.indexOf('--append-system-prompt') + 1];
+  assert.match(prompt, /administrador autonomo/);
+  assert.match(prompt, /HABITOS DE TRABAJO[\s\S]*D\. BUSCA CON TUS HERRAMIENTAS[\s\S]*cavernicola ultra/);
+  assert.ok(fs.existsSync(path.join(dirCl, 'skills', 'ponytail', 'SKILL.md')));
+  assert.ok(!fs.existsSync(path.join(dirCl, 'AGENTS.md')));
+});
+
 // ------------------------------------------------------------- compactar
 
 const leerLog = (e, chatId) => {

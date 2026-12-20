@@ -43,6 +43,12 @@ const DEFAULTS = {
   // herramientas. false las quita.
   ahorroContexto: true,
   rtkBin: null,                 // autodeteccion si viene null; sin rtk se omite esa parte
+  // Skills que todo agente (especialistas y Sistema) tiene a mano, copiadas de
+  // assets/skills a su carpeta de sesion. [] las quita.
+  skillsBase: ['ponytail'],
+  // Respuestas en estilo cavernicola ultra (comprimidas al maximo) para todos
+  // los agentes. false lo quita.
+  cavernicola: true,
   // Semilla del icono de la aplicacion. Se dibuja al vuelo: con varias
   // instalaciones, tres iconos identicos en la pantalla de inicio no se
   // distinguen. Se cambia desde la web.
@@ -86,8 +92,25 @@ const RTK_CANDIDATES = [
   '/usr/bin/rtk'
 ];
 
-function detectRtk() {
-  for (const c of RTK_CANDIDATES) {
+// En Windows rtk se instala con winget, en una carpeta con version en el nombre
+// que winget anade al PATH del usuario. Se busca alli y, si no, en el PATH.
+function candidatosRtkWindows(env = process.env) {
+  const out = [];
+  const local = env.LOCALAPPDATA;
+  if (local) {
+    out.push(path.join(local, 'Microsoft', 'WinGet', 'Links', 'rtk.exe'));
+    const paquetes = path.join(local, 'Microsoft', 'WinGet', 'Packages');
+    try {
+      for (const d of fs.readdirSync(paquetes)) if (/^rtk-ai\.rtk_/i.test(d)) out.push(path.join(paquetes, d, 'rtk.exe'));
+    } catch { /* sin winget */ }
+  }
+  for (const d of String(env.PATH || env.Path || '').split(path.delimiter)) if (d) out.push(path.join(d, 'rtk.exe'));
+  return out;
+}
+
+function detectRtk(plataforma = process.platform, env = process.env) {
+  const candidatos = plataforma === 'win32' ? candidatosRtkWindows(env) : RTK_CANDIDATES;
+  for (const c of candidatos) {
     try { fs.accessSync(c, fs.constants.X_OK); return c; } catch { /* siguiente */ }
   }
   return null;

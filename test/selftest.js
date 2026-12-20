@@ -2240,15 +2240,16 @@ function check(nombre, condicion, detalle) {
     'pisar lo que el agente aprendio seria peor que no tener memoria');
 
   const runSrc = fs.readFileSync(`${__dirname}/../src/runner.js`, 'utf8');
+  const habSrc = fs.readFileSync(`${__dirname}/../src/habitos.js`, 'utf8');
   check('rtk llega al PATH del especialista',
-    /plan\.env\.PATH = `\$\{dir\}:\$\{actual\}`/.test(runSrc),
+    /plan\.env\.PATH = habitos\.pathConRtk\(cfg,/.test(runSrc) && /path\.delimiter/.test(habSrc),
     'el PATH del servicio no trae /usr/local/bin: sin esto rtk no se encuentra');
   check('las banderas de rtk que si ahorran estan en el prompt',
-    /rtk read -m 80/.test(runSrc) && /-l aggressive/.test(runSrc));
+    /rtk read -m 80/.test(habSrc) && /-l aggressive/.test(habSrc));
   check('el prompt avisa de que rtk sin banderas no filtra',
-    /NO filtra nada/.test(runSrc), 'rtk read pelado devuelve el archivo igual');
+    /NO filtra nada/.test(habSrc), 'rtk read pelado devuelve el archivo igual');
   check('sin rtk instalado el prompt no lo menciona',
-    /AHORRO_SIN_RTK/.test(runSrc) && /cfg\.rtkBin \? AHORRO_RTK : AHORRO_SIN_RTK/.test(runSrc),
+    /if \(!cfg\.rtkBin\)/.test(habSrc) && /habitos\.reconocimiento\(cfg\)/.test(runSrc),
     'pedir un comando que no existe en otro servidor');
   check('la memoria se siembra al empezar el turno, no al crear el agente',
     /memoria\.preparar\(agent, prov\.nombre\)/.test(runSrc),

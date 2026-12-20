@@ -37,6 +37,7 @@ const { spawn, execFile } = require('node:child_process');
 
 const proveedores = require('./proveedores');
 const navegador = require('./navegador');
+const habitos = require('./habitos');
 const { cuandoVuelve } = require('./cuota');
 
 const SCHEMA = `
@@ -593,6 +594,33 @@ class Sistema {
     ].join('\n');
   }
 
+  /** Reglas comunes de trabajo (rtk, busqueda y estilo), las mismas que los especialistas. */
+  _habitos(prov) {
+    return [
+      'HABITOS DE TRABAJO',
+      habitos.reconocimiento(this.cfg),
+      habitos.busqueda(prov),
+      habitos.estilo(this.cfg)
+    ].filter(Boolean).join('\n\n');
+  }
+
+  /**
+   * Skills por defecto en la carpeta del CLI del chat y, para Codex, los
+   * habitos en el AGENTS.md de su CODEX_HOME. A Codex el prompt de sistema
+   * solo le llega en el primer turno (va delante del mensaje); el AGENTS.md
+   * lo lee en cada arranque, asi que tambien llega a los chats ya empezados.
+   * Se reescribe en cada turno: un cambio de configuracion se aplica solo.
+   */
+  _prepararHabitos(prov, dirs) {
+    const dir = prov === 'codex' ? dirs.codex : dirs.claude;
+    habitos.sembrarSkills(dir, this.cfg);
+    if (prov !== 'codex') return;
+    try {
+      fs.writeFileSync(path.join(dir, 'AGENTS.md'),
+        `<!-- Lo escribe codex-web en cada turno del chat de Sistema: los cambios se pierden. -->\n\n${this._habitos('codex')}\n`);
+    } catch { /* ayuda, no requisito */ }
+  }
+
   /** Servidor MCP del navegador para este turno, o null si no hay navegador. */
   _mcpNavegador() {
     return navegador.disponible(this.cfg) ? navegador.configMcp(this.cfg) : null;
@@ -634,7 +662,7 @@ class Sistema {
       args.push(sesion ? prompt : `${sistema}\n\n---\n\n${prompt}`);
     } else {
       args = ['-p', prompt, '--output-format', 'stream-json', '--verbose',
-        '--permission-mode', 'bypassPermissions', '--append-system-prompt', sistema];
+        '--permission-mode', 'bypassPermissions', '--append-system-prompt', `${sistema}\n\n${this._habitos('claude')}`];
       if (chat.modelo) args.push('--model', chat.modelo);
       if (chat.esfuerzo) args.push('--effort', chat.esfuerzo);
       if (sesion) args.push('--resume', sesion);
@@ -648,7 +676,8 @@ class Sistema {
     const PATH = [nodeDir, '/usr/local/sbin', '/usr/local/bin', '/usr/sbin', '/usr/bin', '/sbin', '/bin']
       .filter((d, i, a) => a.indexOf(d) === i).join(path.delimiter);
     const env = {
-      PATH: process.platform === 'win32' ? process.env.PATH : PATH,
+      // rtk delante si esta fuera de esas carpetas (o en Windows, por si el PATH del servicio no lo trae).
+      PATH: habitos.pathConRtk(this.cfg, process.platform === 'win32' ? process.env.PATH : PATH),
       // El HOME real del usuario (su .ssh, su .gitconfig), no el de datos
       // que el servicio codex-web se pone a si mismo.
       HOME: (() => { try { return os.userInfo().homedir; } catch { return process.env.HOME || os.homedir(); } })(),
@@ -684,6 +713,7 @@ class Sistema {
     const dirChat = this._dirChat(chat.id);
     const dirs = { claude: path.join(dirChat, 'claude'), codex: path.join(dirChat, 'codex'), turnos: path.join(dirChat, 'turnos') };
     for (const d of Object.values(dirs)) fs.mkdirSync(d, { recursive: true, mode: 0o700 });
+    this._prepararHabitos(prov, dirs);
 
     const t = this._insertarTurno(chat, prompt, intento, cuenta, tipo);
     const salida = path.join(dirs.turnos, `${t.id}.jsonl`);
