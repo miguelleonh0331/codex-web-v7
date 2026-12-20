@@ -1,5 +1,21 @@
 # Cambios de agentes
 
+## 2026-12-20 — «✓ Aprobar todos» en «Versiones»
+
+- **Para qué:** dar por revisados de una vez todos los turnos pendientes de un proyecto, en vez de abrir y aprobar uno por uno.
+- **Cómo:**
+  - El botón está junto al contador «n turnos sin revisar» y pide confirmación.
+  - Solo cambia la marca a «✓ revisado»: no toca archivos ni hace commit.
+  - Los turnos descartados siguen descartados. Las vueltas atrás y los otros proyectos no cambian.
+  - Al terminar se refrescan «Versiones», los botones «Revisar cambios» del chat y la barra «Historial» del proyecto.
+- **Por dentro:**
+  - Ruta `POST /api/puntos/revisar-todos {projectId}`, con el acceso normal. Devuelve `{aprobados, sinRevisar}` y deja el evento `punto.revisado` con `accion: 'aprobar-todos'`.
+  - Método `Store.aprobarPuntosPendientes`.
+  - Caché `v4-shell-v83`.
+- **Pruebas:**
+  - Dos casos nuevos en `test/revision.test.js`: la base y la ruta HTTP.
+  - Recorrido en una instancia aparte con 3 turnos pendientes: confirmación, los 3 en «✓ revisado», sin contador y la barra del proyecto actualizada.
+
 ## 2026-12-20 — Borradores: lo escrito sin enviar se guarda en el servidor
 
 - **Para qué:** lo que escribes en el chat de Sistema o en el de un especialista (Jefe Maestro incluido) ya no se pierde al recargar o cerrar la página. Además te sigue entre dispositivos: empiezas en el PC y lo terminas en el móvil.

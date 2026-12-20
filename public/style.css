@@ -1786,7 +1786,9 @@ body.con-editor{overflow:hidden}
 .revision.rv-movil .rv-barra{gap:.35rem}.revision.rv-movil .rv-titulo{width:100%;font-size:.85rem}
 .vs-rev{margin-left:.4rem;font-size:.68rem;padding:0 .4rem;border-radius:999px;border:1px solid var(--line)}
 .vs-rev-aprobado{color:#2bd4a0;border-color:#2bd4a0}.vs-rev-descartado{color:#ff6b6b;border-color:#ff6b6b}.vs-rev-pendiente{color:#ffb020;border-color:#ffb020}
-.vs-sin-revisar{font-size:.8rem;margin:.2rem 0 .5rem}
+.vs-sin-revisar{font-size:.8rem;margin:.2rem 0 .5rem;display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}
+.vs-aprobar-todos{font-size:.75rem;padding:.2rem .6rem;border:1px solid var(--ok,#3fb950);border-radius:6px;background:transparent;color:var(--ok,#3fb950);cursor:pointer}
+.vs-aprobar-todos:hover{background:rgba(63,185,80,.12)}
 .versiones .vs-revisar{font-weight:600}
 .msg .msg-revisar{display:block;margin:.35rem 0 .1rem;font-size:.75rem;padding:.2rem .6rem}
 .revision .vs-letra{display:inline-block;width:1.1rem;text-align:center;font-weight:700}

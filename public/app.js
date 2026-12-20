@@ -4778,7 +4778,8 @@ async function pintarVersiones(forzar = false) {
     return;
   }
   const aviso = (d.ocupado ? `<div class="vs-aviso">${escapeHtml(d.ocupado)} está trabajando: para volver atrás, espera a que termine.</div>` : '')
-    + (d.sinRevisar ? `<div class="vs-sin-revisar">🔍 <b>${d.sinRevisar}</b> ${d.sinRevisar === 1 ? 'turno sin revisar' : 'turnos sin revisar'}</div>` : '');
+    + (d.sinRevisar ? `<div class="vs-sin-revisar">🔍 <b>${d.sinRevisar}</b> ${d.sinRevisar === 1 ? 'turno sin revisar' : 'turnos sin revisar'}
+      <button type="button" class="vs-aprobar-todos" title="Marcar como revisados todos los turnos pendientes. No cambia archivos ni hace commit.">✓ Aprobar todos (${d.sinRevisar})</button></div>` : '');
   box.innerHTML = barraRevisor(d.revisor) + aviso + (d.puntos.length
     ? d.puntos.map((p) => filaPunto(p, !!d.ocupado, d.puntos)).join('')
     : '<p class="muted">Historial activo. Todavía ningún turno ha cambiado archivos del proyecto: cuando pase, aparecerá aquí.</p>')
@@ -4786,6 +4787,22 @@ async function pintarVersiones(forzar = false) {
   enlazarBarraRevisor(box);
   box.querySelectorAll('[data-vs-volver]').forEach((b) => { b.onclick = () => volverAPunto(Number(b.dataset.vsVolver), b.dataset.vsCual); });
   box.querySelectorAll('[data-vs-revisar]').forEach((b) => { b.onclick = () => revisarTurno(Number(b.dataset.vsRevisar)); });
+  const todos = box.querySelector('.vs-aprobar-todos');
+  if (todos) todos.onclick = () => aprobarTodos(d.sinRevisar);
+}
+
+/** «✓ Aprobar todos»: un solo paso para dar por revisados los turnos pendientes. */
+async function aprobarTodos(n) {
+  const projectId = pisoActual;
+  if (!confirm(`¿Dar por revisados los ${n} turnos pendientes de este proyecto?\n\nSolo se marcan como revisados: no se cambia ningún archivo ni se hace commit.`)) return;
+  try {
+    await api('/api/puntos/revisar-todos', { method: 'POST', body: JSON.stringify({ projectId }) });
+  } catch (e) { return alert(`No se pudieron aprobar: ${e.message}`); }
+  if (projectId !== pisoActual) return;
+  cachePuntosChat.t = 0;
+  pintarVersiones(true);
+  actualizarBotonesRevision(true);
+  pintarPanelProyecto(true);
 }
 
 /** Abre la revision de un turno (public/revision.js) y refresca lo que depende de ella al cerrar o decidir. */

@@ -2452,6 +2452,16 @@ async function api(req, res, url) {
     } catch (e) { return json(res, 400, { error: e.message }); }
   }
 
+  // «Aprobar todos»: marca como revisados los turnos pendientes del proyecto.
+  // Solo cambia la marca: ningun archivo, ningun commit.
+  if (p === '/api/puntos/revisar-todos' && m === 'POST') {
+    const body = await readBody(req);
+    const proyecto = proyectoDePeticion(body.projectId);
+    if (!proyecto) return json(res, 400, { error: 'indica projectId' });
+    const aprobados = store.aprobarPuntosPendientes(proyecto.id);
+    if (aprobados) store.event('punto.revisado', null, { proyecto: proyecto.id, accion: 'aprobar-todos', n: aprobados });
+    return json(res, 200, { ok: true, aprobados, sinRevisar: store.puntosSinRevisar(proyecto.id) });
+  }
   if (p.startsWith('/api/puntos/') && ['/api/puntos/archivo', '/api/puntos/unificado', '/api/puntos/revisar', '/api/puntos/descartar', '/api/puntos/comentarios',
     '/api/puntos/pedir-revision', '/api/puntos/hallazgos', '/api/puntos/hallazgo'].includes(p)) {
     const body = m === 'POST' ? await readBody(req) : {};

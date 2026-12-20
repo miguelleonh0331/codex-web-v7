@@ -4,7 +4,7 @@
  * abra sin conexion, nunca para servir una version vieja cuando hay red.
  * Las respuestas de /api/ no se cachean jamas: son estado vivo.
  */
-const CACHE = 'v4-shell-v82';
+const CACHE = 'v4-shell-v83';
 const SHELL = ['/', '/style.css', '/compactando.css', '/borradores.js', '/app.js', '/robot.js', '/faces.js', '/voz.js', '/workflow.js', '/movil.js', '/programadas.js', '/actividad.js', '/cli.js', '/bloques.js', '/temas.css', '/temas.js', '/fondos.js', '/admin.js', '/tablas.js',
   '/manifest.webmanifest', '/sistema.html', '/sistema.js', '/sistema-vista.js', '/orquestador.html',
   '/icons/icon-192.png', '/icons/icon-512.png',

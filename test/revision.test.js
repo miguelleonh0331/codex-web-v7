@@ -163,3 +163,54 @@ test('Revisión: comentarios al autor, descartar con conflicto y sin él', { ski
   // Una vuelta atrás no se revisa.
   assert.equal((await api(`/api/puntos/archivo?projectId=${pid}&id=${vuelta.id}&ruta=contracts/a.md`)).status, 400);
 });
+
+test('Revisión: «Aprobar todos» marca los pendientes de ese proyecto, sin tocar los ya decididos ni otros proyectos', () => {
+  const dir = tmp();
+  const store = new Store(path.join(dir, 'v4.db'));
+  const a = store.registrarPunto({ projectId: 'p', tipo: 'turno', antes: 'x', despues: 'y' });
+  const b = store.registrarPunto({ projectId: 'p', tipo: 'turno', antes: 'x', despues: 'y' });
+  const c = store.registrarPunto({ projectId: 'p', tipo: 'turno', antes: 'x', despues: 'y' });
+  const vuelta = store.registrarPunto({ projectId: 'p', tipo: 'restauracion', antes: 'x', despues: 'y' });
+  const otro = store.registrarPunto({ projectId: 'q', tipo: 'turno', antes: 'x', despues: 'y' });
+  store.revisarPunto(c, 'descartado');
+  assert.equal(store.aprobarPuntosPendientes('p'), 2);
+  assert.equal(store.puntosSinRevisar('p'), 0);
+  assert.equal(store.getPunto(a).revision, 'aprobado');
+  assert.ok(store.getPunto(b).revisado_at);
+  assert.equal(store.getPunto(c).revision, 'descartado', 'un descartado sigue descartado');
+  assert.equal(store.getPunto(vuelta).revision, null, 'las vueltas atrás no se revisan');
+  assert.equal(store.puntosSinRevisar('q'), 1, 'otro proyecto no cambia');
+  assert.equal(store.getPunto(otro).revision, null);
+  assert.equal(store.aprobarPuntosPendientes('p'), 0, 'sin pendientes no hace nada');
+  store.db.close();
+});
+
+test('Revisión: POST /api/puntos/revisar-todos y el botón de «Versiones»', async (t) => {
+  const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+  const dir = tmp('revisar-todos-');
+  const s = net.createServer(); await new Promise((r) => s.listen(0, '127.0.0.1', r)); const port = s.address().port; await new Promise((r) => s.close(r));
+  const app = path.resolve(__dirname, '..'), config = path.join(dir, 'config.json'); let log = '';
+  fs.writeFileSync(config, JSON.stringify({ appDir: app, dataDir: dir, port, bindHosts: ['127.0.0.1'], claudeBin: '/no-provider', requireAuth: true, authToken: 'tk', bridgeToken: 'tb', rtkBin: null }));
+  const child = spawn(process.execPath, [path.join(app, 'src/server.js')], { env: { ...process.env, V4_CONFIG: config }, stdio: ['ignore', 'pipe', 'pipe'] });
+  child.stdout.on('data', (x) => (log += x)); child.stderr.on('data', (x) => (log += x));
+  let db;
+  t.after(async () => { if (child.exitCode === null) { const fin = new Promise((r) => child.once('close', r)); child.kill('SIGTERM'); await fin; } db?.db.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+  const base = 'http://127.0.0.1:' + port;
+  const api = async (p, body, token = 'tk') => { const r = await fetch(base + p, { method: body ? 'POST' : 'GET', headers: { 'content-type': 'application/json', 'x-v4-token': token }, body: body ? JSON.stringify(body) : undefined }); return { status: r.status, data: await r.json().catch(() => null) }; };
+  let listo = false; for (let i = 0; i < 200; i++) { try { if ((await fetch(base + '/api/health')).ok) { listo = true; break; } } catch {} await pause(50); } assert.ok(listo, log);
+
+  const pid = (await api('/api/projects', { name: 'P', rutaPrincipal: path.join(dir, 'p') })).data.id;
+  db = new Store(path.join(dir, 'v4.db'));
+  for (let i = 0; i < 3; i++) db.registrarPunto({ projectId: pid, tipo: 'turno', antes: 'x', despues: 'y' });
+  assert.equal((await api('/api/puntos/revisar-todos', { projectId: pid }, 'otro')).status, 401);
+  assert.equal((await api('/api/puntos/revisar-todos', {})).status, 400);
+  const r = await api('/api/puntos/revisar-todos', { projectId: pid });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.deepEqual(r.data, { ok: true, aprobados: 3, sinRevisar: 0 });
+  assert.equal((await api('/api/puntos/revisar-todos', { projectId: pid })).data.aprobados, 0);
+
+  const js = fs.readFileSync(path.join(app, 'public/app.js'), 'utf8');
+  assert.match(js, /class="vs-aprobar-todos"[^>]*>✓ Aprobar todos \(\$\{d\.sinRevisar\}\)/);
+  assert.match(js, /api\('\/api\/puntos\/revisar-todos'/);
+  assert.match(js, /confirm\(`¿Dar por revisados/);
+});

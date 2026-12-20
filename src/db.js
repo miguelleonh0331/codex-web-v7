@@ -657,6 +657,12 @@ class Store {
     this.db.prepare('UPDATE puntos SET revision = ?, revisado_at = ? WHERE id = ?').run(v, v ? now() : null, Number(id));
   }
 
+  /** Da por revisados todos los turnos pendientes de un proyecto; solo marca, no toca archivos. Devuelve cuantos. */
+  aprobarPuntosPendientes(projectId) {
+    return Number(this.db.prepare("UPDATE puntos SET revision = 'aprobado', revisado_at = ? WHERE project_id = ? AND tipo = 'turno' AND revision IS NULL")
+      .run(now(), projectId).changes);
+  }
+
   /** Turnos con cambios que nadie ha revisado todavia (fase 3). */
   puntosSinRevisar(projectId) {
     return this.db.prepare("SELECT COUNT(*) n FROM puntos WHERE project_id = ? AND tipo = 'turno' AND revision IS NULL").get(projectId).n;
