@@ -67,8 +67,36 @@ test('el boton Compactar ya no borra su icono al pulsarlo', () => {
   assert.doesNotMatch(f, /textContent/);
 });
 
+test('Sistema: boton Compactar, capa sobre la conversacion y Detener por encima', () => {
+  const html = leer('public/sistema.html');
+  assert.match(html, /<link rel="stylesheet" href="\/compactando\.css">/);
+  const b = html.indexOf('id="compactar"');
+  assert.ok(b > 0 && b < html.indexOf('id="renombrar"'), 'en la barra, antes de Renombrar');
+  assert.match(html, /id="compactar" type="button" disabled/, 'apagado hasta saber si hay conversacion');
+  assert.match(html, /id="compactando" class="compactando" hidden role="status" aria-live="polite"/);
+  assert.match(html, /main\{[^}]*position:relative\}/, 'la capa se coloca dentro del chat');
+  assert.match(html, /main \.estado\{position:relative;z-index:7\}/, 'Detener queda por encima de la capa');
+
+  const js = leer('public/sistema.js');
+  assert.match(js, /\$\('#compactar'\)\.onclick = compactar/);
+  assert.match(js, /api\(`\/api\/sistema\/chats\/\$\{estado\.chat\.id\}\/compactar`, \{ method: 'POST' \}\)/);
+  assert.match(js, /\$\('#compactar'\)\.disabled = !hay \|\| trabajando \|\| !!c\.archived \|\| !sesion/);
+  const f = js.slice(js.indexOf('function pintarCompactando'), js.indexOf('function ticCompactando'));
+  assert.match(f, /t\.tipo === 'compactar'/);
+  assert.match(f, /e\.inert = true/);
+  assert.match(f, /e\.inert = false/);
+  assert.match(js, /pintarEstado\(\);\n    pintarCompactando\(\);/, 'en cada sondeo');
+  assert.match(js, /compacta \? 'COMPACTANDO' : 'TRABAJANDO'/);
+});
+
+test('los estilos de la capa son un archivo compartido y van en la cache', () => {
+  assert.doesNotMatch(leer('public/style.css'), /\.compactando\{/, 'no duplicados en style.css');
+  assert.match(leer('public/index.html'), /<link rel="stylesheet" href="\/compactando\.css">/);
+  assert.match(leer('public/sw.js'), /'\/compactando\.css'/);
+});
+
 test('la animacion respeta «reducir movimiento» y usa los colores del tema', () => {
-  const css = leer('public/style.css');
+  const css = leer('public/compactando.css');
   assert.match(css, /\.compactando\[hidden\]\{display:none\}/);
   assert.match(css, /@keyframes cmp-aprieta/);
   assert.match(css, /@media \(prefers-reduced-motion:reduce\)\{\.compactando,\.cmp-anillo,\.cmp-pila i\{animation:none\}\}/);

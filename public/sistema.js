@@ -187,6 +187,74 @@ function pintarSelectores() {
   const trabajando = !!estado.activo;
   $('#enviar').disabled = trabajando || !!c.archived;
   $('#texto').disabled = !!c.archived;
+  // Compactar: solo con conversacion del proveedor actual y nada en marcha.
+  const sesion = hay && (c.proveedor === 'codex' ? c.sesion_codex : c.sesion_claude);
+  $('#compactar').disabled = !hay || trabajando || !!c.archived || !sesion;
+  $('#compactar').title = !hay ? 'Compactar: abre o crea un chat primero'
+    : !sesion ? 'Compactar: este chat todavía no tiene conversación con este proveedor'
+      : trabajando ? 'Compactar: espera a que el agente termine'
+        : 'Compactar: el agente resume la conversación para liberar contexto, conserva lo importante y sigue en el mismo hilo';
+}
+
+// ------------------------------------------------------------ compactar
+
+// Lo que queda debajo de la capa no se puede tocar (inert quita tambien el
+// teclado). Lo escrito sin enviar se conserva.
+const BAJO_LA_CAPA = ['#flujo', '#registro', '#adjuntos-pend', '.compositor'];
+let relojCompactando = null;
+
+/** Mientras el chat abierto compacta, queda tapado por la capa animada. */
+function pintarCompactando() {
+  const capa = $('#compactando');
+  if (!capa) return;
+  const t = estado.activo;
+  const compactando = !!(estado.chat && t && t.tipo === 'compactar');
+  if (!compactando) {
+    if (!capa.hidden) {
+      capa.hidden = true;
+      for (const s of BAJO_LA_CAPA) { const e = $(s); if (e) e.inert = false; }
+    }
+    if (relojCompactando) { clearInterval(relojCompactando); relojCompactando = null; }
+    return;
+  }
+  // Desde arriba de la conversacion hasta el fondo: barra de ajustes, cuenta y
+  // pestanas quedan fuera; la barra de estado (Detener) va por encima.
+  const main = capa.parentElement;
+  const flujo = estado.tab === 'registro' ? $('#registro') : $('#flujo');
+  const barra = $('#estado');
+  if (main && flujo) {
+    const m = main.getBoundingClientRect();
+    capa.style.top = `${Math.max(0, Math.round(flujo.getBoundingClientRect().top - m.top))}px`;
+    // La barra de estado va encima de la capa: la animacion se centra en lo
+    // que queda visible por arriba de ella, no detras.
+    if (barra) capa.style.paddingBottom = `${Math.max(0, Math.round(m.bottom - barra.getBoundingClientRect().top)) + 16}px`;
+  }
+  $('#compactando-quien').textContent = `«${estado.chat.titulo}»`;
+  capa.dataset.desde = t.inicio || '';
+  capa.dataset.proveedor = (prov(t.proveedor) || {}).etiqueta || t.proveedor || '';
+  capa.hidden = false;
+  for (const s of BAJO_LA_CAPA) { const e = $(s); if (e) e.inert = true; }
+  ticCompactando();
+  if (!relojCompactando) relojCompactando = setInterval(ticCompactando, 1000);
+}
+
+function ticCompactando() {
+  const capa = $('#compactando');
+  if (!capa || capa.hidden) return;
+  const partes = [];
+  if (capa.dataset.desde) partes.push(`lleva ${duracion(capa.dataset.desde)}`);
+  if (capa.dataset.proveedor) partes.push(capa.dataset.proveedor);
+  $('#compactando-dato').textContent = partes.join(' · ');
+}
+
+async function compactar() {
+  if (!estado.chat) return;
+  $('#compactar').disabled = true;
+  try {
+    await api(`/api/sistema/chats/${estado.chat.id}/compactar`, { method: 'POST' });
+  } catch (e) { aviso('No se pudo compactar: ' + e.message); }
+  await refrescar();
+  cargarChats();
 }
 
 function pintarCuenta(cuenta, limites) {
@@ -331,7 +399,8 @@ function pintarEstado() {
   barra.replaceChildren();
   const t = estado.activo;
   if (t) {
-    barra.append(el('span', { class: 'trabajando', text: `TRABAJANDO ${duracion(t.inicio)}` }),
+    const compacta = t.tipo === 'compactar';
+    barra.append(el('span', { class: compacta ? 'compactando-txt' : 'trabajando', text: `${compacta ? 'COMPACTANDO' : 'TRABAJANDO'} ${duracion(t.inicio)}` }),
       el('span', { text: `${t.cuenta_etiqueta || ''} · ${t.modelo || 'modelo por defecto'}${t.esfuerzo ? ' · ' + t.esfuerzo : ''}${t.intento > 1 ? ' · intento ' + t.intento : ''}` }),
       el('span', { class: 'sep' }),
       el('button', { onclick: detener, text: 'Detener' }));
@@ -342,7 +411,7 @@ function pintarEstado() {
 }
 
 async function refrescar(completo = false) {
-  if (!estado.chatId) { estado.chat = null; pintarSelectores(); pintarFlujo(); pintarEstado(); return; }
+  if (!estado.chatId) { estado.chat = null; estado.activo = null; pintarSelectores(); pintarFlujo(); pintarEstado(); pintarCompactando(); return; }
   try {
     const d = await api(`/api/sistema/chats/${estado.chatId}?desdeMensaje=${estado.ultimoMensaje}&desdeAccion=${estado.ultimaAccion}`);
     estado.chat = d.chat;
@@ -361,6 +430,7 @@ async function refrescar(completo = false) {
     pintarCuenta(d.cuenta, d.limites);
     pintarFlujo();
     pintarEstado();
+    pintarCompactando();
     if (eraActivo && !estado.activo) cargarChats();
     if (completo && estado.tab === 'registro') pintarRegistro();
   } catch (e) {
@@ -563,6 +633,7 @@ $('#renombrar').onclick = () => {
   if (t && t.trim()) cambiar({ titulo: t.trim() });
 };
 $('#archivar').onclick = () => cambiar({ archived: !estado.chat.archived });
+$('#compactar').onclick = compactar;
 $('#enviar').onclick = enviar;
 // Navegador del agente: un Chrome con perfil propio en el escritorio de este
 // equipo. El botón lo abre o lo trae al frente (para iniciar sesión, mirar o usarlo).

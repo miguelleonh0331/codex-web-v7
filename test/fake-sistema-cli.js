@@ -12,7 +12,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const args = process.argv.slice(2);
-const esCodex = args[0] === 'exec';
+// «app-server»: el de Codex para compactar (JSON-RPC por lineas en stdio).
+// modo de la credencial: compact_falla | hilo_perdido; esperaCompactar en ms.
+const esApp = args[0] === 'app-server';
+const esCodex = args[0] === 'exec' || esApp;
 const dir = esCodex ? process.env.CODEX_HOME : process.env.CLAUDE_CONFIG_DIR;
 const cred = path.join(dir, esCodex ? 'auth.json' : '.credentials.json');
 let conf = {};
@@ -23,7 +26,35 @@ fs.writeFileSync(path.join(dir, `args-${n}.json`), JSON.stringify({ args, cuenta
 const out = (o) => process.stdout.write(JSON.stringify(o) + '\n');
 const pausa = (ms) => new Promise((r) => setTimeout(r, ms));
 
-(async () => {
+function servirApp() {
+  const log = path.join(dir, 'app-server.log');
+  require('node:readline').createInterface({ input: process.stdin }).on('line', (l) => {
+    let m;
+    try { m = JSON.parse(l); } catch { return; }
+    fs.appendFileSync(log, JSON.stringify(m) + '\n');
+    if (m.method === 'initialize') out({ id: m.id, result: { userAgent: 'falso' } });
+    else if (m.method === 'thread/resume') {
+      if (conf.modo === 'hilo_perdido') out({ id: m.id, error: { code: -32600, message: 'thread not found: ' + m.params.threadId } });
+      else out({ id: m.id, result: { thread: { id: m.params.threadId } } });
+    } else if (m.method === 'thread/compact/start') {
+      const threadId = m.params.threadId;
+      out({ id: m.id, result: {} });
+      setTimeout(() => {
+        out({ method: 'turn/started', params: { threadId, turn: { id: 'tc', status: 'inProgress' } } });
+        if (conf.modo === 'compact_falla') {
+          out({ method: 'turn/completed', params: { threadId, turn: { id: 'tc', status: 'failed', error: { message: 'contexto ilegible' } } } });
+          return;
+        }
+        out({ method: 'item/completed', params: { threadId, item: { id: 'c1', type: 'contextCompaction' } } });
+        out({ method: 'thread/compacted', params: { threadId, turnId: 'tc' } });
+        out({ method: 'turn/completed', params: { threadId, turn: { id: 'tc', status: 'completed' } } });
+      }, Number(conf.esperaCompactar || 50));
+    }
+  });
+}
+
+if (esApp) servirApp();
+else (async () => {
   if (conf.renovar) fs.writeFileSync(cred, JSON.stringify({ ...conf, renovado: true, renovar: false }));
   if (conf.modo === 'lento') await pausa(Number(conf.espera || 30000));
   if (esCodex) {

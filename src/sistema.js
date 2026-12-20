@@ -85,6 +85,7 @@ CREATE TABLE IF NOT EXISTS sistema_turnos (
   salida        TEXT,                -- archivo con la salida cruda del CLI
   leido         INTEGER NOT NULL DEFAULT 0,
   contexto      TEXT,                -- credencial instalada y cuentas probadas (JSON)
+  tipo          TEXT,                -- null = mensaje normal | compactar
   inicio        TEXT NOT NULL,
   fin           TEXT
 );
@@ -116,6 +117,11 @@ const INSTALACION = 'instalacion';
 // para recuperar las imagenes al reintentar con otra cuenta).
 const MARCA_ADJUNTOS = 'Archivos adjuntos (abrelos con tu herramienta de lectura):';
 const EXT_IMAGEN = /\.(png|jpe?g|gif|webp|bmp)$/i;
+// Compactar: Claude entiende /compact sobre su sesion; Codex no tiene ese
+// comando en «exec» y se compacta por su app-server (thread/compact/start).
+const COMPACTAR = 'compactar';
+const PROMPT_COMPACTAR = '/compact';
+const MAX_COMPACTAR_MS = 15 * 60 * 1000;
 
 const ahora = () => new Date().toISOString();
 const recortar = (s, n = MAX_SALIDA) => {
@@ -255,6 +261,7 @@ class Sistema {
     this.agotadas = new Map();   // `${proveedor}:${cuentaId}` -> ms hasta que vuelve la cuota
     this.reloj = null;
     this.ocupado = false;
+    this.compactaciones = new Map();   // turnoId -> proceso del app-server de Codex
   }
 
   _usarSystemd() {
@@ -266,9 +273,19 @@ class Sistema {
   /** Crea tablas y carpetas, y vuelve a enganchar los turnos que seguian vivos. */
   iniciar() {
     this.db.exec(SCHEMA);
+    // Instalaciones anteriores: la columna tipo llego despues de la tabla.
+    const cols = this.db.prepare('PRAGMA table_info(sistema_turnos)').all().map((c) => c.name);
+    if (!cols.includes('tipo')) this.db.exec('ALTER TABLE sistema_turnos ADD COLUMN tipo TEXT');
     fs.mkdirSync(this.base, { recursive: true, mode: 0o700 });
     fs.mkdirSync(this.dirRegistro, { recursive: true, mode: 0o700 });
     for (const t of this.db.prepare("SELECT * FROM sistema_turnos WHERE estado='en_curso'").all()) {
+      // La compactacion de Codex corre dentro de este proceso (app-server por
+      // stdio), no en una unidad aparte: si el servicio se reinicio, murio con el.
+      if (t.tipo === COMPACTAR && t.proveedor === 'codex') {
+        this._cerrar(t, { estado: 'error', error: 'compactacion interrumpida por un reinicio del servicio' });
+        this._mensaje(t.chat_id, 'sistema', 'La compactación se interrumpió porque el servicio se reinició. La conversación sigue como estaba: puedes volver a compactar.', t.id);
+        continue;
+      }
       let ctx = {};
       try { ctx = JSON.parse(t.contexto || '{}'); } catch { /* sin contexto */ }
       this.vivos.set(t.id, { bolsa: {}, final: null, resto: '', reenganchado: true, credencial: ctx.credencial || null, probadas: ctx.probadas || [t.cuenta_id] });
@@ -529,6 +546,9 @@ class Sistema {
   async detener(chatId) {
     const t = this.turnoActivo(chatId);
     if (!t) return { ok: true, sinTurno: true };
+    // La compactacion de Codex es un proceso de este servicio, no una unidad.
+    const app = this.compactaciones.get(t.id);
+    if (app) { app.detenido = true; try { app.kill(); } catch { /* ya habia salido */ } this.compactaciones.delete(t.id); }
     await this.lanzador.detener(t).catch(() => {});
     // Se lee lo que quedara en la salida antes de cerrar.
     await this._leer(this.turno(t.id)).catch(() => {});
@@ -578,7 +598,7 @@ class Sistema {
     return navegador.disponible(this.cfg) ? navegador.configMcp(this.cfg) : null;
   }
 
-  _plan(chat, prompt, dirs) {
+  _plan(chat, prompt, dirs, { tipo = null } = {}) {
     const prov = chat.proveedor;
     const b = this._binario(prov);
     if (!b) throw new Error(proveedores.PROVEEDORES[prov].faltaBinario);
@@ -587,9 +607,13 @@ class Sistema {
     // Carpeta de trabajo del turno: la raiz del disco (el administrador no
     // pertenece a ningun proyecto).
     const raiz = process.platform === 'win32' ? `${process.env.SystemDrive || 'C:'}\\` : '/';
-    const mcp = this._mcpNavegador();
+    // Compactar no usa herramientas: sin navegador.
+    const mcp = tipo === COMPACTAR ? null : this._mcpNavegador();
     let args;
-    if (prov === 'codex') {
+    if (prov === 'codex' && tipo === COMPACTAR) {
+      // «exec» no sabe compactar: se habla con su app-server (_compactarCodex).
+      args = ['app-server'];
+    } else if (prov === 'codex') {
       args = ['exec'];
       if (sesion) args.push('resume', sesion);
       args.push('--json', '--dangerously-bypass-approvals-and-sandbox', '--skip-git-repo-check');
@@ -638,7 +662,7 @@ class Sistema {
   }
 
   /** Elige la cuenta, instala su credencial en el chat y lanza el turno. */
-  async _lanzar(chat, prompt, { intento, probadas }) {
+  async _lanzar(chat, prompt, { intento, probadas, tipo = null }) {
     const prov = chat.proveedor;
     let cuenta = this._cuenta(prov, chat.cuenta_id);
     if (!cuenta) {
@@ -646,7 +670,7 @@ class Sistema {
       // si se puede, se usa otra en vez de fallar sin mas.
       const otra = this.cuentas(prov)[0];
       if (!otra) {
-        const t = this._insertarTurno(chat, prompt, intento, null);
+        const t = this._insertarTurno(chat, prompt, intento, null, tipo);
         this._cerrar(t, { estado: 'error', error: `No hay ninguna cuenta de ${prov} con sesion iniciada.` });
         this._mensaje(chat.id, 'sistema', `No hay ninguna cuenta de ${prov} con sesion iniciada. Conecta una en Cuentas.`, t.id);
         return this.turno(t.id);
@@ -661,7 +685,7 @@ class Sistema {
     const dirs = { claude: path.join(dirChat, 'claude'), codex: path.join(dirChat, 'codex'), turnos: path.join(dirChat, 'turnos') };
     for (const d of Object.values(dirs)) fs.mkdirSync(d, { recursive: true, mode: 0o700 });
 
-    const t = this._insertarTurno(chat, prompt, intento, cuenta);
+    const t = this._insertarTurno(chat, prompt, intento, cuenta, tipo);
     const salida = path.join(dirs.turnos, `${t.id}.jsonl`);
     const errores = path.join(dirs.turnos, `${t.id}.err`);
     fs.writeFileSync(salida, ''); fs.writeFileSync(errores, '');
@@ -681,9 +705,18 @@ class Sistema {
     }
 
     let plan;
-    try { plan = this._plan(chat, prompt, dirs); } catch (e) {
+    try { plan = this._plan(chat, prompt, dirs, { tipo }); } catch (e) {
       this._cerrar(t, { estado: 'error', error: e.message });
       this._mensaje(chat.id, 'sistema', e.message, t.id);
+      return this.turno(t.id);
+    }
+
+    if (tipo === COMPACTAR && prov === 'codex') {
+      this.db.prepare('UPDATE sistema_turnos SET contexto=? WHERE id=?')
+        .run(JSON.stringify({ credencial, probadas: [...new Set([...probadas, cuenta.id])] }), t.id);
+      this._registrar({ tipo: 'turno.inicio', chat_id: chat.id, turno_id: t.id, intento, proveedor: prov,
+        cuenta_id: cuenta.id, cuenta: cuenta.etiqueta, lanzador: 'app-server', prompt: PROMPT_COMPACTAR });
+      this._compactarCodex(t, chat, plan, credencial);
       return this.turno(t.id);
     }
 
@@ -708,12 +741,136 @@ class Sistema {
     return this.turno(t.id);
   }
 
-  _insertarTurno(chat, prompt, intento, cuenta) {
+  _insertarTurno(chat, prompt, intento, cuenta, tipo = null) {
     const r = this.db.prepare(`INSERT INTO sistema_turnos
-      (chat_id,intento,proveedor,modelo,esfuerzo,cuenta_id,cuenta_etiqueta,estado,prompt,inicio)
-      VALUES (?,?,?,?,?,?,?,'en_curso',?,?)`).run(chat.id, intento, chat.proveedor, chat.modelo, chat.esfuerzo,
-      cuenta ? cuenta.id : null, cuenta ? cuenta.etiqueta : null, prompt, ahora());
+      (chat_id,intento,proveedor,modelo,esfuerzo,cuenta_id,cuenta_etiqueta,estado,prompt,tipo,inicio)
+      VALUES (?,?,?,?,?,?,?,'en_curso',?,?,?)`).run(chat.id, intento, chat.proveedor, chat.modelo, chat.esfuerzo,
+      cuenta ? cuenta.id : null, cuenta ? cuenta.etiqueta : null, prompt, tipo, ahora());
     return this.turno(Number(r.lastInsertRowid));
+  }
+
+  // ----------------------------------------------------------- compactar
+
+  /**
+   * Boton «Compactar»: el agente resume su conversacion para liberar contexto
+   * y sigue en el mismo hilo. Mientras dura, el chat cuenta como trabajando
+   * (no admite mensajes) y la pagina lo tapa con la capa de «compactando».
+   */
+  async compactar(chatId) {
+    const chat = this.getChat(chatId);
+    if (!chat) throw Object.assign(new Error('chat no encontrado'), { http: 404 });
+    if (chat.archived) throw Object.assign(new Error('el chat esta archivado'), { http: 409 });
+    if (this.turnoActivo(chatId)) throw Object.assign(new Error('el agente esta trabajando en este chat; espera a que termine o detenlo'), { http: 409 });
+    const sesion = chat.proveedor === 'codex' ? chat.sesion_codex : chat.sesion_claude;
+    if (!sesion) throw Object.assign(new Error('este chat todavia no tiene conversacion que compactar con este proveedor'), { http: 409 });
+    this._mensaje(chatId, 'sistema', 'Compactando la conversación: el agente la resume para liberar contexto y conserva lo importante.', null);
+    this.db.prepare('UPDATE sistema_chats SET updated_at=? WHERE id=?').run(ahora(), chatId);
+    const turno = await this._lanzar(chat, PROMPT_COMPACTAR, { intento: 1, probadas: [], tipo: COMPACTAR });
+    return { turno };
+  }
+
+  /**
+   * Codex compactado por su app-server: JSON-RPC por lineas en stdio, el
+   * mismo protocolo que ya usa la consulta de cuota (codex-usage.js).
+   * initialize → thread/resume → thread/compact/start, y se espera a que el
+   * turno de compactacion termine. Corre dentro de este proceso.
+   */
+  _compactarCodex(t, chat, plan, credencial) {
+    const hilo = chat.sesion_codex;
+    let child = null;
+    let acabado = false;
+    let compactado = false;
+    let buffer = '';
+    let stderr = '';
+    let siguiente = 1;
+    const pendientes = new Map();
+
+    const terminar = (error) => {
+      if (acabado) return;
+      acabado = true;
+      clearTimeout(reloj);
+      try { if (child) child.kill(); } catch { /* ya habia salido */ }
+      this.compactaciones.delete(t.id);
+      this._devolverCredencial(t, { credencial });
+      const actual = this.turno(t.id);
+      // Lo detuvo el usuario: detener() ya cierra el turno y lo dice.
+      if ((child && child.detenido) || !actual || actual.estado !== 'en_curso') return;
+      if (error) {
+        this._cerrar(t, { estado: 'error', error: recortar(error, 2000) });
+        this._mensaje(t.chat_id, 'sistema', `No se pudo compactar: ${recortar(error, 600)}`, t.id);
+      } else {
+        this._cerrar(t, { estado: 'ok', sesion_id: hilo });
+        this._mensaje(t.chat_id, 'sistema', 'Conversación compactada. El agente conserva un resumen de lo hablado y sigue en el mismo hilo.', t.id);
+      }
+    };
+    const reloj = setTimeout(() => terminar('Codex no terminó de compactar en 15 minutos.'), MAX_COMPACTAR_MS);
+    if (reloj.unref) reloj.unref();
+
+    try {
+      child = spawn(plan.bin, plan.args, { cwd: plan.cwd, env: plan.env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+    } catch (e) { terminar(e.message); return; }
+    // Sin guardar su pid en el turno: el lanzador lo trataria como un turno
+    // suyo (y en Linux mataria por grupo de procesos). Lo para detener().
+    this.compactaciones.set(t.id, child);
+
+    const escribir = (o) => { if (!acabado && child.stdin.writable) child.stdin.write(JSON.stringify(o) + '\n'); };
+    const pedir = (method, params) => new Promise((res, rej) => {
+      const id = siguiente++;
+      pendientes.set(id, { res, rej });
+      escribir({ jsonrpc: '2.0', id, method, params });
+    });
+
+    child.stdout.on('data', (trozo) => {
+      buffer += trozo.toString('utf8');
+      let i;
+      while ((i = buffer.indexOf('\n')) >= 0) {
+        const linea = buffer.slice(0, i); buffer = buffer.slice(i + 1);
+        if (!linea.trim()) continue;
+        let msg;
+        try { msg = JSON.parse(linea); } catch { continue; }
+        if (msg.id !== undefined && !msg.method && pendientes.has(msg.id)) {
+          const { res, rej } = pendientes.get(msg.id);
+          pendientes.delete(msg.id);
+          if (msg.error) rej(new Error(msg.error.message || 'error de Codex')); else res(msg.result);
+          continue;
+        }
+        // Una peticion del servidor (aprobaciones): compactar no ejecuta nada,
+        // asi que se rechaza para que no se quede esperando respuesta.
+        if (msg.id !== undefined && msg.method) {
+          escribir({ jsonrpc: '2.0', id: msg.id, error: { code: -32601, message: 'no admitido al compactar' } });
+          continue;
+        }
+        const p = msg.params || {};
+        if (msg.method === 'thread/compacted') compactado = true;
+        else if (msg.method === 'item/completed' && p.item && p.item.type === 'contextCompaction') compactado = true;
+        else if (msg.method === 'turn/completed') {
+          const turno = p.turn || {};
+          if (turno.status === 'failed') terminar((turno.error && turno.error.message) || 'Codex no pudo compactar');
+          else if (compactado || turno.status === 'completed') terminar(null);
+          else terminar(`el turno de compactación terminó sin compactar (${turno.status || 'sin estado'})`);
+        } else if (msg.method === 'error' && !p.willRetry) {
+          terminar((p.error && p.error.message) || 'error de Codex al compactar');
+        }
+      }
+    });
+    child.stderr.on('data', (c) => { stderr = (stderr + c.toString('utf8')).slice(-2000); });
+    // Escribir a un proceso que acaba de morir da EPIPE: sin este oyente
+    // tumbaria el servicio entero. El cierre lo cuenta 'exit'.
+    child.stdin.on('error', () => {});
+    child.on('error', (e) => terminar(e.message));
+    child.on('exit', (codigo) => terminar(compactado ? null
+      : `codex app-server se cerró antes de terminar (código ${codigo})${stderr.trim() ? ': ' + stderr.trim().slice(-300) : ''}`));
+
+    (async () => {
+      try {
+        await pedir('initialize', { capabilities: {}, clientInfo: { name: 'codex-web-v7', title: 'Codex Web v7 - compactar chat de sistema', version: '1.0.0' } });
+        escribir({ jsonrpc: '2.0', method: 'initialized', params: {} });
+        const reanudar = { threadId: hilo, cwd: plan.cwd };
+        if (chat.modelo) reanudar.model = chat.modelo;
+        await pedir('thread/resume', reanudar);
+        await pedir('thread/compact/start', { threadId: hilo });
+      } catch (e) { terminar(e.message); }
+    })();
   }
 
   // ---------------------------------------------------- lectura de salida
@@ -885,7 +1042,11 @@ class Sistema {
 
     if (r.ok) {
       this._cerrar(t, { estado: 'ok', ...datos });
-      this._mensaje(t.chat_id, 'agente', r.text || '(sin texto)', t.id);
+      if (t.tipo === COMPACTAR) {
+        this._mensaje(t.chat_id, 'sistema', 'Conversación compactada. El agente conserva un resumen de lo hablado y sigue en el mismo hilo.', t.id);
+      } else {
+        this._mensaje(t.chat_id, 'agente', r.text || '(sin texto)', t.id);
+      }
       this.vivos.delete(t.id);
       return;
     }
@@ -926,7 +1087,7 @@ class Sistema {
     this.db.prepare('UPDATE sistema_chats SET cuenta_id=?, updated_at=? WHERE id=?').run(libre.id, ahora(), chat.id);
     this._mensaje(t.chat_id, 'sistema', `La cuenta "${t.cuenta_etiqueta}" se quedo sin cuota. Continuo con "${libre.etiqueta}".`, t.id);
     this._registrar({ tipo: 'cuenta.cambio', chat_id: t.chat_id, turno_id: t.id, de: t.cuenta_id, a: libre.id, motivo: recortar(error, 400) });
-    await this._lanzar(this.getChat(chat.id), t.prompt, { intento: t.intento + 1, probadas: [...probadas, libre.id] });
+    await this._lanzar(this.getChat(chat.id), t.prompt, { intento: t.intento + 1, probadas: [...probadas, libre.id], tipo: t.tipo || null });
   }
 
   /**

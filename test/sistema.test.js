@@ -282,6 +282,144 @@ test('Detener corta el turno y lo deja registrado', async (t) => {
   assert.ok(s.mensajes(chat.id).some((m) => /detenido/.test(m.texto)));
 });
 
+// ------------------------------------------------------------- compactar
+
+const leerLog = (e, chatId) => {
+  try {
+    return fs.readFileSync(path.join(e.dir, 'sistema', 'chats', chatId, 'codex', 'app-server.log'), 'utf8')
+      .trim().split('\n').map((l) => JSON.parse(l));
+  } catch { return []; }
+};
+
+test('Compactar con Claude: /compact sobre su sesion, sin navegador, y aviso de sistema', async (t) => {
+  const e = entorno(t);
+  e.cred('claude', e.cfg.sessionDir, { cuenta: 'inst', modo: 'ok' });
+  const s = e.nuevo();
+  const chat = s.crearChat({ proveedor: 'claude' });
+  await s.enviar(chat.id, 'hola');
+  await esperar(terminado(s, chat.id), 15000, 'primer turno');
+  const mensajesAntes = s.mensajes(chat.id).length;
+
+  const r = await s.compactar(chat.id);
+  assert.equal(r.turno.tipo, 'compactar');
+  assert.equal(r.turno.prompt, '/compact');
+  await assert.rejects(s.enviar(chat.id, 'otro'), /ya esta trabajando/, 'mientras compacta no admite mensajes');
+  const turno = await esperar(() => s.turnos(chat.id).length === 2 && terminado(s, chat.id)(), 15000, 'compactacion claude');
+  assert.equal(turno.estado, 'ok', turno.error);
+
+  const a = JSON.parse(fs.readFileSync(path.join(e.dir, 'sistema', 'chats', chat.id, 'claude', 'args-2.json'), 'utf8')).args;
+  assert.equal(a[a.indexOf('-p') + 1], '/compact');
+  assert.equal(a[a.indexOf('--resume') + 1], 'ses-inst');
+  assert.ok(!a.includes('--mcp-config'), 'compactar no lleva navegador');
+  const nuevos = s.mensajes(chat.id).slice(mensajesAntes);
+  assert.ok(nuevos.every((m) => m.rol === 'sistema'), 'compactar no deja una respuesta del agente');
+  assert.match(nuevos.at(-1).texto, /^Conversación compactada/);
+  assert.equal(s.getChat(chat.id).sesion_claude, 'ses-inst', 'sigue en el mismo hilo');
+});
+
+test('Compactar con Codex: app-server con thread/resume y thread/compact/start del hilo del chat', async (t) => {
+  const e = entorno(t);
+  e.cred('codex', e.cfg.sessionDirCodex, { cuenta: 'cx', modo: 'ok' });
+  const s = e.nuevo();
+  const chat = s.crearChat({ proveedor: 'codex', modelo: 'gpt-6.2-sol' });
+  await s.enviar(chat.id, 'revisa');
+  await esperar(terminado(s, chat.id), 15000, 'primer turno codex');
+
+  const r = await s.compactar(chat.id);
+  assert.equal(r.turno.estado, 'en_curso');
+  assert.equal(s.turnoActivo(chat.id).tipo, 'compactar', 'cuenta como trabajando: la pagina pone la capa');
+  const turno = await esperar(() => s.turnos(chat.id).length === 2 && terminado(s, chat.id)(), 15000, 'compactacion codex');
+  assert.equal(turno.estado, 'ok', turno.error);
+  assert.equal(turno.tipo, 'compactar');
+
+  const log = leerLog(e, chat.id);
+  assert.deepEqual(log.filter((m) => m.method).map((m) => m.method), ['initialize', 'initialized', 'thread/resume', 'thread/compact/start']);
+  const resume = log.find((m) => m.method === 'thread/resume');
+  assert.equal(resume.params.threadId, 'th-cx');
+  assert.equal(resume.params.model, 'gpt-6.2-sol');
+  assert.equal(log.find((m) => m.method === 'thread/compact/start').params.threadId, 'th-cx');
+  const a = JSON.parse(fs.readFileSync(path.join(e.dir, 'sistema', 'chats', chat.id, 'codex', 'args-2.json'), 'utf8'));
+  assert.deepEqual(a.args, ['app-server']);
+  assert.equal(a.cuenta, 'cx', 'con la credencial de la cuenta del chat');
+  assert.match(s.mensajes(chat.id).at(-1).texto, /^Conversación compactada/);
+  assert.equal(s.getChat(chat.id).sesion_codex, 'th-cx', 'sigue en el mismo hilo');
+  assert.equal(s.compactaciones.size, 0, 'el app-server no queda vivo');
+});
+
+test('Compactar con Codex: si falla, lo dice y conserva el hilo', async (t) => {
+  const e = entorno(t);
+  e.cred('codex', e.cfg.sessionDirCodex, { cuenta: 'cx', modo: 'ok' });
+  const s = e.nuevo();
+  const chat = s.crearChat({ proveedor: 'codex' });
+  await s.enviar(chat.id, 'revisa');
+  await esperar(terminado(s, chat.id), 15000, 'primer turno codex');
+
+  e.cred('codex', e.cfg.sessionDirCodex, { cuenta: 'cx', modo: 'compact_falla' });
+  await s.compactar(chat.id);
+  const turno = await esperar(() => s.turnos(chat.id).length === 2 && terminado(s, chat.id)(), 15000, 'compactacion fallida');
+  assert.equal(turno.estado, 'error');
+  assert.match(turno.error, /contexto ilegible/);
+  assert.match(s.mensajes(chat.id).at(-1).texto, /^No se pudo compactar: contexto ilegible/);
+  assert.equal(s.getChat(chat.id).sesion_codex, 'th-cx');
+
+  e.cred('codex', e.cfg.sessionDirCodex, { cuenta: 'cx', modo: 'hilo_perdido' });
+  await s.compactar(chat.id);
+  const t3 = await esperar(() => s.turnos(chat.id).length === 3 && terminado(s, chat.id)(), 15000, 'hilo perdido');
+  assert.equal(t3.estado, 'error');
+  assert.match(t3.error, /thread not found/);
+});
+
+test('Compactar: sin conversacion o con trabajo en marcha se rechaza; Detener corta la de Codex', async (t) => {
+  const e = entorno(t);
+  e.cred('codex', e.cfg.sessionDirCodex, { cuenta: 'cx', modo: 'ok' });
+  const s = e.nuevo();
+  const chat = s.crearChat({ proveedor: 'codex' });
+  await assert.rejects(s.compactar(chat.id), (err) => err.http === 409 && /todavia no tiene conversacion/.test(err.message));
+  await assert.rejects(s.compactar('sis-no-existe'), (err) => err.http === 404);
+  await s.enviar(chat.id, 'revisa');
+  await esperar(terminado(s, chat.id), 15000, 'primer turno codex');
+
+  e.cred('codex', e.cfg.sessionDirCodex, { cuenta: 'cx', modo: 'ok', esperaCompactar: 30000 });
+  await s.compactar(chat.id);
+  await assert.rejects(s.compactar(chat.id), (err) => err.http === 409 && /trabajando/.test(err.message));
+  await esperar(() => leerLog(e, chat.id).some((m) => m.method === 'thread/compact/start'), 15000, 'compactacion en marcha');
+  const r = await s.detener(chat.id);
+  assert.equal(r.turno.estado, 'detenido');
+  assert.equal(s.compactaciones.size, 0);
+  await pausa(300);
+  assert.equal(s.turno(r.turno.id).estado, 'detenido', 'el cierre del proceso no lo pisa');
+  assert.ok(!s.mensajes(chat.id).some((m) => /No se pudo compactar/.test(m.texto)));
+});
+
+test('Compactar con Codex: un reinicio del servicio la da por interrumpida', async (t) => {
+  const e = entorno(t);
+  e.cred('codex', e.cfg.sessionDirCodex, { cuenta: 'cx', modo: 'ok' });
+  const a = e.nuevo();
+  const chat = a.crearChat({ proveedor: 'codex' });
+  await a.enviar(chat.id, 'revisa');
+  await esperar(terminado(a, chat.id), 15000, 'primer turno codex');
+  e.cred('codex', e.cfg.sessionDirCodex, { cuenta: 'cx', modo: 'ok', esperaCompactar: 30000 });
+  const r = await a.compactar(chat.id);
+  a.parar();
+  for (const p of a.compactaciones.values()) p.kill();   // el proceso muere con el servicio
+  const b = e.nuevo();
+  const turno = b.turno(r.turno.id);
+  assert.equal(turno.estado, 'error');
+  assert.match(turno.error, /reinicio/);
+  assert.equal(b.turnoActivo(chat.id), null, 'el chat queda libre');
+  assert.match(b.mensajes(chat.id).at(-1).texto, /se interrumpió porque el servicio se reinició/);
+});
+
+test('Compactar: la columna tipo se anade a una base anterior', async (t) => {
+  const e = entorno(t);
+  const s = e.nuevo();
+  assert.ok(s.db.prepare('PRAGMA table_info(sistema_turnos)').all().some((c) => c.name === 'tipo'));
+  s.parar();
+  s.db.exec('ALTER TABLE sistema_turnos DROP COLUMN tipo');
+  const s2 = e.nuevo();
+  assert.ok(s2.db.prepare('PRAGMA table_info(sistema_turnos)').all().some((c) => c.name === 'tipo'));
+});
+
 test('Reinicio de codex-web: otra instancia reengancha el turno vivo y lo termina', async (t) => {
   const e = entorno(t);
   e.cred('claude', e.cfg.sessionDir, { cuenta: 'inst', modo: 'lento', espera: 1500 });
@@ -359,6 +497,9 @@ test('HTTP: rutas del chat de sistema', async (t) => {
   assert.equal((await api(`/api/sistema/chats/${id}`, 'PATCH', { titulo: 'nuevo' })).data.titulo, 'nuevo');
   assert.equal((await api(`/api/sistema/chats/${id}/mensaje`, 'POST', { texto: '   ' })).status, 400);
   assert.equal((await api('/api/sistema/chats/no-existe')).status, 404);
+  const sinHilo = await api(`/api/sistema/chats/${id}/compactar`, 'POST');
+  assert.equal(sinHilo.status, 409);
+  assert.match(sinHilo.data.error, /todavia no tiene conversacion/);
   const est = await api(`/api/sistema/chats/${id}`);
   assert.equal(est.data.chat.id, id);
   assert.deepEqual(est.data.mensajes, []);

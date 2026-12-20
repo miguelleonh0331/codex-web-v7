@@ -1,5 +1,26 @@
 # Cambios de agentes
 
+## 2026-12-20 — Sistema: botón «🗜 Compactar», también con Codex
+
+- **Para qué:** el chat de Sistema no podía compactarse de ninguna forma. Ahora el botón **🗜 Compactar** de la barra (junto a Renombrar) resume la conversación para liberar contexto. El agente conserva lo importante y sigue en el mismo hilo.
+- **Cómo:**
+  - **Claude:** `/compact` sobre la sesión del chat, como en los especialistas, sin el navegador.
+  - **Codex:** `codex exec` no sabe compactar (un `/compact` lo tomaría como un mensaje normal). Por eso se usa su **app-server** (`initialize` → `thread/resume` → `thread/compact/start`) con la credencial de la cuenta del chat, el mismo protocolo que ya usa la consulta de cuota. Corre dentro del servicio y se espera al aviso de que el turno terminó, con un máximo de 15 min.
+  - Probado contra el Codex real 0.174 con un `CODEX_HOME` vacío y sin cuenta: los métodos existen y aceptan los parámetros (con un hilo inventado responde «no encontrado»).
+- **Mientras compacta:** el chat cuenta como trabajando y no admite mensajes. Lo tapa la misma capa animada que la de los especialistas. La barra de estado dice **COMPACTANDO mm:ss** y queda por encima de la capa con **Detener**, que también para la de Codex. Al terminar sale «Conversación compactada», o «No se pudo compactar: motivo» si falla. El hilo nunca se pierde.
+- **El botón está apagado** si el chat no tiene conversación con su proveedor actual, si el agente trabaja o si el chat está archivado.
+- Si el servicio se reinicia en mitad de una compactación de Codex, esta queda como interrumpida y el chat se libera.
+- **Por dentro:**
+  - Columna `tipo` en `sistema_turnos`; las bases anteriores se migran solas.
+  - `Sistema.compactar()` y `_compactarCodex()`; ruta `POST /api/sistema/chats/:id/compactar`.
+  - Los estilos de la capa pasan a `public/compactando.css`, compartido por las dos páginas.
+  - Caché `v4-shell-v81`.
+- **Pruebas:**
+  - En `test/sistema.test.js`: Claude, Codex, fallo, hilo perdido, rechazos, Detener, reinicio, migración y HTTP. El CLI falso ahora imita también el app-server.
+  - En `test/compactando.test.js`: la interfaz.
+  - Recorrido en una instancia aparte (3299) con el CLI falso: botón, capa, contador, Detener por encima, fin y botón de vuelta.
+- **Pendiente:** con este mismo camino se puede arreglar que los especialistas de Codex no se compacten solos (deuda D-41). Su app-server informa la ventana de contexto (`modelContextWindow`).
+
 ## 2026-12-20 — El chat de un especialista se bloquea mientras compacta
 
 - **Para qué:** al compactar, el especialista resume su conversación y durante ese rato no responde. Antes no se notaba nada más que un mensaje suelto.
