@@ -1421,6 +1421,19 @@ class Store {
     return this.db.prepare("SELECT COUNT(*) AS c FROM turns WHERE status = 'running' AND agent_id = ?").get(agentId).c > 0;
   }
 
+  /**
+   * La compactacion en marcha de un especialista, o null. Con ella la pantalla
+   * bloquea su chat mientras resume la conversacion. Solo cuenta la que corre:
+   * una en cola puede esperar cupo o cuota un buen rato y bloquear el chat
+   * todo ese tiempo seria peor que no avisar.
+   */
+  compactacionDe(agentId) {
+    const t = this.db.prepare(
+      `SELECT id, started_at FROM turns WHERE agent_id = ? AND origin = 'compactar'
+        AND status = 'running' ORDER BY id DESC LIMIT 1`).get(agentId);
+    return t ? { turno: t.id, desde: t.started_at || null } : null;
+  }
+
   cerrarIntento(id, status, detalle = null) {
     this.db.prepare("UPDATE turn_runs SET ended_at=?,status=?,detalle=COALESCE(?,detalle),proveedor=COALESCE(?,proveedor),modelo=COALESCE(?,modelo) WHERE turn_id=? AND ended_at IS NULL")
       .run(now(), status, detalle ? JSON.stringify(detalle) : null, detalle?.proveedor || null, detalle?.modelo || null, id);

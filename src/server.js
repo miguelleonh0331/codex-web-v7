@@ -201,6 +201,9 @@ function agentPublic(a) {
       modelo: a.ctx_modelo || null, visto: a.ctx_visto || null,
       ritmo: null, compactaAl: null
     } : null),
+    // Compactacion en marcha (turno y desde cuando): la pantalla bloquea su
+    // chat con una animacion hasta que termine. null si no esta compactando.
+    compactando: a.status === 'working' ? store.compactacionDe(a.id) : null,
     created_at: a.created_at, updated_at: a.updated_at,
     has_session: !!a.session_id,
     tiene_notas: !!(a.notas && a.notas.trim()),

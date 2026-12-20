@@ -1,5 +1,19 @@
 # Cambios de agentes
 
+## 2026-12-20 — El chat de un especialista se bloquea mientras compacta
+
+- **Para qué:** al compactar, el especialista resume su conversación y durante ese rato no responde. Antes no se notaba nada más que un mensaje suelto.
+- **Cómo se ve:** mientras corre la compactación, su chat queda tapado por una capa animada con el texto «Compactando la memoria». La animación es un anillo que gira y unas líneas de conversación que se aprietan hacia el centro. Debajo dice cuánto lleva y de cuántos tokens venía.
+  - Sirve igual para la compactación automática (al pasar el umbral) y para la del botón.
+  - Lo de debajo no se puede tocar, tampoco con el teclado (`inert`). Lo escrito sin enviar no se pierde.
+  - La cabecera queda fuera de la capa, así que **Parar** sigue a mano.
+  - Al terminar, la capa se va sola y aparece el mensaje «Contexto compactado: X → Y».
+  - Con «reducir movimiento» activado en el sistema, la animación queda quieta.
+- **Límite:** solo bloquea la compactación **en marcha**. Una que espera cupo o cuota puede tardar mucho y no bloquea el chat.
+- **Corregido de paso:** el botón Compactar borraba su propio icono al pulsarlo.
+- Servidor: `store.compactacionDe(agentId)` y el campo `compactando` en cada especialista del estado. Interfaz: `pintarCompactando` en `public/app.js`, la capa en `index.html` y los estilos `.compactando`/`cmp-*`. Caché `v4-shell-v80`.
+- Pruebas: `test/compactando.test.js`. Recorrido en una instancia aparte (3299) con una compactación simulada: la capa aparece y bloquea, el contador avanza, la capa desaparece al terminar y el chat vuelve. Comprobado en escritorio y en móvil.
+
 ## 2026-12-19 — Sistema: «🖥 Vista web», tu web a la derecha del chat
 
 - **Para qué:** la parte derecha de Sistema quedaba vacía. Ahora puedes ver y navegar ahí la web que estás desarrollando, al lado del chat, sin abrir otra ventana.

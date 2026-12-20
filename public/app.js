@@ -146,6 +146,7 @@ async function refreshAllInterno() {
     // Task notices, rather than individual turns, own completion alerts.
     if (selected) marcarVisto(selected);
     renderAgents();
+    pintarCompactando();         // tambien si el abierto se borro: la capa se va
     // Tres cifras con icono en una sola linea; el texto largo va en el titulo.
     const cap = state.capacity?.project || '?';
     $('#status-line').innerHTML = `
@@ -491,6 +492,7 @@ let composerForzado = false;
  * de vista sin avisar, y eso no lo arregla ningun boton.
  */
 function ajustarCompositor() {
+  pintarCompactando();      // si compacta, su chat queda bloqueado bajo la capa
   ajustarPistaEscribir();   // el gris (ultimo mensaje o la ayuda) segun movil o PC
   $('#compactar').hidden = activeConversation !== 'user';
   $('#reset-session').hidden = activeConversation !== 'user';
@@ -519,6 +521,68 @@ function ajustarCompositor() {
     btn.title = txt;
     btn.setAttribute('aria-label', txt);
   }
+}
+
+// ------------------------------------------------ compactando: chat bloqueado
+
+// Lo que queda debajo de la capa no se puede tocar mientras compacta: inert
+// quita tambien el foco del teclado, no solo el raton. Lo escrito sin enviar
+// no se pierde: sigue en el cuadro y vuelve a estar a mano al terminar.
+const BAJO_LA_CAPA = ['messages', 'aprobacion-chat', 'tira-cli', 'send-form'];
+let relojCompactando = null;
+
+/**
+ * Mientras el especialista abierto compacta, su chat entero queda bloqueado
+ * bajo una capa con una animacion: lo que hay detras es una conversacion que
+ * se esta resumiendo, y escribirle ahora no tendria respuesta hasta que acabe.
+ * La cabecera queda fuera de la capa: Parar sigue a mano.
+ */
+function pintarCompactando() {
+  const capa = $('#compactando');
+  if (!capa) return;
+  const a = selected ? agents.find((x) => x.id === selected) : null;
+  const c = a && activeConversation === 'user' ? a.compactando : null;
+
+  if (!c) {
+    if (!capa.hidden) {
+      capa.hidden = true;
+      BAJO_LA_CAPA.forEach((id) => { const el = $(`#${id}`); if (el) el.inert = false; });
+    }
+    if (relojCompactando) { clearInterval(relojCompactando); relojCompactando = null; }
+    return;
+  }
+
+  // Desde arriba de los mensajes hasta el fondo: tapa el hilo y el cuadro de
+  // escribir, deja la cabecera. Se mide porque en el movil la cabecera se
+  // reparte en varias filas y su alto no es fijo.
+  const chat = capa.parentElement;
+  const msgs = $('#messages');
+  if (chat && msgs) {
+    const top = msgs.getBoundingClientRect().top - chat.getBoundingClientRect().top;
+    capa.style.top = `${Math.max(0, Math.round(top))}px`;
+  }
+  $('#compactando-quien').textContent = a.name;
+  capa.dataset.desde = c.desde || '';
+  capa.dataset.antes = a.contexto && a.contexto.usado ? String(a.contexto.usado) : '';
+  capa.hidden = false;
+  BAJO_LA_CAPA.forEach((id) => { const el = $(`#${id}`); if (el) el.inert = true; });
+  ticCompactando();
+  if (!relojCompactando) relojCompactando = setInterval(ticCompactando, 1000);
+}
+
+/** El dato de debajo: cuanto lleva y de cuanto venia. */
+function ticCompactando() {
+  const capa = $('#compactando');
+  if (!capa || capa.hidden) return;
+  const partes = [];
+  const desde = Date.parse(capa.dataset.desde || '');
+  if (Number.isFinite(desde)) {
+    const s = Math.max(0, Math.round((Date.now() + DESFASE_MS - desde) / 1000));
+    partes.push(`lleva ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`);
+  }
+  const antes = Number(capa.dataset.antes);
+  if (antes > 0) partes.push(`venía de ${antes.toLocaleString()} tokens`);
+  $('#compactando-dato').textContent = partes.join(' · ');
 }
 
 // ------------------------------------------------ la tira de lo que lanza
@@ -3152,9 +3216,9 @@ $('#parar').onclick = async () => {
 $('#compactar').onclick = async () => {
   if (!selected) return;
   const b = $('#compactar');
+  // Es un boton de icono: cambiarle el texto borraba el dibujo para siempre.
+  // El aviso de que compacta lo da ahora la capa sobre el chat.
   b.disabled = true;
-  const previo = b.textContent;
-  b.textContent = 'Compactando…';
   try {
     await api(`/api/agents/${selected}/compact`, { method: 'POST' });
     await refreshAll();
@@ -3163,7 +3227,6 @@ $('#compactar').onclick = async () => {
     alert(`No se pudo compactar: ${e.message}`);
   }
   b.disabled = false;
-  b.textContent = previo;
 };
 
 $('#reset-session').onclick = async () => {

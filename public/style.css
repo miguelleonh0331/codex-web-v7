@@ -1986,3 +1986,37 @@ body.con-cli .editor-modo{top:var(--cli-alto)}
 .work-notice.en-espera{opacity:.65;border-left-color:#596b82;background:#161e2b}
 .work-notice.en-espera p{margin:4px 0 0}
 @media(max-width:700px){.aprobacion-chat{max-height:52vh}.aprobacion-tarjeta{padding:10px}}
+
+/* ---------------------------------------------- compactando: chat bloqueado
+   Capa sobre el hilo y el cuadro de escribir mientras el especialista abierto
+   compacta. Su "top" lo pone pintarCompactando (app.js) para dejar la cabecera
+   fuera. La animacion son lineas de conversacion que se aprietan hacia el
+   centro dentro de un anillo que gira: se resume, no se borra. */
+.compactando{position:absolute;left:0;right:0;bottom:0;top:0;z-index:6;display:flex;flex-direction:column;
+  align-items:center;justify-content:center;gap:.8rem;padding:1.5rem;text-align:center;
+  background:color-mix(in srgb,var(--bg,#0b111a) 84%,transparent);backdrop-filter:blur(5px);
+  -webkit-backdrop-filter:blur(5px);animation:cmp-entra .35s ease-out}
+.compactando[hidden]{display:none}
+.cmp-anim{position:relative;width:150px;height:150px;display:grid;place-items:center}
+.cmp-anillo{position:absolute;inset:0;border-radius:50%;border:3px solid color-mix(in srgb,var(--accent,#76b1ff) 18%,transparent);
+  border-top-color:var(--accent,#76b1ff);border-right-color:var(--accent2,var(--accent,#76b1ff));animation:cmp-gira 1.6s linear infinite}
+.cmp-pila{position:relative;width:84px;height:72px}
+.cmp-pila i{position:absolute;left:50%;top:50%;height:7px;margin-top:-3.5px;border-radius:4px;background:var(--accent,#76b1ff);
+  transform:translate(-50%,var(--y));animation:cmp-aprieta 2.4s ease-in-out infinite;opacity:.9}
+.cmp-pila i:nth-child(1){width:84px;--y:-30px;animation-delay:0s}
+.cmp-pila i:nth-child(2){width:62px;--y:-18px;animation-delay:.06s;background:var(--accent2,var(--accent,#76b1ff))}
+.cmp-pila i:nth-child(3){width:76px;--y:-6px;animation-delay:.12s}
+.cmp-pila i:nth-child(4){width:50px;--y:6px;animation-delay:.18s;background:var(--accent2,var(--accent,#76b1ff))}
+.cmp-pila i:nth-child(5){width:70px;--y:18px;animation-delay:.24s}
+.cmp-pila i:nth-child(6){width:40px;--y:30px;animation-delay:.3s;background:var(--accent2,var(--accent,#76b1ff))}
+.cmp-tit{margin:0;font-size:1.15rem;color:var(--fg,#e6edf5)}
+.cmp-txt{margin:0;max-width:30rem;line-height:1.45;color:var(--muted,#9aa7b8)}
+.cmp-txt b{color:var(--fg,#e6edf5)}
+.cmp-dato{color:var(--muted,#9aa7b8);font-variant-numeric:tabular-nums;min-height:1.2em}
+@keyframes cmp-gira{to{transform:rotate(360deg)}}
+@keyframes cmp-aprieta{
+  0%,12%{transform:translate(-50%,var(--y)) scaleX(1);opacity:.9}
+  50%,62%{transform:translate(-50%,calc(var(--y) * .12)) scaleX(.55);opacity:.55}
+  100%{transform:translate(-50%,var(--y)) scaleX(1);opacity:.9}}
+@keyframes cmp-entra{from{opacity:0}to{opacity:1}}
+@media (prefers-reduced-motion:reduce){.compactando,.cmp-anillo,.cmp-pila i{animation:none}}

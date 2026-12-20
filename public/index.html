@@ -179,6 +179,19 @@ try {
          avisos. Lo pinta pintarPanelProyecto en app.js. -->
     <section id="panel-proyecto" class="panel-proyecto" hidden aria-label="Panel del proyecto"></section>
     <div id="messages" class="messages"></div>
+    <!-- Mientras el especialista abierto compacta su conversacion, su chat queda
+         bloqueado bajo esta capa (la cabecera sigue usable: Parar funciona).
+         La pinta pintarCompactando en app.js y desaparece sola al terminar. -->
+    <div id="compactando" class="compactando" hidden role="status" aria-live="polite">
+      <div class="cmp-anim" aria-hidden="true">
+        <span class="cmp-anillo"></span>
+        <span class="cmp-pila"><i></i><i></i><i></i><i></i><i></i><i></i></span>
+      </div>
+      <h3 class="cmp-tit">Compactando la memoria</h3>
+      <p class="cmp-txt"><b id="compactando-quien"></b> está resumiendo su conversación para
+        liberar contexto. Conserva lo importante y el chat vuelve solo al terminar.</p>
+      <small id="compactando-dato" class="cmp-dato"></small>
+    </div>
     <!-- La aprobacion o prueba que Jefe Maestro espera de ti, dentro del chat y de una en una:
          las demas esperan detras. Lo pinta pintarAprobacionEnChat (workflow.js). -->
     <div id="aprobacion-chat" class="aprobacion-chat" hidden aria-live="polite"></div>
