@@ -10,9 +10,11 @@
  * creado entero como root:root, con los especialistas sin poder crear nada.
  *
  * Al empezar el turno de un especialista, lo que dentro de sus rutas de
- * contrato sea de root pasa a ser del usuario del servicio, con el mismo
- * helper root que usa Jefe Maestro. Solo se toca lo que es de root (no lo de
- * otros usuarios, como www-data) y nunca rutas del sistema.
+ * contrato sea de root y el servicio NO pueda escribir pasa a ser del usuario
+ * del servicio, con el mismo helper root que usa Jefe Maestro. No se toca lo de
+ * otros usuarios (www-data), ni rutas del sistema, ni lo de root que ya se
+ * puede escribir por ACL o permisos: en soundhound esa carpeta la comparten dos
+ * MADRE por ACL y cambiar su dueño no hacia falta.
  */
 const fs = require('node:fs');
 const path = require('node:path');
@@ -31,6 +33,18 @@ function prohibida(ruta) {
   const r = path.posix.normalize(ruta).replace(/\/+$/, '') || '/';
   if (!path.posix.isAbsolute(r) || RAICES.includes(r)) return true;
   return SISTEMA.some((s) => r === s || r.startsWith(s + '/'));
+}
+
+// Lo mira el propio servicio: -writable cuenta grupos y ACL.
+const buscar = (ruta) => [ruta, '-xdev', '-uid', '0', '!', '-type', 'l', '!', '-writable', '-print', '-quit'];
+
+// Como root: de lo que es de root, solo lo que ese usuario no puede escribir.
+// Una carpeta a la que no puede entrar cuenta, con todo lo que tiene dentro.
+function ordenReparar(ruta, uid, gid) {
+  const prueba = 'for f; do [ -L "$f" ] || [ -w "$f" ] || printf "%s\\0" "$f"; done';
+  return `set -o pipefail; find ${comillas(ruta)} -xdev -uid 0 -print0 | `
+    + `xargs -0 -r setpriv --reuid=${uid} --regid=${gid} --init-groups sh -c '${prueba}' sh | `
+    + `xargs -0 -r chown -h ${uid}:${gid}`;
 }
 
 const comillas = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
@@ -54,7 +68,7 @@ function reparar(rutas, { uid = process.getuid && process.getuid(), gid = proces
     if (visto && ahora - visto < VIGENCIA_MS) continue;
     let deRoot = '';
     try {
-      deRoot = String(ejecutar('find', [ruta, '-xdev', '-uid', '0', '-print', '-quit'], { timeout: 10000, stdio: ['ignore', 'pipe', 'ignore'] })).trim();
+      deRoot = String(ejecutar('find', buscar(ruta), { timeout: 10000, stdio: ['ignore', 'pipe', 'ignore'] })).trim();
     } catch (e) { deRoot = e.stdout ? String(e.stdout).trim() : ''; }
     if (!deRoot) { revisadas.set(ruta, ahora); continue; }
     if (!existe(helper)) {
@@ -62,9 +76,9 @@ function reparar(rutas, { uid = process.getuid && process.getuid(), gid = proces
       continue;
     }
     try {
-      ejecutar('sudo', ['-n', helper, `find ${comillas(ruta)} -xdev -uid 0 -exec chown -h ${uid}:${gid} {} +`], { timeout: 60000, stdio: 'ignore' });
+      ejecutar('sudo', ['-n', helper, ordenReparar(ruta, uid, gid)], { timeout: 60000, stdio: 'ignore' });
       revisadas.set(ruta, ahora);
-      lineas.push(`${ruta}: lo que era de root pasa al usuario del servicio (${uid}:${gid})`);
+      lineas.push(`${ruta}: lo que era de root y no se podía escribir pasa al usuario del servicio (${uid}:${gid})`);
     } catch (e) {
       lineas.push(`${ruta}: no se pudo cambiar el dueño (${String(e.message).split('\n')[0]})`);
     }
@@ -72,4 +86,4 @@ function reparar(rutas, { uid = process.getuid && process.getuid(), gid = proces
   return lineas;
 }
 
-module.exports = { reparar, prohibida, _revisadas: revisadas };
+module.exports = { reparar, prohibida, buscar, ordenReparar, _revisadas: revisadas };

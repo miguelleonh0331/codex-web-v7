@@ -26,12 +26,16 @@ test('reparar: lo que es de root dentro del contrato pasa al usuario del servici
   const l = pc.reparar(['/opt/at-clientes/seo', '/opt/at-clientes/frontend', '/etc/nginx', '/no/existe'],
     base({ ejecutar, realpath: (r) => { if (r === '/no/existe') throw new Error('ENOENT'); return r; } }));
   assert.equal(l.length, 2);
-  assert.match(l[0], /\/opt\/at-clientes\/seo: lo que era de root pasa al usuario del servicio \(997:987\)/);
+  assert.match(l[0], /\/opt\/at-clientes\/seo: lo que era de root y no se podía escribir pasa al usuario del servicio \(997:987\)/);
   assert.match(l[1], /\/etc\/nginx: ruta del sistema/);
   const sudo = llamadas.filter((c) => c[0] === 'sudo');
   assert.equal(sudo.length, 1);
   assert.deepEqual(sudo[0].slice(0, 3), ['sudo', '-n', '/h']);
-  assert.equal(sudo[0][3], "find '/opt/at-clientes/seo' -xdev -uid 0 -exec chown -h 997:987 {} +");
+  assert.equal(sudo[0][3], pc.ordenReparar('/opt/at-clientes/seo', 997, 987));
+  assert.match(sudo[0][3], /find '\/opt\/at-clientes\/seo' -xdev -uid 0 -print0 .*setpriv --reuid=997 --regid=987 .*\[ -w "\$f" \].*chown -h 997:987$/);
+  // Solo cuenta lo que el servicio no puede escribir (con ACL ya puede).
+  const f = llamadas.find((c) => c[0] === 'find');
+  assert.match(f.join(' '), /-uid 0 ! -type l ! -writable -print -quit$/);
   // Revisadas: en los 10 minutos siguientes no se vuelven a mirar.
   llamadas.length = 0;
   assert.deepEqual(pc.reparar(['/opt/at-clientes/seo', '/opt/at-clientes/frontend'], base({ ejecutar, ahora: 2000 })), []);

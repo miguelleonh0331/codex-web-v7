@@ -1,5 +1,11 @@
 # Cambios de agentes
 
+## 2026-12-21 — Permisos de contrato: solo se cambia el dueño de lo que el servicio no puede escribir
+
+- **Qué pasaba:** al empezar el turno de un especialista, todo lo de root dentro de sus rutas de contrato pasaba al usuario del servicio, aunque ya se pudiera escribir por ACL. En soundhound habría cambiado 1822 elementos de `/opt/zynervoxv2-source-soundhound`, carpeta que comparten dos MADRE por ACL.
+- **Ahora:** `src/permisos-contrato.js` busca solo lo de root que el servicio no puede escribir (`find ! -writable`, que cuenta grupos y ACL), y la orden de root filtra igual con `setpriv` antes del `chown`.
+- **Pruebas:** `test/permisos-contrato.test.js`, y en Linux real (Rocky 9) con una carpeta temporal: lo cerrado se repara, lo que tiene ACL y lo de otros usuarios queda igual, y los enlaces no se siguen.
+
 ## 2026-12-20 — Mando: un corte suelto de la red ya no deja la MADRE desconectada 5 minutos
 
 - **Qué pasaba:** al primer fallo al hablar con el mando (un corte de Tailscale de unos segundos), la MADRE olvidaba la dirección y no la volvía a buscar hasta pasados 5 minutos. Mientras, no enviaba ni recibía nada. Se vio en MADRE LOCAL el 2026-12-20.
