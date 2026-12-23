@@ -4015,6 +4015,9 @@ function formatearCuerpo(texto) {
       const codigo = lineas.join('\n')
         .replace(/^(?:[ \t]*\n)+/, '')
         .replace(/(?:\n[ \t]*)+$/, '');
+      // ```mermaid cerrado: se ve dibujado (diagramas.js). Sin cerrar, el
+      // mensaje llego cortado y se queda como codigo.
+      if (window.Diagramas && window.Diagramas.esDiagrama(idioma) && i < partes.length - 1) return window.Diagramas.html(codigo);
       // OJO: sin saltos ni sangria ENTRE etiquetas. El texto se pinta con
       // white-space:pre-wrap, asi que un salto de linea en la plantilla se
       // ve como un hueco real dentro de la caja. Escribir el HTML "bonito"

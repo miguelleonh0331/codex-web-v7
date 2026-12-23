@@ -1,1 +1,3 @@
 monaco-editor 0.58.0 (min/vs, MIT) y @xterm/xterm 6.0.0 + @xterm/addon-fit 0.11.0 (MIT), copiados del registro de npm el 2026-12-11 para el modo editor.
+
+mermaid 13.0.0 (dist/mermaid.min.js, MIT), copiado del registro de npm el 2026-12-23 para los diagramas del chat (public/diagramas.js).

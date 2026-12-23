@@ -1,0 +1,15 @@
+/* Diagramas del chat (diagramas.js). La caja y sus botones son los de los bloques de codigo. */
+.diagrama .dg-lienzo{padding:12px;overflow:auto;max-height:75vh;text-align:center;white-space:normal;background:var(--bg)}
+.diagrama .dg-img{max-width:100%;height:auto;cursor:zoom-in;vertical-align:middle}
+.diagrama .dg-espera{display:block;padding:34px 0;opacity:.65}
+.diagrama .dg-aviso{display:block;text-align:left;font-size:.85em}
+.diagrama .dg-codigo{border-top:1px solid var(--line)}
+.diagrama .dg-codigo[hidden]{display:none}
+.diagrama.dg-mal :is(.dg-ampliar,.dg-copiar,.dg-bajar,.dg-ver){display:none}
+.dg-modal{width:96vw;height:94vh;max-width:none;max-height:none;margin:auto;padding:0;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--fg);overflow:hidden}
+.dg-modal[open]{display:flex;flex-direction:column}
+.dg-modal::backdrop{background:rgba(0,0,0,.6)}
+.dg-barra{display:flex;gap:8px;justify-content:flex-end;padding:8px 10px;border-bottom:1px solid var(--line)}
+.dg-barra button{min-width:40px;min-height:36px;padding:4px 12px;border:1px solid var(--line);border-radius:8px;background:transparent;color:var(--fg);font:inherit;cursor:pointer}
+.dg-grande{flex:1;min-height:0;overflow:auto;display:flex;padding:12px;box-sizing:border-box}
+.dg-grande .dg-img{margin:auto;flex:none;max-width:none}

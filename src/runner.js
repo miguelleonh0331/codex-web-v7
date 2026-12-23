@@ -212,6 +212,8 @@ function buildSystemPrompt(agent, cfg) {
   }
   const estilo = habitos.estilo(cfg);
   if (estilo) partes.push(estilo);
+  const diagramas = habitos.diagramas(cfg);
+  if (diagramas) partes.push(diagramas);
   return partes.join('\n\n');
 }
 

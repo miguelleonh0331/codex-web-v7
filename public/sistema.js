@@ -348,7 +348,11 @@ function contenidoMensaje(m) {
   if (m.rol !== 'agente' || !window.Bloques) return el('div', { class: 'texto', text: m.texto });
   const caja = el('div', { class: 'texto' });
   for (const t of window.Bloques.partir(m.texto)) {
-    if (t.tipo === 'codigo') { caja.append(bloqueCodigo(t)); continue; }
+    if (t.tipo === 'codigo') {
+      if (window.Diagramas && window.Diagramas.esDiagrama(t.idioma)) caja.insertAdjacentHTML('beforeend', window.Diagramas.html(t.texto));
+      else caja.append(bloqueCodigo(t));
+      continue;
+    }
     for (const s of window.Bloques.enLinea(t.texto)) {
       if (s.tipo === 'negrita') caja.append(el('strong', { text: s.texto }));
       else if (s.tipo === 'codigo') caja.append(el('code', { class: 'en-linea', text: s.texto }));

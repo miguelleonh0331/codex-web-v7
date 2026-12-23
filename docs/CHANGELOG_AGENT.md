@@ -1,5 +1,16 @@
 # Cambios de agentes
 
+## 2026-12-23 — Diagramas dibujados en el chat
+
+- **Para qué:** el usuario pide «grafícame el flujo de la llamada» y ve un dibujo, no un texto largo. Vale para especialistas, Jefe Maestro y Sistema, con Claude y con Codex.
+- **Cómo:**
+  - skill `assets/skills/diagramas` y una regla corta en `src/habitos.js`: el agente responde con un bloque `mermaid`, leyendo antes el código real, diciendo las fuentes y marcando lo no confirmado;
+  - `public/diagramas.js` dibuja esos bloques en los dos chats, con los colores del tema, y añade Ampliar, Copiar, PNG y Código. Si el diagrama está mal escrito, se ve un aviso y el texto.
+- **Seguridad:** el texto viene de un modelo. Mermaid va en modo `strict` y el resultado se pone como imagen (`<img>`), donde el navegador no ejecuta nada.
+- **Librería:** Mermaid 13.0.0 (MIT) en `public/vendor/`, sin CDN; se carga solo con el primer diagrama. Guarda los colores en el `style` del SVG: si se quita, sale en negro.
+- **Quitarlo:** `skillsBase: ['ponytail']` en la configuración deja a los agentes sin la skill nueva ni la regla (la copia ya sembrada en la carpeta de sesión se borra a mano).
+- **Pruebas:** `test/diagramas.test.js` y recorrido en el navegador: flujo, secuencia, tablas, estados, uno mal escrito y uno malicioso. Caché `v4-shell-v84`.
+
 ## 2026-12-21 — Permisos de contrato: solo se cambia el dueño de lo que el servicio no puede escribir
 
 - **Qué pasaba:** al empezar el turno de un especialista, todo lo de root dentro de sus rutas de contrato pasaba al usuario del servicio, aunque ya se pudiera escribir por ACL. En soundhound habría cambiado 1822 elementos de `/opt/zynervoxv2-source-soundhound`, carpeta que comparten dos MADRE por ACL.

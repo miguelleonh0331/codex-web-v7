@@ -71,8 +71,17 @@ una sola vez. Toda la sustancia tecnica se queda; solo muere el relleno.
 - Si el usuario pide «modo normal», deja este estilo.`;
 }
 
+/** El chat dibuja los bloques mermaid (public/diagramas.js); el detalle esta en la skill «diagramas». */
+function diagramas(cfg) {
+  if (!(cfg.skillsBase || []).includes('diagramas')) return '';
+  return `DIAGRAMAS: si el usuario pide graficar, dibujar o ver un flujo, un esquema o
+relaciones, responde con un bloque \`\`\`mermaid cerrado: el chat lo dibuja. Nada de
+dibujos con caracteres ni archivos de imagen. Antes lee la skill «diagramas» y
+el codigo o la configuracion real; di las fuentes y marca lo no confirmado.`;
+}
+
 /**
- * Copia las skills por defecto (cfg.skillsBase, ponytail) a <dir>/skills, la
+ * Copia las skills por defecto (cfg.skillsBase: ponytail y diagramas) a <dir>/skills, la
  * carpeta que leen tanto Claude (CLAUDE_CONFIG_DIR) como Codex (CODEX_HOME).
  * No pisa una que ya este: si alguien la cambio, manda su version.
  * shortcut: una version nueva de la skill no llega a las carpetas que ya la
@@ -104,4 +113,4 @@ function pathConRtk(cfg, actual) {
   return partes.some(igual) ? base : [dir, base].filter(Boolean).join(path.delimiter);
 }
 
-module.exports = { reconocimiento, busqueda, estilo, sembrarSkills, pathConRtk, ASSETS_SKILLS };
+module.exports = { reconocimiento, busqueda, estilo, diagramas, sembrarSkills, pathConRtk, ASSETS_SKILLS };

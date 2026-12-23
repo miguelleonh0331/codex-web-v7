@@ -48,10 +48,10 @@ test('estilo cavernicola: activo por defecto, con sus excepciones; false lo quit
 });
 
 test('skills: ponytail por defecto, se copia una vez y no pisa la version de nadie', (t) => {
-  assert.deepEqual(DEFAULTS.skillsBase, ['ponytail']);
+  assert.deepEqual(DEFAULTS.skillsBase, ['ponytail', 'diagramas']);
   assert.ok(fs.existsSync(path.join(habitos.ASSETS_SKILLS, 'ponytail', 'SKILL.md')), 'la skill viene con el codigo');
   const d = tmp(t);
-  assert.deepEqual(habitos.sembrarSkills(d, DEFAULTS), ['ponytail']);
+  assert.deepEqual(habitos.sembrarSkills(d, DEFAULTS), ['ponytail', 'diagramas']);
   const f = path.join(d, 'skills', 'ponytail', 'SKILL.md');
   assert.match(fs.readFileSync(f, 'utf8'), /^---\nname: ponytail/);
   fs.writeFileSync(f, 'mi version');

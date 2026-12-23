@@ -601,7 +601,8 @@ class Sistema {
       'HABITOS DE TRABAJO',
       habitos.reconocimiento(this.cfg),
       habitos.busqueda(prov),
-      habitos.estilo(this.cfg)
+      habitos.estilo(this.cfg),
+      habitos.diagramas(this.cfg)
     ].filter(Boolean).join('\n\n');
   }
 

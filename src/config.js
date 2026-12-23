@@ -45,7 +45,7 @@ const DEFAULTS = {
   rtkBin: null,                 // autodeteccion si viene null; sin rtk se omite esa parte
   // Skills que todo agente (especialistas y Sistema) tiene a mano, copiadas de
   // assets/skills a su carpeta de sesion. [] las quita.
-  skillsBase: ['ponytail'],
+  skillsBase: ['ponytail', 'diagramas'],
   // Respuestas en estilo cavernicola ultra (comprimidas al maximo) para todos
   // los agentes. false lo quita.
   cavernicola: true,
