@@ -10,6 +10,15 @@
  * arranca en la carpeta del proyecto activo al abrirla y no cambia de carpeta
  * si despues se cambia de proyecto.
  */
+// Ctrl+V pega y Ctrl+C copia si hay texto seleccionado (si no, corta el programa).
+// Sin esto xterm manda ^V al shell y no pega nada. Lo usa tambien el modo editor.
+window.teclasConsola = (term) => term.attachCustomKeyEventHandler((e) => {
+  if (e.type !== 'keydown' || !e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return true;
+  if (e.code === 'KeyV') return false;                    // lo hace el navegador y xterm recibe el texto
+  if (e.code === 'KeyC' && term.hasSelection()) { setTimeout(() => term.clearSelection(), 0); return false; }
+  return true;
+});
+
 (function cli() {
   const boton = document.getElementById('cli-open');
   if (!boton) return;
@@ -80,10 +89,7 @@
       if (typeof ev.data !== 'string') { term.write(new Uint8Array(ev.data)); return; }
       let o;
       try { o = JSON.parse(ev.data); } catch { return; }
-      if (o.t === 'hola') {
-        if (esSistema() && o.carpeta) caja.querySelector('.cli-titulo').textContent = `${tituloBase()} · ${o.carpeta}`;
-        if (o.sinPty) term.writeln('\x1b[33m(consola sin pty: sirve para comandos; si un programa pide contraseña o dibuja la pantalla, usa «↗ Ventana» en el bloque de código)\x1b[0m');
-      }
+      if (o.t === 'hola' && esSistema() && o.carpeta) caja.querySelector('.cli-titulo').textContent = `${tituloBase()} · ${o.carpeta}`;
       if (o.t === 'fin') {
         fin = true;
         term.writeln(`\r\n\x1b[90m[la consola terminó${o.error ? `: ${o.error}` : o.codigo != null ? ` (código ${o.codigo})` : ''}. Pulsa Enter para abrir otra]\x1b[0m`);
@@ -129,6 +135,7 @@
     fit = new window.FitAddon.FitAddon();
     term.loadAddon(fit);
     term.open(caja.querySelector('.cli-term'));
+    window.teclasConsola(term);
     term.onData((d) => {
       if (fin) { if (d === '\r') { term.reset(); conectar(); } return; }
       if (ws && ws.readyState === 1) ws.send(JSON.stringify({ t: 'd', d }));
@@ -206,8 +213,8 @@
 
   /**
    * Boton «↗ Ventana»: abre una consola de Windows de verdad con el comando
-   * (solo si el servidor corre en Windows). Sirve para lo que pide una
-   * contrasena con getpass o necesita una consola real, que la de la app no da.
+   * (solo si el servidor corre en Windows). Sirve para lo que debe seguir vivo
+   * aunque se recargue la pagina.
    */
   window.cliVentana = async (texto) => {
     const limpio = (window.Bloques ? window.Bloques.comandoParaCli(texto) : String(texto || '').trim());

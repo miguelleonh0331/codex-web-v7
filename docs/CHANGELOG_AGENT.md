@@ -1,5 +1,16 @@
 # Cambios de agentes
 
+## 2026-12-24 — La CLI en Windows es una consola real
+
+- **Fallo:** en Windows la consola era `cmd.exe` con tuberías. `claude` no arrancaba y, al borrar una letra, desaparecía de la pantalla pero se ejecutaba igual (`UNODOS` salía `UNOXDOS`). Tampoco había flechas, Ctrl+C ni tildes.
+- **Arreglo:** `src/pty-puente.ps1` abre una consola real (ConPTY, incluida en Windows 10 1809 o posterior) con el PowerShell 5.1 del sistema. Sin módulos nativos ni nada que instalar. Habla con node por una tubería con nombre, no por stdin: `powershell.exe` se queda con lo que le llega por ahí.
+  - Se quita el «ignorar Ctrl+C» que la consola heredaba de quien arrancó node.
+  - Se quitan el eco local y el aviso «consola sin pty».
+- **Teclas (Windows y Linux, CLI y modo editor):** Ctrl+V pega y Ctrl+C copia si hay texto seleccionado; si no, corta el programa.
+- Si la conexión se corta de golpe, el shell se cierra al momento.
+- **Linux tras Apache:** la CLI da 404 si el `ProxyPass` no lleva `upgrade=websocket` (Apache 2.4.47 o posterior). No es un fallo de este código.
+- **Pruebas:** `test/pty-windows.test.js` (solo corre en Windows). Caché `v4-shell-v85`.
+
 ## 2026-12-23 — Diagramas dibujados en el chat
 
 - **Para qué:** el usuario pide «grafícame el flujo de la llamada» y ve un dibujo, no un texto largo. Vale para especialistas, Jefe Maestro y Sistema, con Claude y con Codex.

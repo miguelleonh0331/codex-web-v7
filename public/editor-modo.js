@@ -705,6 +705,7 @@
     const fit = new window.FitAddon.FitAddon();
     term.loadAddon(fit);
     term.open(cont);
+    if (window.teclasConsola) window.teclasConsola(term);
     const c = { term, fit, caja: cont, ws: null, fin: false, n: (consolas.reduce((m, x) => Math.max(m, x.n), 0) + 1) };
     consolas.push(c);
     const boton = document.createElement('button');
@@ -733,7 +734,6 @@
       if (typeof ev.data !== 'string') { c.term.write(new Uint8Array(ev.data)); return; }
       let o;
       try { o = JSON.parse(ev.data); } catch { return; }
-      if (o.t === 'hola' && o.sinPty) c.term.writeln('\x1b[33m(consola sin pty: solo para pruebas en Windows)\x1b[0m');
       if (o.t === 'fin') {
         c.fin = true;
         c.term.writeln(`\r\n\x1b[90m[la consola terminó${o.error ? `: ${o.error}` : o.codigo != null ? ` (código ${o.codigo})` : ''}. Pulsa Enter para abrir otra]\x1b[0m`);

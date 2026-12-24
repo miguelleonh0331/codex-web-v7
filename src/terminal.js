@@ -9,7 +9,7 @@
  * web que el usuario visite podria abrir un WebSocket hacia aqui y teclear.
  *
  * En Linux la pseudo-terminal la abre pty-puente.py (sin modulos nativos);
- * en Windows (solo desarrollo) se usa cmd.exe con tuberias y eco local.
+ * en Windows, pty-puente.ps1 (ConPTY, la consola real que trae el sistema).
  *
  * Protocolo: el navegador manda texto JSON {t:'d', d:'teclas'} o
  * {t:'r', cols, rows}; el servidor manda la salida en tramas binarias y,
@@ -19,6 +19,8 @@ const crypto = require('node:crypto');
 const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
+const net = require('node:net');
+const { PassThrough } = require('node:stream');
 const { spawn } = require('node:child_process');
 
 const MAX_TERMINALES = 6;
@@ -87,15 +89,47 @@ function origenValido(req) {
 
 // ------------------------------------------------------------ procesos
 
+/** Un mensaje para pty-puente.ps1: tipo 0 = teclas, 1 = tamaño. */
+function marco(tipo, datos) {
+  const cab = Buffer.alloc(5);
+  cab[0] = tipo;
+  cab.writeUInt32LE(datos.length, 1);
+  return Buffer.concat([cab, datos]);
+}
+
+function lanzarWindows(carpeta, cols, rows) {
+  const nombre = `codex-web-pty-${crypto.randomBytes(16).toString('hex')}`;
+  // Lo que se teclee antes de que el puente conecte espera en `entrada`.
+  const entrada = new PassThrough();
+  const salida = new PassThrough();
+  const servidor = net.createServer((s) => {
+    servidor.close();                       // una sola conexion: la del puente
+    s.on('error', () => { /* el puente salio */ });
+    entrada.pipe(s);
+    s.pipe(salida);
+  });
+  servidor.on('error', (e) => console.warn('[terminal]', e.message));
+  servidor.listen(`\\\\.\\pipe\\${nombre}`);
+  const p = spawn(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
+    ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, 'pty-puente.ps1'), nombre, String(cols), String(rows)],
+    { cwd: carpeta, windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
+  p.on('exit', () => servidor.close());
+  return {
+    proc: p,
+    salida,
+    errores: p.stderr,
+    escribir(teclas) { entrada.write(marco(0, Buffer.from(teclas))); },
+    colgar() { entrada.end(); },
+    redimensionar(c, r) {
+      const d = Buffer.alloc(4);
+      d.writeUInt16LE(c, 0); d.writeUInt16LE(r, 2);
+      if (!entrada.writableEnded) entrada.write(marco(1, d));
+    }
+  };
+}
+
 function lanzar(carpeta, cols, rows) {
-  if (process.platform === 'win32') {
-    // PYTHONUNBUFFERED: con tuberias Python guarda su salida en un buffer y los
-    // mensajes de input() no se verian hasta el siguiente salto de linea.
-    const p = spawn(process.env.ComSpec || 'cmd.exe', ['/Q'], {
-      cwd: carpeta, windowsHide: true, env: { ...process.env, PYTHONUNBUFFERED: '1' }
-    });
-    return { proc: p, salida: p.stdout, errores: p.stderr, sinPty: true, redimensionar() {} };
-  }
+  if (process.platform === 'win32') return lanzarWindows(carpeta, cols, rows);
   const p = spawn('python3', [path.join(__dirname, 'pty-puente.py'), carpeta, String(cols), String(rows)], {
     cwd: carpeta,
     env: { ...process.env, HOME: process.env.HOME || os.homedir() },
@@ -105,7 +139,8 @@ function lanzar(carpeta, cols, rows) {
     proc: p,
     salida: p.stdout,
     errores: p.stderr,
-    sinPty: false,
+    escribir(teclas) { p.stdin.write(teclas); },
+    colgar() { p.stdin.end(); },
     redimensionar(c, r) { try { p.stdio[3].write(`${JSON.stringify({ cols: c, rows: r })}\n`); } catch { /* cerrado */ } }
   };
 }
@@ -152,11 +187,12 @@ function upgrade(req, socket, { carpetaDe }) {
   const alSalir = (d) => {
     if (!enviar(2, d)) { t.salida.pause(); socket.once('drain', () => t.salida.resume()); }
   };
-  enviar(1, JSON.stringify({ t: 'hola', carpeta, sinPty: t.sinPty }));
+  enviar(1, JSON.stringify({ t: 'hola', carpeta }));
   t.salida.on('data', alSalir);
+  let fallo = '';
   t.errores.on('data', (d) => {
-    if (t.sinPty) alSalir(d);
-    else console.warn('[terminal]', String(d).trim().slice(0, 300));
+    fallo = String(d).trim().slice(0, 300) || fallo;
+    console.warn('[terminal]', fallo);
   });
 
   const cerrar = () => {
@@ -164,14 +200,14 @@ function upgrade(req, socket, { carpetaDe }) {
     cerrado = true;
     abiertos.delete(sesion);
     clearInterval(latido);
-    try { t.proc.stdin.end(); } catch { /* ya cerrado */ }
-    // pty-puente cuelga el shell al cerrarse su entrada; si no, a la fuerza.
+    try { t.colgar(); } catch { /* ya cerrado */ }
+    // El puente cuelga el shell al cerrarse su entrada; si no, a la fuerza.
     setTimeout(() => { try { t.proc.kill('SIGKILL'); } catch { /* ya salio */ } }, 3000).unref();
     try { socket.end(trama(8, Buffer.alloc(0))); } catch { /* da igual */ }
     setTimeout(() => socket.destroy(), 1000).unref();
   };
   t.proc.on('exit', (codigo) => {
-    enviar(1, JSON.stringify({ t: 'fin', codigo }));
+    enviar(1, JSON.stringify(codigo && fallo ? { t: 'fin', error: fallo } : { t: 'fin', codigo }));
     cerrar();
   });
   t.proc.on('error', (e) => {
@@ -186,18 +222,13 @@ function upgrade(req, socket, { carpetaDe }) {
     let o;
     try { o = JSON.parse(datos.toString('utf8')); } catch { return; }
     if (o.t === 'd' && typeof o.d === 'string') {
-      let teclas = o.d;
-      if (t.sinPty) {
-        // Sin pty nadie hace eco ni traduce el Enter: lo hacemos aqui.
-        enviar(2, Buffer.from(teclas.replace(/\r/g, '\r\n').replace(/\x7f/g, '\b \b')));
-        teclas = teclas.replace(/\r/g, '\r\n');
-      }
-      try { t.proc.stdin.write(teclas); } catch { /* cerrado */ }
+      try { t.escribir(o.d); } catch { /* cerrado */ }
     } else if (o.t === 'r') {
       t.redimensionar(Math.max(20, Math.min(500, o.cols | 0)), Math.max(5, Math.min(200, o.rows | 0)));
     }
   });
   socket.on('data', (d) => { try { leer(d); } catch { cerrar(); } });
+  socket.on('end', cerrar);      // corte sin despedida: http deja el socket medio abierto
   socket.on('close', cerrar);
   socket.on('error', cerrar);
   // Un proxy puede cortar conexiones mudas: un ping cada 25 s las mantiene.
@@ -211,10 +242,9 @@ function upgrade(req, socket, { carpetaDe }) {
 const MAX_COMANDO = 20000;
 
 /**
- * Windows no da una consola real al terminal de la app (cmd.exe con tuberias),
- * asi que un programa que pide una contrasena con getpass o que dibuja la
- * pantalla no funciona dentro. Para esos casos se abre una ventana de consola
- * normal del propio Windows con el comando ya escrito, en la carpeta indicada.
+ * Abre una ventana de consola normal del propio Windows, fuera de la app, con
+ * el comando ya escrito, en la carpeta indicada. Para lo que debe seguir vivo
+ * aunque se recargue la pagina.
  * El comando va en un .cmd temporal: asi no hay que escapar comillas en la
  * linea de arranque. Solo disponible si el servidor corre en Windows.
  *
