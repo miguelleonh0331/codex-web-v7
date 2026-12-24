@@ -72,8 +72,15 @@ window.teclasConsola = (term) => term.attachCustomKeyEventHandler((e) => {
   const esSistema = () => document.body.dataset.cli === 'sistema';
   const tituloBase = () => (esSistema() ? 'CLI · Sistema' : `CLI · ${nombreProyecto() || 'sin proyecto'}`);
 
-  function conectar() {
+  async function conectar() {
     ajustar();
+    // La consola de Sistema es del administrador. Un WebSocket rechazado no dice
+    // por que, asi que la clave se pide antes de conectar.
+    if (esSistema() && window.ADMIN && !(await window.ADMIN.asegurar('La consola de Sistema es solo del administrador', 'sistema'))) {
+      fin = true;
+      term.writeln('\x1b[33m[🔒 falta la clave de administrador. Pulsa Enter para escribirla]\x1b[0m');
+      return false;
+    }
     if (window.prepararTerminal) window.prepararTerminal();
     const proto = location.protocol === 'https:' ? 'wss' : 'ws';
     const p = esSistema() ? null : proyecto();
@@ -100,14 +107,14 @@ window.teclasConsola = (term) => term.attachCustomKeyEventHandler((e) => {
       if (!fin) term.writeln('\r\n\x1b[90m[conexión cerrada. Pulsa Enter para reconectar]\x1b[0m');
       fin = true;
     };
+    return true;
   }
 
   function nueva() {
     try { ws && ws.close(); } catch { /* ya cerrada */ }
     fin = true;
     term.reset();
-    conectar();
-    term.focus();
+    conectar().then(() => term.focus());
   }
 
   async function preparar() {
@@ -173,8 +180,9 @@ window.teclasConsola = (term) => term.attachCustomKeyEventHandler((e) => {
     }
     boton.disabled = false;
     mostrar(true);
-    conectar();
-    return true;
+    const ok = await conectar();
+    term.focus();
+    return ok;
   }
 
   boton.onclick = async () => {
@@ -197,7 +205,7 @@ window.teclasConsola = (term) => term.attachCustomKeyEventHandler((e) => {
       if (!(await abrir())) return false;
     } else {
       if (!document.body.classList.contains('con-cli')) mostrar(true);
-      if (fin) { term.reset(); conectar(); }
+      if (fin) { term.reset(); if (!(await conectar())) return false; }
     }
     for (let i = 0; i < 80 && !(ws && ws.readyState === 1); i += 1) await espera(100);
     if (!(ws && ws.readyState === 1)) {

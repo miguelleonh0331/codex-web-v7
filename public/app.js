@@ -4367,9 +4367,27 @@ async function pintarRespuestas() {
   const b = $('#btn-dictar');
   if (!SR || !b) return;
   b.hidden = false;
-  let rec = null;
+  let rec = null, parado = false;
+  const MOTIVOS = {
+    'not-allowed': 'El navegador no deja usar el micrófono en esta página. Permítelo en el icono de la barra de direcciones.',
+    'service-not-allowed': 'Esta ventana no permite dictar. Abre MADRE en Chrome o Edge.',
+    'audio-capture': 'No se pudo usar el micrófono. Comprueba que está conectado y que no lo usa otro programa.',
+    network: 'No se pudo conectar con el servicio que transcribe la voz. Revisa internet o abre MADRE en Chrome o Edge.',
+    'no-speech': 'No se oyó nada. Comprueba que el micrófono elegido en Windows es el correcto y que no está silenciado.'
+  };
+  /** El navegador da el mismo error para cosas distintas: primero se mira lo que se puede comprobar. */
+  async function explicar(error) {
+    if (!window.isSecureContext) return 'El micrófono solo funciona entrando por https o desde el propio equipo (127.0.0.1).';
+    try {
+      const aparatos = await navigator.mediaDevices.enumerateDevices();
+      if (!aparatos.some((d) => d.kind === 'audioinput')) return 'Este equipo no tiene ningún micrófono conectado. Conecta uno y vuelve a pulsar 🎤.';
+    } catch { /* sin lista de aparatos: vale el motivo del navegador */ }
+    return MOTIVOS[error] || `No se pudo dictar${error ? ` (${error})` : ': el navegador no transcribió nada'}.`;
+  }
   b.onclick = () => {
-    if (rec) { rec.stop(); return; }
+    if (rec) { parado = true; rec.stop(); return; }
+    let error = '', oido = false;
+    parado = false;
     const t = $('#send-text');
     const base = t.value ? t.value.replace(/\s*$/, ' ') : '';
     let final = '';
@@ -4378,6 +4396,7 @@ async function pintarRespuestas() {
     rec.interimResults = true;
     rec.continuous = true;
     rec.onresult = (e) => {
+      oido = true;
       let interino = '';
       for (let k = e.resultIndex; k < e.results.length; k++) {
         if (e.results[k].isFinal) final += e.results[k][0].transcript;
@@ -4385,15 +4404,14 @@ async function pintarRespuestas() {
       }
       t.value = base + final + interino;
     };
-    rec.onerror = (e) => {
-      if (e.error === 'not-allowed' || e.error === 'service-not-allowed') alert('El navegador no deja usar el micrófono en esta página.');
-    };
+    rec.onerror = (e) => { error = e.error; };
     rec.onend = () => {
       rec = null;
       b.classList.remove('grabando');
       b.setAttribute('aria-pressed', 'false');
       t.dispatchEvent(new Event('input'));
       t.focus();
+      if (!oido && !parado && error !== 'aborted') explicar(error).then((m) => alert(m));
     };
     rec.start();
     b.classList.add('grabando');

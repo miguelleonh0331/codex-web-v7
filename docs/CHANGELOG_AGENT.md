@@ -1,5 +1,12 @@
 # Cambios de agentes
 
+## 2026-12-24 — CLI de Sistema con clave y avisos del dictado
+
+- **CLI de Sistema:** con clave de administrador puesta y la sesión cerrada (o caducada a los 30 min), la consola decía «conexión cerrada» sin más. Ahora pide la clave antes de conectar; si se cancela, lo dice y Enter la vuelve a pedir.
+- **Dictado 🎤:** solo avisaba de dos errores y los demás se callaban. Ahora explica cada uno: sin micrófono conectado, sin permiso, sin https, sin servicio de transcripción o sin sonido.
+- El dictado sigue dependiendo del navegador; no está comprobado dentro de una ventana WebView2 (Centro de control).
+- **Pruebas:** `test/dictado.test.js`. Caché `v4-shell-v86`.
+
 ## 2026-12-24 — La CLI en Windows es una consola real
 
 - **Fallo:** en Windows la consola era `cmd.exe` con tuberías. `claude` no arrancaba y, al borrar una letra, desaparecía de la pantalla pero se ejecutaba igual (`UNODOS` salía `UNOXDOS`). Tampoco había flechas, Ctrl+C ni tildes.
