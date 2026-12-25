@@ -76,10 +76,11 @@ function deCuenta(store, cuenta, ahora = Date.now()) {
   const proyecto = cuenta.estado === 'asignada' && cuenta.project_id ? store.getProject(cuenta.project_id) : null;
   if (!v || (proyecto && v.dir !== proyecto.session_dir)) return { estado: 'caducada', texto: 'sin sesión', at: null };
   const { vence, muerta } = leer(cuenta.proveedor, v.txt, ahora);
-  if (muerta) return { estado: 'caducada', texto: 'sesión caducada', at: null };
+  // «De aquí»: la misma cuenta puede seguir funcionando en otra instalación.
+  if (muerta) return { estado: 'caducada', texto: 'la copia de aquí caducó', at: null };
   const p = leerPrueba(cuenta);
   const suya = p && p.huella === huella(v.txt) ? p : null;
-  if (suya && suya.estado === 'caducada') return { estado: 'caducada', texto: 'sesión caducada', at: suya.at };
+  if (suya && suya.estado === 'caducada') return { estado: 'caducada', texto: 'la copia de aquí caducó', at: suya.at };
   if (vence !== null && vence < ahora) return { estado: 'sin_comprobar', texto: 'su permiso temporal venció: se renueva, y se sabe si vale, al usarla', at: null };
   if (suya) return { estado: 'funciona', texto: 'funciona', at: suya.at };
   return { estado: 'sin_comprobar', texto: 'todavía no se ha probado', at: null };

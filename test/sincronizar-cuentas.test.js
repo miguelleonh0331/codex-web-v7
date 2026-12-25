@@ -211,6 +211,36 @@ test('La consulta de Codex nunca lleva el permiso de renovación ni toca la sesi
   assert.equal(pc.estado('a'), 'sin_comprobar');
 });
 
+test('Al entrar en un equipo, un «libre» más reciente no tapa el «en uso» de otra', async (t) => {
+  const { pc, vps, unir } = montar(t);
+  vps.poner('a', codex('buena', 5)); cuentas.asignar(vps.store, vps.cuenta('a'), vps.store.getProject('p-vps'));
+  vps.store.marcarSyncCuenta('a', { uso_at: '2026-01-01T00:00:00.000Z' });
+  pc.poner('a', codex('vieja', -5));
+  cuentas.asignar(pc.store, pc.cuenta('a'), pc.store.getProject('p-pc'));
+  cuentas.liberar(pc.store, pc.cuenta('a'));      // soltada aquí ahora mismo
+  await unir(); await vps.eq.conTodos();
+  assert.equal(pc.cuenta('a').remota, 'vps');
+  assert.match(pc.leer('a'), /buena/);
+  assert.equal(vps.cuenta('a').estado, 'asignada');
+  assert.match(fs.readFileSync(path.join(vps.dir, 'proy', 'auth.json'), 'utf8'), /buena/);
+});
+
+test('Usada en dos a la vez: al soltarla en una, sigue en uso en la otra', async (t) => {
+  const { pc, vps, unir } = montar(t);
+  vps.poner('a', codex('buena', 5)); pc.poner('a', codex('mia', 4));
+  cuentas.asignar(vps.store, vps.cuenta('a'), vps.store.getProject('p-vps'));
+  await pausa(5); cuentas.asignar(pc.store, pc.cuenta('a'), pc.store.getProject('p-pc'));
+  await unir();
+  assert.equal(pc.cuenta('a').estado, 'asignada');
+  await pausa(5); cuentas.liberar(pc.store, pc.cuenta('a'));
+  await pc.eq.conTodos(); await vps.eq.conTodos();
+  assert.equal(pc.cuenta('a').remota, 'vps');
+  // Y cuando la suelta de verdad quien la tenía, queda libre.
+  await pausa(5); cuentas.liberar(vps.store, vps.cuenta('a'));
+  await vps.eq.conTodos();
+  assert.equal(pc.cuenta('a').remota, null);
+});
+
 test('Probar cuentas trae la sesión del equipo y dice con quién se puso al día', async (t) => {
   const { pc, vps, caidas, unir } = montar(t);
   await unir();
@@ -218,6 +248,10 @@ test('Probar cuentas trae la sesión del equipo y dice con quién se puso al dí
   let r = await probarTodas(pc.cfg, pc.store, pc.eq);
   assert.deepEqual([r.alDiaCon, r.sinContacto], [['vps'], []]);
   assert.match(pc.leer('a'), /buena/);
+  // En uso allí y con la copia de aquí muerta: ni «caducada» ni «sin comprobar».
+  salud.apuntar(pc.store, 'a', 'caducada'); pc.store.updateCuenta('a', { remota: 'vps' });
+  assert.equal(cuentas.sesionDe(pc.store, pc.cuenta('a')), null);
+  pc.store.updateCuenta('a', { remota: null });
   caidas.add('vps.prueba.ts.net');
   r = await probarTodas(pc.cfg, pc.store, pc.eq);
   assert.deepEqual([r.alDiaCon, r.sinContacto], [[], ['vps']]);
@@ -229,6 +263,6 @@ test('Probar cuentas: Claude por su página de uso; las cuentas por API key no s
   pc.poner('ok', claude('ok', 1), 'claude'); pc.poner('mal', claude('mal', 1), 'claude'); pc.poner('lim', claude('lim', 1), 'claude');
   pc.store.crearCuenta({ id: 'k', proveedor: 'claude', etiqueta: 'k', sessionDir: path.join(pc.dir, 'k'), tipo: 'clave' });
   const fetchFn = async (_, o) => { const x = o.headers.Authorization; const status = x.endsWith('mal') ? 401 : x.endsWith('lim') ? 429 : 200; return { ok: status === 200, status, json: async () => ({ five_hour: { utilization: 1, resets_at: null } }) }; };
-  assert.deepEqual(await probarTodas(pc.cfg, pc.store, pc.eq, { fetchFn }), { funciona: 1, caducada: 1, sin_comprobar: 1, sinRespuesta: [], alDiaCon: [], sinContacto: [] });
+  assert.deepEqual(await probarTodas(pc.cfg, pc.store, pc.eq, { fetchFn }), { funciona: 1, caducada: 1, sin_comprobar: 1, fuera: 0, sinRespuesta: [], alDiaCon: [], sinContacto: [] });
   assert.ok(!JSON.stringify(pc.store.db.prepare('SELECT prueba FROM cuentas').all()).includes('tok-'));
 });

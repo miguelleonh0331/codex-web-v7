@@ -971,6 +971,15 @@ class Store {
     this.db.prepare('UPDATE cuentas SET remota = NULL WHERE remota IS NOT NULL AND (? IS NULL OR remota = ?)').run(nombre, nombre);
   }
 
+  /**
+   * Al entrar en un equipo, lo que aqui esta libre no opina sobre quien usa la
+   * cuenta: con la fecha de aqui, un «libre» mas reciente taparia el «en uso»
+   * de quien si la tiene. Las que se usan aqui conservan su fecha.
+   */
+  olvidarUsos() {
+    this.db.prepare("UPDATE cuentas SET remota = NULL, uso_at = '1970-01-01T00:00:00.000Z' WHERE estado <> 'asignada' AND reserva IS NULL").run();
+  }
+
   // ---------- equipo de instalaciones (src/equipo.js) ----------
 
   ajusteEquipo(k) {

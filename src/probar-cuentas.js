@@ -22,8 +22,9 @@ async function probarTodas(cfg, store, equipo, { fetchFn = fetch } = {}) {
   };
   await Promise.all([claudeUsage.actualizarTodos(store, { fetchFn }), ...Array.from({ length: A_LA_VEZ }, obrero)]);
   await equipo.alDia();
-  const cuenta = { funciona: 0, caducada: 0, sin_comprobar: 0 };
+  const cuenta = { funciona: 0, caducada: 0, sin_comprobar: 0, fuera: 0 };
   for (const c of store.listarCuentas()) {
+    if (c.remota) { cuenta.fuera += 1; continue; }
     const s = salud.deCuenta(store, c);
     if (s) cuenta[s.estado] += 1;
   }

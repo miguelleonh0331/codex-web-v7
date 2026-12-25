@@ -225,7 +225,13 @@ function fusionar(store, cfg, { cuentas = [], borradas = [] }, origen) {
       if (mia(l)) {
         if (enUso && String(r.uso_at || '') > String(usoLocal)) {
           res.conflictos.push(`«${l.etiqueta}» se está usando aquí y en ${enUso} a la vez: déjala solo en una de las dos.`);
+        } else if (!enUso && String(r.uso_at || '') > String(usoLocal)) {
+          // Se soltó en otra después de cogerla aquí: sigue siendo de aquí, con fecha nueva para que se sepa.
+          store.marcarSyncCuenta(l.id, { uso_at: ahoraIso() });
         }
+      } else if ((r.en_uso_en === origen) !== (l.remota === origen)) {
+        // De lo que hace ella misma, cada una sabe más que nadie: no decide la fecha.
+        store.marcarSyncCuenta(l.id, { remota: enUso, uso_at: r.uso_at || usoLocal });
       } else if (String(r.uso_at || '') > String(usoLocal) || (!l.uso_at && (l.remota || null) !== enUso)) {
         store.marcarSyncCuenta(l.id, { remota: enUso, uso_at: r.uso_at || usoLocal });
       }
@@ -321,6 +327,7 @@ class Equipo {
   async anadir(texto) {
     const e = leerEnlace(texto);
     if (e.id === this.yo.id) throw fallo('Ese es el enlace de esta misma instalación: pega el de la otra.');
+    if (!this.store.listarEquipo().some((m) => m.estado === 'activo')) this.store.olvidarUsos();
     const ya = this.store.getMiembroEquipo(e.id);
     if (ya && ya.publica !== e.publica) throw fallo('Esa instalación ya está en el equipo con otra identidad: quítala primero.');
     this.store.guardarMiembroEquipo({ id: e.id, nombre: ya ? ya.nombre : e.base.replace(/^https?:\/\//, ''), base: e.base, publica: e.publica, estado: ya && ya.estado === 'activo' ? 'activo' : 'esperando' });

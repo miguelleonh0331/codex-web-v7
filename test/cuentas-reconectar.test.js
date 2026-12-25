@@ -101,7 +101,7 @@ test('Aviso de sesion: caducada, sin renovar, sin archivo y al dia', () => {
   assert.equal(cuentas.sesionDe(e.store, e.cuenta()).texto, 'sin sesión');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'reconectar-c-'));
   fs.writeFileSync(path.join(dir, '.credentials.json'), JSON.stringify({ claudeAiOauth: { refreshToken: '', expiresAt: 0 } }));
-  assert.equal(cuentas.sesionDe(e.store, { proveedor: 'claude', estado: 'libre', session_dir: dir }).texto, 'sesión caducada');
+  assert.equal(cuentas.sesionDe(e.store, { proveedor: 'claude', estado: 'libre', session_dir: dir }).texto, 'la copia de aquí caducó');
 });
 
 test('El error de sesion se explica con la cuenta y que hacer; los demas no se tocan', () => {

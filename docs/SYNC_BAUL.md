@@ -35,7 +35,9 @@ autenticación de la app: las rutas `/api/equipo/*` son las de la API.
 - La cuenta **asignada** a un proyecto en una instalación es de esa
   instalación; las demás la ven «en uso en <nombre>» (`cuentas.remota`) y no la
   asignan ni la eliminan. Cada cambio de dueño lleva su hora (`cuentas.uso_at`)
-  y gana el más reciente, también de paso por otras instalaciones.
+  y gana el más reciente, también de paso por otras instalaciones. De lo que usa
+  ella misma manda siempre su palabra, y al entrar en un equipo sus cuentas
+  libres no opinan (`olvidarUsos`): si no, un «libre» más nuevo taparía un uso real.
 - Antes de asignar una cuenta se sincroniza con todo el equipo en ese momento.
 - Un turno de Sistema también la hace suya mientras dura (`cuentas.reserva`):
   antes de lanzarlo se pone al día con el equipo (5 s como mucho) y, si la usa

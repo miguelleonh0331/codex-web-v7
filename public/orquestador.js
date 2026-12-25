@@ -325,7 +325,8 @@ function filaCuenta(c) {
     const { estado, texto, at } = c.sesion;
     const s = document.createElement('span'); s.className = 'estado-badge ' + estado;
     s.textContent = { funciona: '✓ funciona', caducada: '⚠ ' + texto, sin_comprobar: 'sin comprobar' }[estado];
-    s.title = estado === 'sin_comprobar' ? texto : at ? 'Comprobado: ' + new Date(at).toLocaleString('es') : '';
+    s.title = estado === 'caducada' ? 'Es la sesión guardada en esta instalación. Si la cuenta funciona en otra, únelas en «⇄ Equipo» y llegará sola; si no, pulsa «↻ Reconectar».'
+      : estado === 'sin_comprobar' ? texto : at ? 'Comprobado: ' + new Date(at).toLocaleString('es') : '';
     fila.append(s);
     if (estado === 'caducada') {
       fila.style.boxShadow = 'inset 3px 0 0 #ff8f8f';
@@ -341,7 +342,7 @@ $('#cuentas-probar').onclick = async () => {
   b.disabled = true; sal.textContent = 'Probando cada cuenta…';
   try {
     const r = await peticion('/api/cuentas/probar', { method: 'POST', body: '{}' });
-    const partes = [`Funcionan: ${r.funciona}`, `caducadas: ${r.caducada}`, `sin comprobar: ${r.sin_comprobar}`];
+    const partes = [`Funcionan: ${r.funciona}`, `copias de aquí caducadas: ${r.caducada}`, `sin comprobar: ${r.sin_comprobar}`, ...(r.fuera ? [`en uso en otra instalación: ${r.fuera}`] : [])];
     sal.textContent = (r.alDiaCon.length ? `Sesiones al día con: ${r.alDiaCon.join(', ')}. `
       : r.sinContacto.length ? '' : 'Esta instalación no está unida a ninguna otra: solo se han mirado las copias de aquí. Para traer la sesión más reciente de tus servidores, únela en «⇄ Equipo». ')
       + (r.sinContacto.length ? `No respondió: ${r.sinContacto.join(', ')}. ` : '')

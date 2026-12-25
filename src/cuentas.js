@@ -226,6 +226,7 @@ function completarLogin(store, cuenta, { cuenta_email: email = null, plan = null
 
 /** Lo que se sabe de su sesion, para la lista de Cuentas (src/salud-cuentas.js). */
 function sesionDe(store, cuenta) {
+  if (cuenta.remota) return null;   // la lleva otra instalación: «en uso en …» lo dice todo
   if (claves.esClave(cuenta)) return claves.tiene(cuenta) ? null : { estado: 'caducada', texto: 'falta la clave', at: null };
   return salud.deCuenta(store, cuenta);
 }

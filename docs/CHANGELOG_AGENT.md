@@ -1,5 +1,11 @@
 # Cambios de agentes
 
+## 2026-12-25 — «La copia de aquí caducó» en vez de «sesión caducada»
+
+- El aviso habla de la sesión guardada en esa instalación, no de la cuenta, que puede seguir funcionando en otra. Al pasar el ratón dice qué hacer. Si la usa otra instalación solo sale «en uso en …».
+- **Equipo, quién la usa:** al entrar en un equipo, las cuentas libres de aquí ya no tapan con una fecha más reciente el «en uso» de otra instalación, y de lo que usa cada una manda lo que dice ella misma. Antes una cuenta en uso podía verse libre y acabar usándose en dos sitios. Comprobado también contra `32c5d7f`, la versión de los servidores.
+- **Pruebas:** `test/sincronizar-cuentas.test.js` y `test/cuentas-reconectar.test.js`. Caché `v4-shell-v92`.
+
 ## 2026-12-25 — «Probar cuentas» dice con quién se sincroniza
 
 - El resultado indica con qué instalaciones se ha puesto al día y cuáles no respondieron. Si no está unida a ninguna, lo dice y señala «⇄ Equipo»: antes parecía que había buscado en los servidores.
