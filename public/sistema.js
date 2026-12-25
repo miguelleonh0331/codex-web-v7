@@ -345,6 +345,12 @@ function bloqueCodigo(t) {
 
 /** El texto del agente con sus ```bloques``` como cajas con botones. */
 function contenidoMensaje(m) {
+  if (m.rol === 'sistema' && /^Hay que volver a iniciar sesión en la cuenta/.test(m.texto)) {
+    const ir = el('button', { type: 'button', text: '↻ Reconectar cuenta' });
+    ir.style.marginTop = '8px';
+    ir.onclick = () => window.open('/orquestador.html?reconectar=1', '_blank', 'noopener');
+    return el('div', { class: 'texto' }, el('div', { text: m.texto }), ir);
+  }
   if (m.rol !== 'agente' || !window.Bloques) return el('div', { class: 'texto', text: m.texto });
   const caja = el('div', { class: 'texto' });
   for (const t of window.Bloques.partir(m.texto)) {

@@ -428,3 +428,17 @@ test('al actualizar, los avisos que ya existían no se vuelven a avisar', t => {
   assert.ok(filas.length >= 1);
   assert.ok(filas.every(f => f.pushed_at === f.created_at), 'queda como ya avisado');
 });
+
+test('con la sesion de Jefe Maestro caducada se avisa una vez y no se le despierta en vano', t => {
+  const { store, wf, chief, a, create, start } = fixture(t);
+  const caducada = 'Your access token could not be refreshed because your refresh token was already used. Please log out and sign in again.';
+  const pendientes = () => store.db.prepare("SELECT COUNT(*) n FROM turns WHERE agent_id=? AND origin='workflow'").get(chief.id).n;
+  const suya = create(chief);
+  store.finishTurn(start(suya), { status: 'error', error: caducada });
+  assert.equal(wf.get(suya.id, 'p').status, 'error');
+  assert.equal(pendientes(), 0);
+  assert.match(wf.notices('p')[0].title, /reconectar su cuenta/);
+  // Si cae un especialista, Jefe Maestro puede tener otra cuenta que si funcione.
+  store.finishTurn(start(create(a)), { status: 'error', error: caducada });
+  assert.equal(pendientes(), 1);
+});

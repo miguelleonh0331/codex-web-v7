@@ -1968,6 +1968,8 @@ async function api(req, res, url) {
     const ahora = Math.floor(Date.now() / 1000);
     const conLimites = lista.map((c) => ({
       ...c, cred_huella: undefined, cred_at: undefined, huella_sync: undefined,
+      aviso: cuentasPool.avisoSesion(store, c),
+      reconectable: c.estado !== 'conectando' && !cuentasPool.noReconectable(store, c),
       limites: store.listarLimitesCuenta(c.id, c.proveedor).map((l) => ({
         tipo: l.tipo,
         etiqueta: l.tipo === 'five_hour' ? '5 horas' : l.tipo.startsWith('seven_day') ? '7 dias' : l.tipo,
@@ -2070,7 +2072,10 @@ async function api(req, res, url) {
     const cuenta = store.getCuenta(decodeURIComponent(mmCuenta[1]));
     if (!cuenta) return json(res, 404, { error: 'cuenta no encontrada' });
     if (cuenta.proveedor !== 'codex') return json(res, 400, { error: 'esta cuenta no es de codex' });
-    const out = await authCodex.iniciar(cfgDeCuentaPeticion(cuenta));
+    const no = cuentasPool.noReconectable(store, cuenta);
+    if (no) return json(res, 409, { error: no });
+    authCodex.cancelar(null, true);   // una conexion a medias bloquearia esta 15 minutos
+    const out = await authCodex.iniciar(cfgDeCuentaPeticion(cuentasPool.paraLogin(cuenta, { empezar: true })));
     return json(res, out.error ? 400 : 200, out);
   }
 
@@ -2078,11 +2083,11 @@ async function api(req, res, url) {
   if (mmCuenta && m === 'GET') {
     const cuenta = store.getCuenta(decodeURIComponent(mmCuenta[1]));
     if (!cuenta) return json(res, 404, { error: 'cuenta no encontrada' });
-    const out = await authCodex.comprobar(cfgDeCuentaPeticion(cuenta));
+    const enLogin = cuentasPool.paraLogin(cuenta);
+    const out = await authCodex.comprobar(cfgDeCuentaPeticion(enLogin));
     if (out.listo) {
-      const datos = await cuentasPool.datosDeCuenta(cfg, cuenta);
-      store.updateCuenta(cuenta.id, { estado: 'libre', cuenta_email: datos.cuenta_email, plan: datos.plan });
-      store.event('cuenta.conectada', null, { cuenta_id: cuenta.id, etiqueta: cuenta.etiqueta, email: datos.cuenta_email });
+      const hecho = cuentasPool.completarLogin(store, cuenta, await cuentasPool.datosDeCuenta(cfg, enLogin));
+      if (!hecho.ok) return json(res, 200, { listo: false, error: hecho.error });
     }
     return json(res, 200, out);
   }
@@ -2098,7 +2103,10 @@ async function api(req, res, url) {
     if (!cuenta) return json(res, 404, { error: 'cuenta no encontrada' });
     if (cuenta.proveedor !== 'claude') return json(res, 400, { error: 'esta cuenta no es de claude' });
     const body = await readBody(req);
-    try { return json(res, 200, await auth.iniciarLogin(cfgDeCuentaPeticion(cuenta), { consola: !!body.consola })); }
+    const no = cuentasPool.noReconectable(store, cuenta);
+    if (no) return json(res, 409, { error: no });
+    auth.cancelar('se empieza otra conexion');
+    try { return json(res, 200, await auth.iniciarLogin(cfgDeCuentaPeticion(cuentasPool.paraLogin(cuenta, { empezar: true })), { consola: !!body.consola })); }
     catch (e) { return json(res, 400, { error: e.message }); }
   }
 
@@ -2107,10 +2115,10 @@ async function api(req, res, url) {
     const cuenta = store.getCuenta(decodeURIComponent(mmCuenta[1]));
     if (!cuenta) return json(res, 404, { error: 'cuenta no encontrada' });
     const body = await readBody(req);
-    const out = await auth.enviarCodigo(cfgDeCuentaPeticion(cuenta), body.codigo);
+    const out = await auth.enviarCodigo(cfgDeCuentaPeticion(cuentasPool.paraLogin(cuenta)), body.codigo);
     if (out.ok) {
-      store.updateCuenta(cuenta.id, { estado: 'libre', cuenta_email: out.cuenta || null, plan: out.plan || null });
-      store.event('cuenta.conectada', null, { cuenta_id: cuenta.id, etiqueta: cuenta.etiqueta, email: out.cuenta || null });
+      const hecho = cuentasPool.completarLogin(store, cuenta, { cuenta_email: out.cuenta || null, plan: out.plan || null });
+      if (!hecho.ok) return json(res, 400, hecho);
     }
     return json(res, out.ok ? 200 : 400, out);
   }

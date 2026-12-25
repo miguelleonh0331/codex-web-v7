@@ -10,6 +10,7 @@ const proveedores = require('./proveedores');
 const guardia = require('./guardia');
 const gitProyecto = require('./git');
 const sesion = require('./session');
+const { explicarSesion } = require('./cuentas');
 
 /** Resume la llamada a una herramienta en una linea legible. */
 function resumirHerramienta(nombre, entrada) {
@@ -887,10 +888,12 @@ class Orchestrator {
         this.store.updateAgent(agent.id, { session_id: null });
         this.store.event('session.reset', agent.id, { motivo: out.error });
       }
-      this.store.addMessage(agent.id, 'system', `Error en el turno: ${out.error}`, { turn_id: turn.id });
+      const suya = this.store.listarCuentas().find((c) => agent.project && c.project_id === agent.project.id && c.proveedor === motorTurno.nombre);
+      const explicado = explicarSesion(out.error, suya && suya.etiqueta);
+      this.store.addMessage(agent.id, 'system', explicado || `Error en el turno: ${out.error}`, { turn_id: turn.id });
       this.store.finishTurn(turn.id, { status: out.timeout ? 'timeout' : 'error', error: out.error, uso: out.uso, cost: out.cost, modelUsage: out.modelUsage, proveedor: motorTurno.nombre, modelo: modeloTurno });
       this.store.event('turn.error', agent.id, { turn_id: turn.id, error: out.error });
-      this.notificar('turn.error', agent, { error: out.error });
+      this.notificar('turn.error', agent, { error: explicado || out.error });
     }
 
     this.store.updateAgent(agent.id, { status: 'idle' });

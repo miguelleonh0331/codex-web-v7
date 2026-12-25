@@ -1988,3 +1988,7 @@ body.con-cli .editor-modo{top:var(--cli-alto)}
 .work-notice.en-espera{opacity:.65;border-left-color:#596b82;background:#161e2b}
 .work-notice.en-espera p{margin:4px 0 0}
 @media(max-width:700px){.aprobacion-chat{max-height:52vh}.aprobacion-tarjeta{padding:10px}}
+
+/* Sesion caducada: del aviso a volver a conectar la cuenta */
+.reconectar-cuenta{display:block;margin:8px 0 2px;padding:6px 12px;border:1px solid #ffb020;background:transparent;color:#ffb020;border-radius:6px;cursor:pointer;font:inherit}
+.reconectar-cuenta:hover{background:#ffb02022}

@@ -1,5 +1,18 @@
 # Cambios de agentes
 
+## 2026-12-25 — Sesión de una cuenta caducada: aviso claro y «Reconectar»
+
+- **Fallo:** en una instalación dejaron de funcionar todas las cuentas a la vez. Tenían copias de sesiones que otra instalación ya había renovado; el permiso de renovación es de un solo uso y las demás copias dejan de valer. En pantalla salía el error del CLI, en inglés y repetido, y la única salida era borrar la cuenta y crearla otra vez.
+- **Aviso:** en especialistas y en Sistema dice qué cuenta es, qué pasó y qué hacer, con un botón que lleva a Cuentas. El error original va al final. Lo escribe `explicarSesion` (`src/cuentas.js`); los dos chats reconocen su primera línea para poner el botón.
+- **«↻ Reconectar» en Cuentas:** vuelve a iniciar sesión sin soltar la cuenta de su proyecto.
+  - Se hace en una carpeta limpia (`session-nueva`): si se cancela no se pierde nada, y el CLI no ve la credencial anterior.
+  - Al terminar, la sesión nueva se copia a la cuenta y al proyecto que la usa. Si se entra con otro correo, no se cambia nada y se dice.
+  - Con equipo activo, la cuenta que usa otra instalación se reconecta allí.
+- Las cuentas que parecen caducadas salen marcadas con ⚠.
+- **Error repetido:** si lo caducado es la cuenta de Jefe Maestro, ya no se le despierta para revisar el fallo (repetía el mismo error); se avisa al usuario. Si cae un especialista, sí se le avisa.
+- **Para que no vuelva a pasar:** cada instalación con su propio inicio de sesión, o el baúl en equipo. Exportar el baúl y usar las dos copias a la vez acaba así.
+- **Pruebas:** `test/cuentas-reconectar.test.js`, `test/workflow.test.js` y recorrido en el navegador con cuentas inventadas (el enlace y el código salen; el último paso, autorizar una cuenta real, no se probó). Caché `v4-shell-v87`.
+
 ## 2026-12-24 — CLI de Sistema con clave y avisos del dictado
 
 - **CLI de Sistema:** con clave de administrador puesta y la sesión cerrada (o caducada a los 30 min), la consola decía «conexión cerrada» sin más. Ahora pide la clave antes de conectar; si se cancela, lo dice y Enter la vuelve a pedir.

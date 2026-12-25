@@ -1,5 +1,6 @@
 'use strict';
 const crypto = require('node:crypto');
+const { explicarSesion } = require('./cuentas');
 const stamp = () => new Date().toISOString();
 const pair = (a, b) => [a, b].sort().join(':');
 const terminal = new Set(['done', 'cancelled']);
@@ -483,6 +484,11 @@ class Workflow {
       // normal: podria hacer el trabajo sin aprobacion. Solo se avisa al usuario.
       if (turn.modo === 'plan') {
         this.notice(task, 'error', 'No se pudo preparar el plan', `${String(error || status)}\nNo se ha cambiado nada. Vuelve a enviar la tarea (con o sin «Planear primero»).`);
+        return;
+      }
+      // Con la sesion de Jefe Maestro caducada, despertarlo solo repite el mismo error.
+      if (agent.es_arquitecto && explicarSesion(error)) {
+        this.notice(task, 'error', 'Jefe Maestro no puede trabajar: hay que reconectar su cuenta', explicarSesion(error));
         return;
       }
       if (turn.origin !== 'workflow') this.wakeChief(task, `Intento fallido de ${task.title}: ${error || status}. Revisa el estado antes de reintentar, sin duplicar efectos.`);

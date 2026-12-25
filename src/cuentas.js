@@ -165,4 +165,76 @@ async function estadoDelProyecto(cfgP, proveedor) {
   return { conectado: !!est.conectado, cuenta: est.cuenta || null, plan: est.plan || null };
 }
 
-module.exports = { cfgDeCuenta, datosDeCuenta, asignar, liberar, archivoCredencial, registrarDelProyecto, estadoDelProyecto };
+// ------------------------------------------------------------ reconectar
+//
+// Volver a iniciar sesion en una cuenta que ya existe. Se hace en una carpeta
+// limpia y solo al terminar bien se copia encima de la vieja: si se cancela no
+// se pierde nada, y el CLI no ve (ni puede revocar) la credencial anterior, que
+// otra instalacion puede estar usando ya renovada.
+
+const dirReconexion = (cuenta) => `${cuenta.session_dir}-nueva`;
+
+/** La cuenta tal como la debe ver el login: con su carpeta, o la limpia si es una reconexion. */
+function paraLogin(cuenta, { empezar = false } = {}) {
+  if (cuenta.estado === 'conectando') return cuenta;
+  const dir = dirReconexion(cuenta);
+  if (empezar) fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  fs.mkdirSync(dir, { recursive: true });
+  return { ...cuenta, session_dir: dir };
+}
+
+/** Motivo por el que no se puede reconectar aqui, o null. */
+function noReconectable(store, cuenta) {
+  return cuenta.remota && store.listarEquipo().some((x) => x.estado === 'activo')
+    ? `esta cuenta está en uso en «${cuenta.remota}»: reconéctala allí` : null;
+}
+
+/** El login termino bien: la cuenta nueva queda libre; la reconectada conserva su sitio. */
+function completarLogin(store, cuenta, { cuenta_email: email = null, plan = null } = {}) {
+  if (cuenta.estado === 'conectando') {
+    store.updateCuenta(cuenta.id, { estado: 'libre', cuenta_email: email, plan });
+    store.event('cuenta.conectada', null, { cuenta_id: cuenta.id, etiqueta: cuenta.etiqueta, email });
+    return { ok: true };
+  }
+  const nueva = dirReconexion(cuenta);
+  const limpiar = () => { try { fs.rmSync(nueva, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* se limpia al empezar otra */ } };
+  if (email && cuenta.cuenta_email && email.toLowerCase() !== cuenta.cuenta_email.toLowerCase()) {
+    limpiar();
+    return { ok: false, error: `entraste con ${email}, pero esta cuenta es ${cuenta.cuenta_email}. No se cambió nada: vuelve a intentarlo con la cuenta correcta` };
+  }
+  const r = copiarCredencial(cuenta.proveedor, nueva, cuenta.session_dir);
+  if (!r.ok) return { ok: false, error: r.motivo };
+  const proyecto = cuenta.estado === 'asignada' && cuenta.project_id ? store.getProject(cuenta.project_id) : null;
+  if (proyecto) copiarCredencial(cuenta.proveedor, nueva, proyecto.session_dir);
+  limpiar();
+  store.updateCuenta(cuenta.id, { cuenta_email: email || cuenta.cuenta_email, plan: plan || cuenta.plan, remota: null });
+  store.event('cuenta.reconectada', null, { cuenta_id: cuenta.id, etiqueta: cuenta.etiqueta, project_id: proyecto ? proyecto.id : null });
+  return { ok: true };
+}
+
+/** Lo que se puede saber de una sesion sin gastarla: null si parece al dia. */
+function avisoSesion(store, cuenta, ahora = Date.now()) {
+  if (cuenta.estado === 'conectando') return null;
+  const proyecto = cuenta.estado === 'asignada' && cuenta.project_id ? store.getProject(cuenta.project_id) : null;
+  let d;
+  try { d = JSON.parse(fs.readFileSync(archivoCredencial(cuenta.proveedor, proyecto ? proyecto.session_dir : cuenta.session_dir), 'utf8')); } catch { return 'sin sesión'; }
+  if (cuenta.proveedor === 'claude') return d.claudeAiOauth && !d.claudeAiOauth.refreshToken ? 'sesión caducada' : null;
+  try {
+    const { exp } = JSON.parse(Buffer.from(d.tokens.access_token.split('.')[1], 'base64url').toString('utf8'));
+    return exp * 1000 < ahora ? 'sin renovar: puede haber caducado' : null;
+  } catch { return null; }
+}
+
+const SESION_CADUCADA = /sesion de claude caducada|refresh token (was already used|has expired|was revoked)|token could not be refreshed|log out and sign in again|not logged in|please run \/login|oauth (session|token)[^.]*(expired|revoked|invalid)/i;
+
+/** El CLI lo dice en ingles y sin decir de que cuenta. Devuelve null si el error es otro. */
+function explicarSesion(error, etiqueta) {
+  if (!SESION_CADUCADA.test(String(error || ''))) return null;
+  // La primera linea es la que reconocen app.js y sistema.js para poner el boton.
+  return `Hay que volver a iniciar sesión en la cuenta${etiqueta ? ` «${etiqueta}»` : ' de este chat'}.\n`
+    + 'Qué pasó: su sesión caducó, o la renovó otra instalación que usa la misma cuenta.\n'
+    + 'Qué hacer: en Orquestador → Cuentas pulsa «↻ Reconectar», entra con esa misma cuenta y vuelve a enviar el mensaje.\n'
+    + `Detalle técnico: ${error}`;
+}
+
+module.exports = { paraLogin, noReconectable, completarLogin, avisoSesion, explicarSesion, cfgDeCuenta, datosDeCuenta, asignar, liberar, archivoCredencial, registrarDelProyecto, estadoDelProyecto };

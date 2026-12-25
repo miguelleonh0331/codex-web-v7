@@ -39,6 +39,7 @@ const proveedores = require('./proveedores');
 const navegador = require('./navegador');
 const habitos = require('./habitos');
 const { cuandoVuelve } = require('./cuota');
+const { explicarSesion } = require('./cuentas');
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS sistema_chats (
@@ -1099,7 +1100,7 @@ class Sistema {
       this.db.prepare(`UPDATE sistema_chats SET ${t.proveedor === 'codex' ? 'sesion_codex' : 'sesion_claude'}=NULL WHERE id=?`).run(chat.id);
     }
     this._cerrar(t, { estado: 'error', error, ...datos });
-    this._mensaje(t.chat_id, 'sistema', `El agente termino con error: ${error}`, t.id);
+    this._mensaje(t.chat_id, 'sistema', explicarSesion(error, t.cuenta_etiqueta) || `El agente termino con error: ${error}`, t.id);
     this.vivos.delete(t.id);
   }
 

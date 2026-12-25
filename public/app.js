@@ -1226,7 +1226,11 @@ function filaMensaje(m, actual) {
           <span class="nom">${escapeHtml(f.nombre)}</span>
           <span class="peso">${pesoLegible(f.bytes || 0)}</span>
         </a>`).join('')}</span>` : '') + `</span>` +
+      (m.role === 'system' && /^Hay que volver a iniciar sesión en la cuenta/.test(m.body)
+        ? '<button type="button" class="reconectar-cuenta">↻ Reconectar cuenta</button>' : '') +
       (m.meta && m.meta.plan_task ? tarjetaPlan(m.meta.plan_task) : '');
+    const reconectar = el.querySelector('.reconectar-cuenta');
+    if (reconectar) reconectar.onclick = () => abrirPagina('/orquestador.html?reconectar=1&projectId=' + encodeURIComponent(pisoActual || ''));
     el.style.setProperty('--color-quien', color);
     el.dataset.id = m.id;
     if (m.meta && m.meta.plan_task) enlazarTarjetaPlan(el);

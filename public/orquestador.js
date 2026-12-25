@@ -299,7 +299,20 @@ function filaCuenta(c) {
     acciones.append(borrar);
   }
 
-  fila.append(etq, badge, email, limites, acciones);
+  if (c.reconectable) {
+    const rec = document.createElement('button'); rec.type = 'button'; rec.textContent = '↻ Reconectar';
+    rec.title = 'Volver a iniciar sesión en esta cuenta, sin quitarla de su proyecto';
+    rec.onclick = () => { iniciarLogin(c); $('#login-en-curso').scrollIntoView({ block: 'nearest' }); };
+    acciones.prepend(rec);
+  }
+  fila.append(etq, badge, email);
+  if (c.aviso) {
+    const av = document.createElement('span'); av.className = 'estado-badge asignada'; av.textContent = '⚠ ' + c.aviso;
+    fila.append(av);
+    fila.style.boxShadow = 'inset 3px 0 0 #ffb020';
+    fila.style.paddingLeft = '10px';
+  }
+  fila.append(limites, acciones);
   return fila;
 }
 
@@ -358,8 +371,8 @@ async function iniciarLogin(c) {
       loginEnCurso.timer = setInterval(async () => {
         try {
           const chk = await peticion(`/api/cuentas/${encodeURIComponent(c.id)}/login/codex/check`);
-          if (chk.listo) { detenerLoginEnCurso(); registrar(`Cuenta "${c.etiqueta}" conectada.`); await cargarCuentas(); }
-          else if (chk.error) { caja.textContent = 'Error: ' + chk.error; detenerLoginEnCurso(); }
+          if (chk.listo) { detenerLoginEnCurso(); registrar(`Cuenta "${c.etiqueta}" conectada.`); await cargarCuentas(); if (proyectoId) await cargarProveedor(); }
+          else if (chk.error) { detenerLoginEnCurso(); caja.textContent = 'Error: ' + chk.error; host.replaceChildren(caja); }
         } catch { /* red momentánea: reintenta en el próximo tick */ }
       }, 3000);
     } else {
@@ -374,7 +387,7 @@ async function iniciarLogin(c) {
           const r = await peticion(`/api/cuentas/${encodeURIComponent(c.id)}/login/claude/code`, {
             method: 'POST', body: JSON.stringify({ codigo: input.value })
           });
-          if (r.ok) { detenerLoginEnCurso(); registrar(`Cuenta "${c.etiqueta}" conectada.`); await cargarCuentas(); }
+          if (r.ok) { detenerLoginEnCurso(); registrar(`Cuenta "${c.etiqueta}" conectada.`); await cargarCuentas(); if (proyectoId) await cargarProveedor(); }
           else { caja.append(document.createElement('br'), document.createTextNode('Error: ' + r.error)); enviar.disabled = false; }
         } catch (e) { caja.append(document.createElement('br'), document.createTextNode('Error: ' + e.message)); enviar.disabled = false; }
       };
@@ -391,6 +404,8 @@ $('#cuentas-toggle').onclick = async () => {
   cargarCuentas();
   if (window.ADMIN) ADMIN.estado().then((e) => { $('#cuentas-bloquear').hidden = !e.configurada; });
 };
+// Se llega desde el aviso de sesion caducada de un chat: directo a las cuentas.
+if (new URL(location.href).searchParams.has('reconectar')) $('#cuentas-toggle').click();
 $('#cuentas-bloquear').onclick = async () => { await ADMIN.salir(); detenerLoginEnCurso(); $('#panel-cuentas').hidden = true; };
 $('#cuentas-cerrar').onclick = () => { detenerLoginEnCurso(); $('#panel-cuentas').hidden = true; };
 $('#nueva-cuenta-crear').onclick = async () => {
