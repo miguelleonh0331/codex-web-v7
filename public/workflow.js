@@ -541,6 +541,7 @@ function providerBadge(project) {
     || (typeof PROYECTO !== 'undefined' && PROYECTO && PROYECTO.proveedor) || '';
   const claude = /claude|anthropic/i.test(who);
   const codex = /codex|openai|gpt/i.test(who);
+  if (who === 'deepseek') { span.textContent = 'DS'; span.title = 'Proyecto sobre DeepSeek'; return span; }
   if (!claude && !codex) { span.hidden = true; return span; }
   span.classList.add(claude ? 'claude' : 'openai');
   span.innerHTML = claude

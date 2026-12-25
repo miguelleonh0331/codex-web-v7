@@ -37,7 +37,7 @@ ${win ? '' : '     rtk ls <dir>              en vez de ls -la      -> 77% menos\
 
 /** Como buscar. Claude tiene sus herramientas Grep y Glob; Codex, el rg que trae consigo. */
 function busqueda(proveedor) {
-  if (proveedor === 'claude') {
+  if (proveedor === 'claude' || proveedor === 'deepseek') {
     return `D. BUSCA CON TUS HERRAMIENTAS, NO CON LA SHELL.
    Para buscar texto usa Grep y para encontrar archivos Glob: ya respetan
    .gitignore y acotan la salida. No uses grep -r ni find para eso.`;

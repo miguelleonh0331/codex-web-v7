@@ -122,7 +122,7 @@ async function cargarProveedor() {
 
 let loginEnCurso = null;
 
-function etiquetaProveedorCuenta(p) { return p === 'codex' ? 'ChatGPT (codex)' : 'Claude'; }
+function etiquetaProveedorCuenta(p) { return p === 'codex' ? 'ChatGPT (codex)' : p === 'deepseek' ? 'DeepSeek' : 'Claude'; }
 
 async function cargarCuentas() {
   const host = $('#lista-cuentas');
@@ -242,7 +242,7 @@ function pintarCuentas(cuentas) {
     host.innerHTML = '<p class="cuenta-vacio">Todavía no hay cuentas en el baúl. Crea la primera arriba.</p>';
     return;
   }
-  for (const prov of ['codex', 'claude']) {
+  for (const prov of ['codex', 'claude', 'deepseek']) {
     const grupo = cuentas.filter((c) => c.proveedor === prov);
     if (!grupo.length) continue;
     const titulo = document.createElement('div');
@@ -261,6 +261,8 @@ function filaCuenta(c) {
   email.textContent = c.cuenta_email
     ? c.cuenta_email + (c.plan ? ' · ' + c.plan : '')
     : (c.estado === 'conectando' ? 'conectando…' : 'sin datos de cuenta');
+  const dePago = c.tipo === 'clave';
+  if (dePago) email.textContent = `gastado hoy ${dolares(c.gasto_hoy)} de ${dolares(c.tope_diario)} · máximo por turno ${dolares(c.tope_turno)}`;
   const limites = document.createElement('span'); limites.className = 'limites-mini';
   for (const l of (c.limites || [])) limites.append(pintarLimite(l));
   const acciones = document.createElement('span'); acciones.className = 'acciones';
@@ -299,13 +301,23 @@ function filaCuenta(c) {
     acciones.append(borrar);
   }
 
+  if (dePago) {
+    const cambiar = document.createElement('button'); cambiar.type = 'button'; cambiar.textContent = 'Cambiar clave o límites';
+    cambiar.onclick = () => { cambiarClave(c); $('#login-en-curso').scrollIntoView({ block: 'nearest' }); };
+    acciones.prepend(cambiar);
+  }
   if (c.reconectable) {
     const rec = document.createElement('button'); rec.type = 'button'; rec.textContent = '↻ Reconectar';
     rec.title = 'Volver a iniciar sesión en esta cuenta, sin quitarla de su proyecto';
     rec.onclick = () => { iniciarLogin(c); $('#login-en-curso').scrollIntoView({ block: 'nearest' }); };
     acciones.prepend(rec);
   }
-  fila.append(etq, badge, email);
+  fila.append(etq, badge);
+  if (dePago) {
+    const pago = document.createElement('span'); pago.className = 'estado-badge pago'; pago.textContent = 'API key · de pago';
+    fila.append(pago);
+  }
+  fila.append(email);
   if (c.aviso) {
     const av = document.createElement('span'); av.className = 'estado-badge asignada'; av.textContent = '⚠ ' + c.aviso;
     fila.append(av);
@@ -316,8 +328,58 @@ function filaCuenta(c) {
   return fila;
 }
 
+// ------------------------------------------------ cuentas por API key
+// La clave solo viaja del campo oculto al servidor; nunca vuelve a la pagina.
+
+const dolares = (n) => (Number(n) || 0).toFixed(2).replace('.', ',') + ' $';
+
+function camposClave(proveedor, { topeTurno = 1, topeDiario = 5, nueva = true } = {}) {
+  const caja = document.createDocumentFragment();
+  const campo = (texto, attrs) => {
+    const l = document.createElement('label'); l.append(texto);
+    const i = Object.assign(document.createElement('input'), attrs); l.append(i);
+    caja.append(l); return i;
+  };
+  const clave = Object.assign(document.createElement('input'), { type: 'password', autocomplete: 'off', spellcheck: false,
+    placeholder: nueva ? 'Pega aquí tu API key' : 'Clave nueva (vacío: se queda la que hay)' });
+  clave.setAttribute('aria-label', 'API key');
+  caja.append(clave);
+  const num = { type: 'number', min: '0.05', max: '1000', step: '0.05' };
+  const turno = campo('Máximo por turno, $', { ...num, value: topeTurno });
+  const dia = campo('Máximo por día, $', { ...num, value: topeDiario });
+  const nota = document.createElement('p');
+  nota.textContent = 'La clave se guarda solo en esta instalación, no se vuelve a mostrar y no sale al llevar el baúl a otro servidor. '
+    + 'El gasto es una estimación y un turno puede pasarse en lo que cueste su última respuesta: pon también un límite en la web del proveedor.'
+    + (proveedor === 'deepseek' ? ' Lo que escribas y los archivos que lea el agente se envían a DeepSeek.' : '');
+  caja.append(nota);
+  return { caja, leer: () => ({ clave: clave.value.trim(), topeTurno: turno.value, topeDiario: dia.value }), vaciar: () => { clave.value = ''; } };
+}
+
+function cambiarClave(c) {
+  detenerLoginEnCurso();
+  const caja = document.createElement('div'); caja.className = 'login-caja';
+  const campos = document.createElement('div'); campos.className = 'campos-clave';
+  const f = camposClave(c.proveedor, { topeTurno: c.tope_turno, topeDiario: c.tope_diario, nueva: false });
+  campos.append(f.caja);
+  const error = document.createElement('div');
+  const boton = (texto, fn) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = texto; b.onclick = fn; return b; };
+  caja.append(`Cuenta «${c.etiqueta}»`, campos, boton('Guardar', async () => {
+    try {
+      const v = f.leer();
+      await peticion(`/api/cuentas/${encodeURIComponent(c.id)}/clave`, { method: 'POST', body: JSON.stringify(v) });
+      f.vaciar();
+      detenerLoginEnCurso();
+      registrar(`Cuenta "${c.etiqueta}": ${v.clave ? 'clave y límites guardados' : 'límites guardados'}.`);
+      await cargarCuentas();
+      if (proyectoId) await cargarProveedor();
+    } catch (e) { error.textContent = 'No se guardó: ' + e.message; }
+  }), ' ', boton('Cancelar', detenerLoginEnCurso), error);
+  $('#login-en-curso').replaceChildren(caja);
+}
+
 async function reasignarCuenta(c) {
   if (!proyectoId) return;
+  if (c.tipo === 'clave' && !confirm(`«${c.etiqueta}» es de pago: lo que hagan con ${etiquetaProveedorCuenta(c.proveedor)} los especialistas de este proyecto se cobrará a tu API key, hasta ${dolares(c.tope_diario)} al día.${c.proveedor === 'claude' ? ' La suscripción de Claude que use el proyecto queda libre en el baúl.' : ''} ¿Asignarla?`)) return;
   try {
     await peticion(`/api/projects/${encodeURIComponent(proyectoId)}/reasignar-cuenta`, {
       method: 'POST', body: JSON.stringify({ cuentaId: c.id })
@@ -408,10 +470,31 @@ $('#cuentas-toggle').onclick = async () => {
 if (new URL(location.href).searchParams.has('reconectar')) $('#cuentas-toggle').click();
 $('#cuentas-bloquear').onclick = async () => { await ADMIN.salir(); detenerLoginEnCurso(); $('#panel-cuentas').hidden = true; };
 $('#cuentas-cerrar').onclick = () => { detenerLoginEnCurso(); $('#panel-cuentas').hidden = true; };
+let campoNuevo = null;
+function pintarTipoCuenta() {
+  const [proveedor, tipo] = $('#nueva-cuenta-proveedor').value.split(':');
+  campoNuevo = tipo ? camposClave(proveedor) : null;
+  $('#nueva-cuenta-clave').hidden = !tipo;
+  $('#nueva-cuenta-clave').replaceChildren(...(campoNuevo ? [campoNuevo.caja] : []));
+  $('#nueva-cuenta-crear').textContent = tipo ? '+ Guardar cuenta' : '+ Crear sesión';
+}
+$('#nueva-cuenta-proveedor').onchange = pintarTipoCuenta;
+pintarTipoCuenta();   // el navegador puede recordar la opción al recargar
+
 $('#nueva-cuenta-crear').onclick = async () => {
-  const proveedor = $('#nueva-cuenta-proveedor').value;
+  const [proveedor, tipo] = $('#nueva-cuenta-proveedor').value.split(':');
   const etiqueta = $('#nueva-cuenta-etiqueta').value.trim();
   if (!etiqueta) { alert('Ponle una etiqueta a la cuenta.'); return; }
+  if (tipo) {
+    try {
+      await peticion('/api/cuentas', { method: 'POST', body: JSON.stringify({ proveedor, tipo, etiqueta, ...campoNuevo.leer() }) });
+      campoNuevo.vaciar();
+      $('#nueva-cuenta-etiqueta').value = '';
+      registrar(`Cuenta de pago "${etiqueta}" guardada.`);
+      await cargarCuentas();
+    } catch (e) { alert('No se pudo guardar la cuenta: ' + e.message); }
+    return;
+  }
   try {
     const c = await peticion('/api/cuentas', { method: 'POST', body: JSON.stringify({ proveedor, etiqueta }) });
     $('#nueva-cuenta-etiqueta').value = '';

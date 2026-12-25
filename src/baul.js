@@ -89,6 +89,8 @@ function exportar(store, { clave, instalacion = '' }) {
   const cuentas = [];
   const sinCredencial = [];
   for (const c of store.listarCuentas()) {
+    // Las claves de pago no salen de esta instalación (src/claves.js).
+    if (c.tipo === 'clave') { sinCredencial.push(`${c.etiqueta} (API key: se escribe en cada instalación)`); continue; }
     const credencial = credencialVigente(store, c);
     if (!credencial) { sinCredencial.push(c.etiqueta); continue; }
     cuentas.push({ proveedor: c.proveedor, etiqueta: c.etiqueta, cuenta_email: c.cuenta_email || null, plan: c.plan || null, credencial });

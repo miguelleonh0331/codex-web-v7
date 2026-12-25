@@ -11,6 +11,7 @@ const guardia = require('./guardia');
 const gitProyecto = require('./git');
 const sesion = require('./session');
 const { explicarSesion } = require('./cuentas');
+const claves = require('./claves');
 
 /** Resume la llamada a una herramienta en una linea legible. */
 function resumirHerramienta(nombre, entrada) {
@@ -106,6 +107,7 @@ class Orchestrator {
   }
 
   start(intervalMs = 1000) {
+    claves.cerrarHuerfanos(this.store);
     const recovered = this.store.recoverStaleTurns();
     this.store.workflow.recover();
     if (recovered) console.log(`[orq] ${recovered} turno(s) interrumpido(s) por un reinicio previo, marcados como error`);
@@ -281,6 +283,10 @@ class Orchestrator {
       if (this.restaurando.has(cola.proyecto.id)) continue;
       const agent = this.store.getAgent(turn.agent_id);
       if (!agent || agent.archived) continue;
+      // Cuenta por API key con todo el limite del dia apartado por turnos en
+      // marcha: se queda en la cola hasta que terminen y se sepa lo que sobra.
+      const dePago = claves.deProyecto(this.store, cola.proyecto.id, agent.proveedor || cola.proyecto.proveedor || 'claude');
+      if (dePago && claves.debeEsperar(this.store, this.cfg, dePago)) continue;
       if (!this.compactarSiHaceFalta(turn, agent)) this.execute(turn, agent);
       cola.running += 1;
       lanzados += 1;
@@ -618,7 +624,7 @@ class Orchestrator {
     // traduce con el mapa del proveedor que va a ejecutar de verdad.
     this.aplicarNivel(agent, turn);
     const motorTurno = proveedores.paraAgente(agent, this.cfg);
-    const modeloTurno = motorTurno.nombre === 'codex'
+    const modeloTurno = motorTurno.modeloPara ? motorTurno.modeloPara(agent.model) : motorTurno.nombre === 'codex'
       ? agent.model || this.cfg.modelCodex || null
       : agent.model || this.cfg.model || motorTurno.modeloPorDefecto || null;
     this.store.markTurnRunning(turn.id, { proveedor: motorTurno.nombre, modelo: modeloTurno });
@@ -666,7 +672,16 @@ class Orchestrator {
     }
 
     let out;
+    let pago = null;
     try {
+      const cuentaClave = claves.deProyecto(this.store, agent.project_id, motorTurno.nombre);
+      if (cuentaClave) {
+        pago = claves.abrir(this.store, this.cfg, cuentaClave, { origen: `turno:${turn.id}`, sesion: agent.session_id });
+        // Sin enumerar: el agente se copia y se escribe en registros.
+        Object.defineProperty(agent, 'pago', { value: pago, enumerable: false });
+      } else if (motorTurno.nombre === 'deepseek') {
+        throw new Error('Este proyecto no tiene una cuenta de DeepSeek. Créala en Orquestador → Cuentas y pulsa «Asignar a este proyecto».');
+      }
       out = await runTurn(
         this.cfg, agent, turn, log,
         (ev) => this.alVuelo(agent, turn, ev),
@@ -674,6 +689,13 @@ class Orchestrator {
       );
     } catch (err) {
       out = { ok: false, error: err.message };
+    }
+    if (motorTurno.nombre !== 'codex') {
+      try { claves.apuntarSesion(this.store, out); } catch { /* telemetria: nunca tumba el turno */ }
+    }
+    if (pago) {
+      out.cost = claves.cerrar(this.store, pago, out);
+      if (!out.ok) out.error = claves.explicar(out.error, pago) || out.error;
     }
 
     this.active.delete(turn.id);
@@ -763,7 +785,7 @@ class Orchestrator {
     const cfgDelTurno = agent.project
       ? { ...this.cfg, sessionDir: agent.project.session_dir, sessionDirCodex: agent.project.session_dir }
       : this.cfg;
-    if (esClaudeDeVerdad && !out.ok && /oauth|authenticate|session expired|not logged in/i.test(out.error || '') && !this.reintentados.has(turn.id)) {
+    if (esClaudeDeVerdad && !pago && !out.ok && /oauth|authenticate|session expired|not logged in/i.test(out.error || '') && !this.reintentados.has(turn.id)) {
       this.reintentados.add(turn.id);
       const r = sesion.recuperar(cfgDelTurno);
       this.store.event('session.recuperada', agent.id, { turn_id: turn.id, ok: r.ok, motivo: r.motivo || null, expira: r.expira || null });

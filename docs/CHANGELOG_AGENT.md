@@ -1,5 +1,16 @@
 # Cambios de agentes
 
+## 2026-12-25 — Cuentas por API key: Claude y DeepSeek de pago
+
+- **Qué hay:** en Orquestador → Cuentas se crean cuentas «API key (de pago)» de Claude y de DeepSeek. Se asignan a un proyecto o se eligen en Sistema como las demás. DeepSeek es un proveedor nuevo (`src/proveedores/deepseek.js`) que usa el mismo programa Claude Code contra su dirección compatible.
+- **La clave** (`src/claves.js`) se escribe en un campo oculto y queda en `cuentas/<id>/session/clave.json`. No se devuelve por la API, no se copia al proyecto ni al chat y no sale al exportar el baúl ni en el equipo.
+  - El CLI la pide con `apiKeyHelper` (`src/leer-clave.js`): así no está en el entorno de los comandos del agente ni en la línea de órdenes. `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB` no sirve: fuerza el modo de permisos «default» y el agente deja de ser autónomo.
+  - Si el agente llega a leer el archivo, se tapa en chats, registros y salida cruda. **No es una barrera:** un agente con consola puede leerla. Conviene una clave solo para MADRE y con poco saldo.
+- **Límites, siempre puestos:** por turno y por día. Al lanzar se aparta el máximo del turno (`gasto_claves`) y al terminar se cambia por lo real; varios turnos a la vez no se saltan el límite. Un turno puede pasarse en lo que cueste su última respuesta.
+- **Nunca de suscripción a pago sin pedirlo:** ni al agotarse la cuota, ni si la cuenta elegida desaparece, ni por defecto. Desde una de pago tampoco se cambia sola.
+- **Coste real por turno:** al continuar una conversación, el CLI (desde 2.1.277) informa del total de toda ella; para estas cuentas se resta lo anterior (`sesion_consumo`). El de DeepSeek se calcula con su tarifa (hora punta incluida), porque el CLI le pone un precio inventado. **Pendiente:** el gasto de los turnos con suscripción sigue apuntando ese acumulado.
+- **Pruebas:** `test/claves.test.js` y recorrido con el CLI real contra un servidor falso, con claves inventadas. No se ha usado ninguna clave real ni se ha llamado a DeepSeek o Anthropic. Sin probar en Linux. Caché `v4-shell-v88`.
+
 ## 2026-12-25 — Sesión de una cuenta caducada: aviso claro y «Reconectar»
 
 - **Fallo:** en una instalación dejaron de funcionar todas las cuentas a la vez. Tenían copias de sesiones que otra instalación ya había renovado; el permiso de renovación es de un solo uso y las demás copias dejan de valer. En pantalla salía el error del CLI, en inglés y repetido, y la única salida era borrar la cuenta y crearla otra vez.

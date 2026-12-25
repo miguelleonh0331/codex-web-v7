@@ -19,6 +19,7 @@ const path = require('node:path');
 
 const auth = require('./auth');
 const authCodex = require('./auth-codex');
+const claves = require('./claves');
 
 /** Mismo archivo que usan auth.js (Claude) y auth-codex.js (Codex) para leer/guardar la sesion. */
 function archivoCredencial(proveedor, dir) {
@@ -72,6 +73,17 @@ function asignar(store, cuenta, proyecto) {
   );
   if (anterior) liberar(store, anterior);
 
+  // Por API key: la clave no se copia al proyecto, se lee de la cuenta al lanzar.
+  if (claves.esClave(cuenta)) {
+    if (!claves.tiene(cuenta)) throw new Error(`«${cuenta.etiqueta}» no tiene su clave guardada.`);
+    // La sesion que habia vuelve entera al baul: si quedara aqui otra copia, las
+    // dos se renovarian por su lado y una dejaria de valer.
+    if (anterior && !claves.esClave(anterior)) fs.rmSync(archivoCredencial(cuenta.proveedor, proyecto.session_dir), { force: true });
+    store.updateCuenta(cuenta.id, { estado: 'asignada', project_id: proyecto.id });
+    store.event('cuenta.asignada', null, { cuenta_id: cuenta.id, etiqueta: cuenta.etiqueta, project_id: proyecto.id });
+    return { ok: true, cuentaAnteriorId: anterior ? anterior.id : null };
+  }
+
   const r = copiarCredencial(cuenta.proveedor, cuenta.session_dir, proyecto.session_dir);
   if (!r.ok) throw new Error(`no se pudo instalar la credencial de "${cuenta.etiqueta}": ${r.motivo}`);
 
@@ -87,7 +99,7 @@ function liberar(store, cuenta) {
     return { ok: true };
   }
   const proyecto = store.getProject(cuenta.project_id);
-  if (proyecto) {
+  if (proyecto && !claves.esClave(cuenta)) {
     // Mejor esfuerzo: si el proyecto ya no existe o no hay credencial que
     // recuperar, igual se libera la cuenta en vez de dejarla atascada.
     copiarCredencial(cuenta.proveedor, proyecto.session_dir, cuenta.session_dir);
@@ -123,6 +135,7 @@ function registrarDelProyecto(store, cfg, proyecto, proveedor, datos, { nuevoId 
   const extra = { cuenta_email: email, plan: datos.plan || null };
 
   const asignada = todas.find((c) => c.project_id === proyecto.id && c.estado === 'asignada');
+  if (claves.esClave(asignada)) return { registrada: false, motivo: 'el proyecto usa una cuenta por API key' };
   if (asignada) {
     if (mismo(asignada) || !asignada.cuenta_email) {
       copiarCredencial(proveedor, proyecto.session_dir, asignada.session_dir);
@@ -185,6 +198,7 @@ function paraLogin(cuenta, { empezar = false } = {}) {
 
 /** Motivo por el que no se puede reconectar aqui, o null. */
 function noReconectable(store, cuenta) {
+  if (claves.esClave(cuenta)) return 'esta cuenta es por API key: no tiene inicio de sesión, cámbiale la clave';
   return cuenta.remota && store.listarEquipo().some((x) => x.estado === 'activo')
     ? `esta cuenta está en uso en «${cuenta.remota}»: reconéctala allí` : null;
 }
@@ -214,6 +228,7 @@ function completarLogin(store, cuenta, { cuenta_email: email = null, plan = null
 
 /** Lo que se puede saber de una sesion sin gastarla: null si parece al dia. */
 function avisoSesion(store, cuenta, ahora = Date.now()) {
+  if (claves.esClave(cuenta)) return claves.tiene(cuenta) ? null : 'falta la clave';
   if (cuenta.estado === 'conectando') return null;
   const proyecto = cuenta.estado === 'asignada' && cuenta.project_id ? store.getProject(cuenta.project_id) : null;
   let d;

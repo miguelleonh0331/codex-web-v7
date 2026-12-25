@@ -41,6 +41,13 @@ a{color:#2bd4a0}
 .panel-body{padding:12px 14px;max-height:72vh;overflow:auto}
 .crear-cuenta{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding-bottom:12px;margin-bottom:12px;border-bottom:1px solid #262b36}
 .crear-cuenta input{flex:1;min-width:140px}
+.campos-clave{display:flex;flex-wrap:wrap;gap:8px;align-items:center;flex-basis:100%;font-size:12px;color:#8b93a7}
+.campos-clave[hidden]{display:none}
+.campos-clave label{display:flex;gap:6px;align-items:center}
+.campos-clave input[type=password]{flex:1 1 220px}
+.campos-clave input[type=number]{flex:none;width:76px;min-width:0}
+.campos-clave p{margin:0;flex-basis:100%;line-height:1.45}
+.cuenta-fila .estado-badge.pago{color:#e6b3ff;border-color:#5d3b75}
 .cuenta-grupo{font-size:12px;color:#8b93a7;margin:14px 0 6px;text-transform:uppercase;letter-spacing:.04em}
 .cuenta-fila{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid #262b36;font-size:13px}
 .cuenta-fila .etiqueta{min-width:140px;color:#e6e9ef}
@@ -262,8 +269,9 @@ pre,code,.cmd,.accion summary,.accion pre,.terminal-icon,.titlebar .icono,.secti
         <button type="button" id="cuentas-cerrar">✕ cerrar</button></header>
       <div class="panel-body">
         <div class="crear-cuenta">
-          <select id="nueva-cuenta-proveedor"><option value="codex">ChatGPT (codex)</option><option value="claude">Claude</option></select>
+          <select id="nueva-cuenta-proveedor"><option value="codex">ChatGPT (codex)</option><option value="claude">Claude</option><option value="claude:clave">Claude · API key (de pago)</option><option value="deepseek:clave">DeepSeek · API key (de pago)</option></select>
           <input type="text" id="nueva-cuenta-etiqueta" placeholder="Etiqueta, ej. gpt-02 trabajo">
+          <div class="campos-clave" id="nueva-cuenta-clave" hidden></div>
           <button type="button" id="nueva-cuenta-crear">+ Crear sesión</button>
         </div>
         <div id="login-en-curso"></div>

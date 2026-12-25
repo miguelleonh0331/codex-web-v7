@@ -22,8 +22,9 @@
  */
 const claude = require('./claude');
 const codex = require('./codex');
+const deepseek = require('./deepseek');
 
-const PROVEEDORES = { claude, codex };
+const PROVEEDORES = { claude, codex, deepseek };
 const POR_DEFECTO = 'claude';
 
 function obtener(nombre) {

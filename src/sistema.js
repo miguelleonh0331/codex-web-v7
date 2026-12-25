@@ -40,6 +40,7 @@ const navegador = require('./navegador');
 const habitos = require('./habitos');
 const { cuandoVuelve } = require('./cuota');
 const { explicarSesion } = require('./cuentas');
+const claves = require('./claves');
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS sistema_chats (
@@ -52,6 +53,7 @@ CREATE TABLE IF NOT EXISTS sistema_chats (
   auto_cuenta   INTEGER NOT NULL DEFAULT 1,
   sesion_claude TEXT,
   sesion_codex  TEXT,
+  sesion_deepseek TEXT,
   archived      INTEGER NOT NULL DEFAULT 0,
   created_at    TEXT NOT NULL,
   updated_at    TEXT NOT NULL
@@ -112,6 +114,8 @@ CREATE INDEX IF NOT EXISTS idx_sistema_acciones_ref ON sistema_acciones(turno_id
 `;
 
 const ESFUERZOS_CLAUDE = ['low', 'medium', 'high', 'xhigh', 'max'];
+// Cada proveedor guarda su conversacion a su manera: una columna por cada uno.
+const COL_SESION = { claude: 'sesion_claude', codex: 'sesion_codex', deepseek: 'sesion_deepseek' };
 const MAX_SALIDA = 20000;          // caracteres de salida guardados por accion
 const MAX_INTENTOS = 6;            // cambios de cuenta por mensaje, como mucho
 const INSTALACION = 'instalacion';
@@ -278,6 +282,8 @@ class Sistema {
     // Instalaciones anteriores: la columna tipo llego despues de la tabla.
     const cols = this.db.prepare('PRAGMA table_info(sistema_turnos)').all().map((c) => c.name);
     if (!cols.includes('tipo')) this.db.exec('ALTER TABLE sistema_turnos ADD COLUMN tipo TEXT');
+    const colsChat = this.db.prepare('PRAGMA table_info(sistema_chats)').all().map((c) => c.name);
+    if (!colsChat.includes('sesion_deepseek')) this.db.exec('ALTER TABLE sistema_chats ADD COLUMN sesion_deepseek TEXT');
     fs.mkdirSync(this.base, { recursive: true, mode: 0o700 });
     fs.mkdirSync(this.dirRegistro, { recursive: true, mode: 0o700 });
     for (const t of this.db.prepare("SELECT * FROM sistema_turnos WHERE estado='en_curso'").all()) {
@@ -290,7 +296,7 @@ class Sistema {
       }
       let ctx = {};
       try { ctx = JSON.parse(t.contexto || '{}'); } catch { /* sin contexto */ }
-      this.vivos.set(t.id, { bolsa: {}, final: null, resto: '', reenganchado: true, credencial: ctx.credencial || null, probadas: ctx.probadas || [t.cuenta_id] });
+      this.vivos.set(t.id, { bolsa: {}, final: null, resto: '', reenganchado: true, credencial: ctx.credencial || null, probadas: ctx.probadas || [t.cuenta_id], ...this._pagoDe(t) });
       this._registrar({ tipo: 'turno.reenganchado', chat_id: t.chat_id, turno_id: t.id, unidad: t.unidad });
     }
     // Lo ya leido de un turno reenganchado se vuelve a interpretar desde el
@@ -347,6 +353,8 @@ class Sistema {
    * `dir` es donde vive HOY la credencial de esa cuenta (su origen).
    */
   cuentas(proveedor) {
+    // Las de pago por API key, siempre al final: nunca salen elegidas por defecto.
+    const dePago = [];
     const out = [];
     const vistos = new Set();
     const agregar = (c) => {
@@ -361,10 +369,14 @@ class Sistema {
     const dirInstalacion = proveedor === 'codex'
       ? (this.cfg.sessionDirCodex || path.join(this.cfg.dataDir, 'session-codex'))
       : this.cfg.sessionDir;
-    if (dirInstalacion) agregar({ id: INSTALACION, etiqueta: 'Sesion de la instalacion', origen: 'instalacion', dir: dirInstalacion });
+    if (dirInstalacion && proveedor !== 'deepseek') agregar({ id: INSTALACION, etiqueta: 'Sesion de la instalacion', origen: 'instalacion', dir: dirInstalacion });
     const pool = typeof this.store.listarCuentas === 'function' ? this.store.listarCuentas() : [];
     for (const c of pool) {
       if (c.proveedor !== proveedor || c.estado === 'conectando') continue;
+      if (claves.esClave(c)) {
+        if (claves.tiene(c)) dePago.push({ id: `pool:${c.id}`, etiqueta: c.etiqueta, email: null, plan: c.plan, origen: 'pool', dir: c.session_dir, clave: true, ...claves.resumen(this.store, this.cfg, c) });
+        continue;
+      }
       let dir = c.session_dir;
       // Asignada a un proyecto: la credencial al dia esta en el proyecto.
       if (c.estado === 'asignada' && c.project_id) {
@@ -375,10 +387,22 @@ class Sistema {
     }
     const proyectos = typeof this.store.listProjects === 'function' ? this.store.listProjects() : [];
     for (const p of proyectos) {
-      if (!p.session_dir) continue;
+      if (!p.session_dir || proveedor === 'deepseek') continue;
       agregar({ id: `proyecto:${p.id}`, etiqueta: `Proyecto ${p.name}`, origen: 'proyecto', dir: p.session_dir });
     }
-    return out;
+    return [...out, ...dePago];
+  }
+
+  /** La que se usa cuando no hay una elegida: nunca una de pago, salvo en DeepSeek, que solo tiene de esas. */
+  _cuentaPorDefecto(proveedor) {
+    return this.cuentas(proveedor).find((c) => !c.clave || proveedor === 'deepseek') || null;
+  }
+
+  /** Lo que hace falta para medir y cerrar un turno de pago tras un reinicio del servicio. */
+  _pagoDe(t) {
+    const chat = this.getChat(t.chat_id);
+    const pago = claves.retomar(this.store, `sistema:${t.id}`, chat && chat[COL_SESION[t.proveedor]]);
+    return pago ? { pago, tapar: claves.tapador(pago) } : {};
   }
 
   _cuenta(proveedor, id) {
@@ -557,8 +581,9 @@ class Sistema {
     await this._leer(this.turno(t.id)).catch(() => {});
     const st = this.vivos.get(t.id);
     if (st) this._devolverCredencial(t, st);
+    const coste = st && st.pago ? claves.cerrar(this.store, st.pago, null) : undefined;
     this.vivos.delete(t.id);
-    this._cerrar(t, { estado: 'detenido', error: 'detenido por el usuario' });
+    this._cerrar(t, { estado: 'detenido', error: 'detenido por el usuario', coste_usd: coste });
     this._mensaje(chatId, 'sistema', 'Turno detenido por el usuario.', t.id);
     return { ok: true, turno: this.turno(t.id) };
   }
@@ -573,7 +598,8 @@ class Sistema {
   _dirChat(chatId) { return path.join(this.base, 'chats', chatId); }
 
   _binario(proveedor) {
-    const o = this.binarios[proveedor];
+    // DeepSeek usa el programa de Claude.
+    const o = this.binarios[proveedor === 'deepseek' ? 'claude' : proveedor];
     if (o) return { bin: o.bin, pre: o.pre || [] };
     const bin = proveedores.PROVEEDORES[proveedor].binario(this.cfg);
     return bin ? { bin, pre: [] } : null;
@@ -615,7 +641,7 @@ class Sistema {
    * Se reescribe en cada turno: un cambio de configuracion se aplica solo.
    */
   _prepararHabitos(prov, dirs) {
-    const dir = prov === 'codex' ? dirs.codex : dirs.claude;
+    const dir = dirs[prov];
     habitos.sembrarSkills(dir, this.cfg);
     if (prov !== 'codex') return;
     try {
@@ -631,9 +657,10 @@ class Sistema {
 
   _plan(chat, prompt, dirs, { tipo = null } = {}) {
     const prov = chat.proveedor;
+    const dirCli = dirs[prov];
     const b = this._binario(prov);
     if (!b) throw new Error(proveedores.PROVEEDORES[prov].faltaBinario);
-    const sesion = prov === 'codex' ? chat.sesion_codex : chat.sesion_claude;
+    const sesion = chat[COL_SESION[prov]];
     const sistema = this._promptSistema();
     // Carpeta de trabajo del turno: la raiz del disco (el administrador no
     // pertenece a ningun proyecto).
@@ -666,11 +693,12 @@ class Sistema {
     } else {
       args = ['-p', prompt, '--output-format', 'stream-json', '--verbose',
         '--permission-mode', 'bypassPermissions', '--append-system-prompt', `${sistema}\n\n${this._habitos('claude')}`];
-      if (chat.modelo) args.push('--model', chat.modelo);
+      if (prov === 'deepseek') args.push('--model', proveedores.PROVEEDORES.deepseek.modeloCli(chat.modelo));
+      else if (chat.modelo) args.push('--model', chat.modelo);
       if (chat.esfuerzo) args.push('--effort', chat.esfuerzo);
       if (sesion) args.push('--resume', sesion);
       if (mcp) {
-        const archivo = path.join(dirs.claude, 'mcp-navegador.json');
+        const archivo = path.join(dirCli, 'mcp-navegador.json');
         fs.writeFileSync(archivo, JSON.stringify({ mcpServers: { navegador: mcp } }, null, 2), { mode: 0o600 });
         args.push('--mcp-config', archivo);
       }
@@ -688,7 +716,7 @@ class Sistema {
       V4_SISTEMA_CHAT: chat.id
     };
     if (prov === 'codex') env.CODEX_HOME = dirs.codex;
-    else env.CLAUDE_CONFIG_DIR = dirs.claude;
+    else env.CLAUDE_CONFIG_DIR = dirCli;
     if (process.platform === 'win32') Object.assign(env, { SystemRoot: process.env.SystemRoot, TEMP: process.env.TEMP, TMP: process.env.TMP });
     return { bin: b.bin, args: [...b.pre, ...args], env, cwd: raiz };
   }
@@ -700,11 +728,12 @@ class Sistema {
     if (!cuenta) {
       // La cuenta elegida ya no existe o no tiene credencial: se avisa y,
       // si se puede, se usa otra en vez de fallar sin mas.
-      const otra = this.cuentas(prov)[0];
+      const otra = this._cuentaPorDefecto(prov);
       if (!otra) {
         const t = this._insertarTurno(chat, prompt, intento, null, tipo);
         this._cerrar(t, { estado: 'error', error: `No hay ninguna cuenta de ${prov} con sesion iniciada.` });
-        this._mensaje(chat.id, 'sistema', `No hay ninguna cuenta de ${prov} con sesion iniciada. Conecta una en Cuentas.`, t.id);
+        this._mensaje(chat.id, 'sistema', prov === 'deepseek' ? 'No hay ninguna cuenta de DeepSeek. Créala en Orquestador → Cuentas con tu API key.'
+          : `No hay ninguna cuenta de ${prov} con sesion iniciada. Conecta una en Cuentas.${this.cuentas(prov).length ? ' Hay una de pago por API key, pero no la uso si no la eliges tú en «Cuenta».' : ''}`, t.id);
         return this.turno(t.id);
       }
       this._mensaje(chat.id, 'sistema', `La cuenta elegida no esta disponible; uso "${otra.etiqueta}".`, null);
@@ -714,7 +743,8 @@ class Sistema {
     }
 
     const dirChat = this._dirChat(chat.id);
-    const dirs = { claude: path.join(dirChat, 'claude'), codex: path.join(dirChat, 'codex'), turnos: path.join(dirChat, 'turnos') };
+    const dirs = { claude: path.join(dirChat, 'claude'), codex: path.join(dirChat, 'codex'), deepseek: path.join(dirChat, 'deepseek'), turnos: path.join(dirChat, 'turnos') };
+    if (prov !== 'deepseek') delete dirs.deepseek;
     for (const d of Object.values(dirs)) fs.mkdirSync(d, { recursive: true, mode: 0o700 });
     this._prepararHabitos(prov, dirs);
 
@@ -723,11 +753,25 @@ class Sistema {
     const errores = path.join(dirs.turnos, `${t.id}.err`);
     fs.writeFileSync(salida, ''); fs.writeFileSync(errores, '');
 
+    // Por API key no se copia nada al chat: se comprueban los limites y la
+    // clave se lee de la cuenta al lanzar.
+    let pago = null;
+    if (cuenta.clave) {
+      try { pago = claves.abrir(this.store, this.cfg, this.store.getCuenta(cuenta.id.slice(5)), { origen: `sistema:${t.id}`, sesion: chat[COL_SESION[prov]] }); }
+      catch (e) {
+        this._cerrar(t, { estado: 'error', error: e.message });
+        this._mensaje(chat.id, 'sistema', e.message, t.id);
+        return this.turno(t.id);
+      }
+    }
+
     // Credencial de la cuenta -> carpeta fija del chat.
     const origen = archivoCredencial(prov, cuenta.dir);
-    const destino = archivoCredencial(prov, prov === 'codex' ? dirs.codex : dirs.claude);
-    const credencial = { origen, destino, hashOrigen: hashArchivo(origen) };
-    try {
+    const destino = archivoCredencial(prov, dirs[prov]);
+    const credencial = pago ? null : { origen, destino, hashOrigen: hashArchivo(origen) };
+    // Sin restos de una suscripcion usada antes en este chat: el CLI no debe ni verla.
+    if (pago) fs.rmSync(destino, { force: true });
+    if (credencial) try {
       const tmp = destino + '.nuevo';
       fs.copyFileSync(origen, tmp); fs.chmodSync(tmp, 0o600); fs.renameSync(tmp, destino);
       credencial.hashCopia = hashArchivo(destino);
@@ -738,7 +782,11 @@ class Sistema {
     }
 
     let plan;
-    try { plan = this._plan(chat, prompt, dirs, { tipo }); } catch (e) {
+    try {
+      plan = this._plan(chat, prompt, dirs, { tipo });
+      if (pago) claves.aplicar(plan, pago);
+    } catch (e) {
+      if (pago) claves.cerrar(this.store, pago, null);
       this._cerrar(t, { estado: 'error', error: e.message });
       this._mensaje(chat.id, 'sistema', e.message, t.id);
       return this.turno(t.id);
@@ -755,7 +803,7 @@ class Sistema {
 
     const unidad = `codex-sistema-${t.id}-${crypto.randomBytes(3).toString('hex')}`;
     const todas = [...new Set([...probadas, cuenta.id])];
-    this.vivos.set(t.id, { bolsa: {}, final: null, resto: '', credencial, probadas: todas });
+    this.vivos.set(t.id, { bolsa: {}, final: null, resto: '', credencial, probadas: todas, ...(pago ? { pago, tapar: claves.tapador(pago) } : {}) });
     this.db.prepare('UPDATE sistema_turnos SET unidad=?, salida=?, contexto=? WHERE id=?')
       .run(unidad, salida, JSON.stringify({ credencial, probadas: todas }), t.id);
     this._registrar({
@@ -768,6 +816,7 @@ class Sistema {
       if (r && r.pid) this.db.prepare('UPDATE sistema_turnos SET pid=? WHERE id=?').run(r.pid, t.id);
     } catch (e) {
       this.vivos.delete(t.id);
+      if (pago) claves.cerrar(this.store, pago, null);
       this._cerrar(t, { estado: 'error', error: e.message });
       this._mensaje(chat.id, 'sistema', `No se pudo lanzar el agente: ${e.message}`, t.id);
     }
@@ -794,7 +843,7 @@ class Sistema {
     if (!chat) throw Object.assign(new Error('chat no encontrado'), { http: 404 });
     if (chat.archived) throw Object.assign(new Error('el chat esta archivado'), { http: 409 });
     if (this.turnoActivo(chatId)) throw Object.assign(new Error('el agente esta trabajando en este chat; espera a que termine o detenlo'), { http: 409 });
-    const sesion = chat.proveedor === 'codex' ? chat.sesion_codex : chat.sesion_claude;
+    const sesion = chat[COL_SESION[chat.proveedor]];
     if (!sesion) throw Object.assign(new Error('este chat todavia no tiene conversacion que compactar con este proveedor'), { http: 409 });
     this._mensaje(chatId, 'sistema', 'Compactando la conversación: el agente la resume para liberar contexto y conserva lo importante.', null);
     this.db.prepare('UPDATE sistema_chats SET updated_at=? WHERE id=?').run(ahora(), chatId);
@@ -918,6 +967,9 @@ class Sistema {
         if (!t || t.estado !== 'en_curso') { this.vivos.delete(id); continue; }
         const vivo = await this.lanzador.vivo(t).catch(() => false);
         await this._leer(t);
+        // Llego a su maximo de gasto: se para y se cierra en la pasada siguiente.
+        const st = this.vivos.get(id);
+        if (vivo && st && st.excedido && !st.final && !st.parando) { st.parando = true; await this.lanzador.detener(t).catch(() => {}); }
         if (!vivo) {
           await this._leer(this.turno(id));    // lo ultimo que escribio al morir
           await this._terminar(this.turno(id));
@@ -941,7 +993,7 @@ class Sistema {
     const lineas = texto.split('\n');
     st.resto = lineas.pop();
     for (const l of lineas) {
-      const s = l.trim();
+      const s = st.tapar ? st.tapar(l.trim()) : l.trim();
       if (!s) continue;
       let ev;
       try { ev = JSON.parse(s); } catch { continue; }
@@ -972,13 +1024,14 @@ class Sistema {
     const prov = proveedores.PROVEEDORES[t.proveedor];
     if (t.proveedor === 'codex') prov.recolectar(ev, st.bolsa);
     if (prov.esFinal(ev)) st.final = ev;
+    if (st.pago && st.pago.anotar(ev)) st.excedido = true;
     const limite = prov.limiteDe(ev);
     if (limite) {
       st.ultimoLimite = limite;
       this._guardarLimite(t, limite);
     }
 
-    if (t.proveedor === 'claude') {
+    if (t.proveedor !== 'codex') {
       if (ev.type === 'system' && ev.subtype === 'init' && ev.session_id) st.bolsa.sesion = ev.session_id;
       const contenido = (ev.message && Array.isArray(ev.message.content)) ? ev.message.content : [];
       if (ev.type === 'assistant') {
@@ -1047,7 +1100,7 @@ class Sistema {
     const st = this.vivos.get(t.id) || { bolsa: {}, final: null, resto: '' };
     // Una ultima linea sin salto de linea final.
     if (st.resto && st.resto.trim()) {
-      try { this._evento(t, st, JSON.parse(st.resto.trim())); } catch { /* no era JSON */ }
+      try { this._evento(t, st, JSON.parse(st.tapar ? st.tapar(st.resto.trim()) : st.resto.trim())); } catch { /* no era JSON */ }
       st.resto = '';
     }
     let stderr = '';
@@ -1055,12 +1108,21 @@ class Sistema {
     const prov = proveedores.PROVEEDORES[t.proveedor];
     const r = prov.resultado(st.final, { stdout: '', stderr, code: null, bolsa: st.bolsa });
     const sesion = r.sessionId || st.bolsa.sesion || null;
+    if (t.proveedor !== 'codex') { try { claves.apuntarSesion(this.store, r); } catch { /* solo medida */ } }
+    if (st.pago) {
+      r.cost = claves.cerrar(this.store, st.pago, r);
+      try {   // la salida cruda se queda en disco: tampoco ahi la clave
+        const cruda = fs.readFileSync(t.salida, 'utf8');
+        if (st.tapar(cruda) !== cruda) fs.writeFileSync(t.salida, st.tapar(cruda));
+      } catch { /* sin salida */ }
+      if (!r.ok) r.error = st.parando ? claves.avisoTope(st.pago) : claves.explicar(st.tapar(String(r.error || '')), st.pago) || st.tapar(String(r.error || ''));
+    }
 
     this._devolverCredencial(t, st);
 
     const chat = this.getChat(t.chat_id);
     if (sesion && chat) {
-      this.db.prepare(`UPDATE sistema_chats SET ${t.proveedor === 'codex' ? 'sesion_codex' : 'sesion_claude'}=?, updated_at=? WHERE id=?`)
+      this.db.prepare(`UPDATE sistema_chats SET ${COL_SESION[t.proveedor]}=?, updated_at=? WHERE id=?`)
         .run(sesion, ahora(), chat.id);
     }
 
@@ -1085,6 +1147,14 @@ class Sistema {
     }
 
     const error = r.error || 'el agente termino sin resultado';
+    // De pago no se cambia de cuenta: ni a otra de pago ni a una suscripcion.
+    if (st.pago) {
+      if (chat && /no conversation found|session id/i.test(error)) this.db.prepare(`UPDATE sistema_chats SET ${COL_SESION[t.proveedor]}=NULL WHERE id=?`).run(chat.id);
+      this._cerrar(t, { estado: 'error', error, ...datos });
+      this._mensaje(t.chat_id, 'sistema', error, t.id);
+      this.vivos.delete(t.id);
+      return;
+    }
     const rechazado = st.ultimoLimite && /rejected|exceeded/i.test(String(st.ultimoLimite.status || ''));
     if (esLimiteDeCuota(error) || rechazado) {
       this._cerrar(t, { estado: 'sin_cuota', error, ...datos });
@@ -1097,7 +1167,7 @@ class Sistema {
 
     // Una sesion que ya no se puede reanudar no debe dejar el chat inservible.
     if (/resume|session|thread/i.test(error) && chat) {
-      this.db.prepare(`UPDATE sistema_chats SET ${t.proveedor === 'codex' ? 'sesion_codex' : 'sesion_claude'}=NULL WHERE id=?`).run(chat.id);
+      this.db.prepare(`UPDATE sistema_chats SET ${COL_SESION[t.proveedor]}=NULL WHERE id=?`).run(chat.id);
     }
     this._cerrar(t, { estado: 'error', error, ...datos });
     this._mensaje(t.chat_id, 'sistema', explicarSesion(error, t.cuenta_etiqueta) || `El agente termino con error: ${error}`, t.id);
@@ -1108,12 +1178,13 @@ class Sistema {
     const chat = this.getChat(t.chat_id);
     const probadas = st.probadas || [t.cuenta_id];
     const libre = chat && chat.auto_cuenta && t.intento < MAX_INTENTOS
-      ? this.cuentas(t.proveedor).find((c) => !probadas.includes(c.id) && !c.agotada_hasta)
+      ? this.cuentas(t.proveedor).find((c) => !c.clave && !probadas.includes(c.id) && !c.agotada_hasta)
       : null;
     if (!libre) {
       const motivo = chat && !chat.auto_cuenta
         ? 'el cambio automatico de cuenta esta desactivado en este chat'
-        : 'no queda otra cuenta de este proveedor con cuota';
+        : 'no queda otra cuenta de este proveedor con cuota'
+          + (this.cuentas(t.proveedor).some((c) => c.clave) ? ' (hay una de pago por API key, pero solo se usa si la eliges tú en «Cuenta»)' : '');
       this._mensaje(t.chat_id, 'sistema', `La cuenta "${t.cuenta_etiqueta}" se quedo sin cuota y ${motivo}. Detalle: ${recortar(error, 400)}`, t.id);
       return;
     }

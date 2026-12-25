@@ -93,7 +93,7 @@ function pintarLista() {
 function borradorPorDefecto() {
   const p = estado.opciones.proveedores.find((x) => x.instalado && x.cuentas.length) ||
     estado.opciones.proveedores.find((x) => x.instalado) || estado.opciones.proveedores[0];
-  return { proveedor: p.nombre, modelo: p.modeloPorDefecto || null, esfuerzo: null, cuenta_id: p.cuentas[0] ? p.cuentas[0].id : null, auto_cuenta: 1, archived: 0 };
+  return { proveedor: p.nombre, modelo: p.modeloPorDefecto || null, esfuerzo: null, cuenta_id: (cuentaPorDefecto(p) || {}).id || null, auto_cuenta: 1, archived: 0 };
 }
 function borrador() {
   if (!estado.borrador) {
@@ -148,6 +148,11 @@ async function abrirChat(id) {
   await refrescar(true);
 }
 
+// Una cuenta de pago no se elige sola, salvo en DeepSeek, que solo tiene de esas.
+function cuentaPorDefecto(p) {
+  return p ? p.cuentas.find((c) => !c.clave || p.nombre === 'deepseek') : null;
+}
+
 async function cambiar(campos) {
   if (!estado.chat) { cambiarBorrador(campos); return; }
   try {
@@ -179,7 +184,7 @@ function pintarSelectores() {
     ...modelos.map((m) => opcion(m, m, c.modelo)), el('option', { value: '__otro' }, 'otro…'));
   $('#esfuerzo').replaceChildren(opcion('', '(por defecto)', c.esfuerzo), ...(p ? p.esfuerzos : []).map((x) => opcion(x, x, c.esfuerzo)));
   const cuentas = p ? p.cuentas : [];
-  const opts = cuentas.map((x) => opcion(x.id, `${x.etiqueta}${x.email ? ' · ' + x.email : ''}${x.agotada_hasta ? ' (sin cuota)' : ''}`, c.cuenta_id));
+  const opts = cuentas.map((x) => opcion(x.id, `${x.etiqueta}${x.clave ? ' · API key (de pago)' : ''}${x.email ? ' · ' + x.email : ''}${x.agotada_hasta ? ' (sin cuota)' : ''}`, c.cuenta_id));
   if (c.cuenta_id && !cuentas.some((x) => x.id === c.cuenta_id)) opts.unshift(opcion(c.cuenta_id, `${c.cuenta_id} (sin sesión)`, c.cuenta_id));
   $('#cuenta').replaceChildren(...opts);
   $('#auto-cuenta').checked = !!c.auto_cuenta;
@@ -188,7 +193,7 @@ function pintarSelectores() {
   $('#enviar').disabled = trabajando || !!c.archived;
   $('#texto').disabled = !!c.archived;
   // Compactar: solo con conversacion del proveedor actual y nada en marcha.
-  const sesion = hay && (c.proveedor === 'codex' ? c.sesion_codex : c.sesion_claude);
+  const sesion = hay && c['sesion_' + c.proveedor];
   $('#compactar').disabled = !hay || trabajando || !!c.archived || !sesion;
   $('#compactar').title = !hay ? 'Compactar: abre o crea un chat primero'
     : !sesion ? 'Compactar: este chat todavía no tiene conversación con este proveedor'
@@ -267,7 +272,10 @@ function pintarCuenta(cuenta, limites) {
   }
   bar.append(el('span', {}, 'Cuenta ', el('strong', { text: cuenta.etiqueta })));
   if (cuenta.email) bar.append(el('span', { text: cuenta.email }));
-  if (cuenta.plan) bar.append(el('span', { text: 'plan ' + cuenta.plan }));
+  if (cuenta.clave) {
+    const usd = (n) => (Number(n) || 0).toFixed(2).replace('.', ',') + ' $';
+    bar.append(el('span', { text: `API key, de pago · hoy ${usd(cuenta.gasto_hoy)} de ${usd(cuenta.tope_diario)} · máximo por turno ${usd(cuenta.tope_turno)}` }));
+  } else if (cuenta.plan) bar.append(el('span', { text: 'plan ' + cuenta.plan }));
   if (cuenta.agotada_hasta) bar.append(el('span', { style: 'color:var(--err)', text: 'sin cuota hasta ' + new Date(cuenta.agotada_hasta).toLocaleString('es') }));
   for (const l of limites || []) {
     if (typeof l.utilizacion !== 'number') continue;
@@ -636,7 +644,7 @@ document.body.classList.toggle('mano-izquierda', localStorage.getItem('v4-mano')
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 $('#proveedor').onchange = (e) => {
   const p = prov(e.target.value);
-  cambiar({ proveedor: e.target.value, modelo: p && p.modeloPorDefecto ? p.modeloPorDefecto : null, esfuerzo: null, cuentaId: p && p.cuentas[0] ? p.cuentas[0].id : undefined });
+  cambiar({ proveedor: e.target.value, modelo: p && p.modeloPorDefecto ? p.modeloPorDefecto : null, esfuerzo: null, cuentaId: (cuentaPorDefecto(p) || {}).id });
 };
 $('#modelo').onchange = (e) => {
   let v = e.target.value;

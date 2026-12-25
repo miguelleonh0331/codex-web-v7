@@ -98,7 +98,7 @@ async function actualizarTodos(store, { fetchFn = fetch, ahora = Date.now() } = 
   }
   for (const c of store.listarCuentas()) {
     // La que usa otra instalación (baúl sincronizado) la consulta su dueño: aquí llegan sus límites.
-    if (c.proveedor !== 'claude' || c.estado === 'conectando' || c.remota) continue;
+    if (c.proveedor !== 'claude' || c.tipo === 'clave' || c.estado === 'conectando' || c.remota) continue;
     destinos.push({ dir: c.session_dir, guardar: (l) => store.guardarLimiteCuenta(l, c.id, 'claude'), donde: { cuenta_id: c.id } });
   }
 

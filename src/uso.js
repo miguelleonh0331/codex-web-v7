@@ -44,14 +44,16 @@ function unir(a, b) {
 }
 
 function delProyecto(store, proyecto, agentId = null, ahora = Math.floor(Date.now() / 1000)) {
-  const base = proyecto.proveedor === 'codex' ? 'codex' : 'claude';
+  const conocido = (x) => ['codex', 'claude', 'deepseek'].includes(x);
+  const base = conocido(proyecto.proveedor) ? proyecto.proveedor : 'claude';
   const agentes = store.listAgents(proyecto.id);
-  const provDe = (a) => (a.proveedor === 'codex' || a.proveedor === 'claude' ? a.proveedor : base);
+  const provDe = (a) => (conocido(a.proveedor) ? a.proveedor : base);
   const enUso = new Set([base, ...agentes.map(provDe)]);
   const cuentas = store.listarCuentas();
   const proveedores = [...enUso].map((prov) => {
     const cuenta = cuentas.find((c) => c.project_id === proyecto.id && c.proveedor === prov && c.estado === 'asignada') || null;
-    const limites = unir(store.listarLimites(proyecto.id, prov), cuenta ? store.listarLimitesCuenta(cuenta.id, prov) : [])
+    // Por API key no hay ventanas de uso: las que queden son de la cuenta anterior.
+    const limites = cuenta && cuenta.tipo === 'clave' ? [] : unir(store.listarLimites(proyecto.id, prov), cuenta ? store.listarLimitesCuenta(cuenta.id, prov) : [])
       .map((l) => fila(l, ahora));
     return {
       proveedor: prov,
@@ -96,7 +98,7 @@ function cupo(store, cfg, proyecto, agente) {
     const lleno = ((prov && prov.limites) || []).find((l) => (l.faltan_seg === null || l.faltan_seg > 0)
       && (l.estado === 'rejected' || (l.usado_pct !== null && l.usado_pct >= 100)));
     if (lleno) {
-      const quien = prov.proveedor === 'codex' ? 'Codex' : 'Claude';
+      const quien = ({ codex: 'Codex', deepseek: 'DeepSeek' })[prov.proveedor] || 'Claude';
       const cuando = lleno.faltan_seg ? `; se reinicia en ${lleno.faltan_seg >= 3600 ? `${Math.round(lleno.faltan_seg / 3600)} h` : `${Math.ceil(lleno.faltan_seg / 60)} min`}` : '';
       return { ok: false, motivo: `${quien} sin cupo: la ventana de ${lleno.etiqueta} está al ${lleno.usado_pct ?? 100} %${cuando}` };
     }

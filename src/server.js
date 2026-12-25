@@ -42,12 +42,14 @@ const sistemaHttp = require('./sistema-http');
 const editor = require('./editor');
 const terminal = require('./terminal');
 const uso = require('./uso');
+const claves = require('./claves');
 
 const cfg = load();
 // Clave de administrador (src/admin.js): cuentas y modo Sistema. Sin archivo de clave, apagada.
 const adminClave = adminModulo.crear(cfg);
 const RESPUESTA_ADMIN = { error: 'Hace falta la clave de administrador', codigo: 'admin' };
 const store = new Store(cfg.dbPath);
+const proveedorDeProyecto = (x) => (x === 'codex' || x === 'deepseek' ? x : 'claude');
 const orq = new Orchestrator(cfg, store);
 const { Revisor } = require('./revisor');
 const revisor = new Revisor(store, cfg);
@@ -1326,7 +1328,7 @@ async function api(req, res, url) {
       if (!nombre) return json(res, 400, { error: 'el proyecto necesita un nombre' });
       // Absoluta según el sistema (en el PC con Windows: C:\Proyectos\mi-web).
       if (!path.isAbsolute(rutaPrincipal)) return json(res, 400, { error: process.platform === 'win32' ? 'la ruta principal debe ser absoluta, por ejemplo C:\\Proyectos\\mi-web' : 'la ruta principal debe ser una ruta absoluta' });
-      const proveedor = body.proveedor === 'codex' ? 'codex' : 'claude';
+      const proveedor = proveedorDeProyecto(body.proveedor);
 
       const limites = projectLimits(body);
       const id = uid('proj');
@@ -1453,7 +1455,7 @@ async function api(req, res, url) {
     if (!pr) return json(res, 404, { error: 'proyecto no encontrado' });
     const body = await readBody(req);
     const cambios = {};
-    if (body.proveedor !== undefined) cambios.proveedor = body.proveedor === 'codex' ? 'codex' : 'claude';
+    if (body.proveedor !== undefined) cambios.proveedor = proveedorDeProyecto(body.proveedor);
     try { Object.assign(cambios, projectLimits(body)); }
     catch (e) { return json(res, 400, { error: e.message }); }
     try { return json(res, 200, store.updateProject(pr.id, cambios)); }
@@ -1877,10 +1879,21 @@ async function api(req, res, url) {
       visto_en: l.visto_en
     }));
     const cfgP = cfgDelProyecto(proyecto);
+    // Cuenta por API key: no hay sesión que mirar, sino clave y gasto de hoy.
+    const dePago = (nombre) => {
+      const c = claves.deProyecto(store, proyecto.id, nombre);
+      if (!c) return null;
+      const r = claves.resumen(store, cfg, c);
+      return { proveedor: nombre, etiqueta: nombre === 'deepseek' ? 'DeepSeek' : 'Claude', disponible: true, conectado: true, clave: true,
+        cuenta: c.etiqueta, plan: `API key · hoy ${claves.dinero(r.gasto_hoy)} de ${claves.dinero(r.tope_diario)}`,
+        credenciales: { vigente: true, utilizable: true }, limites: [] };
+    };
+    const deepseek = dePago('deepseek');
     return json(res, 200, {
       proveedores: [
-        { ...(await auth.estado(cfgP)), limites: limites('claude') },
-        { ...(await authCodex.estado(cfgP)), limites: limites('codex') }
+        dePago('claude') || { ...(await auth.estado(cfgP)), limites: limites('claude') },
+        { ...(await authCodex.estado(cfgP)), limites: limites('codex') },
+        ...(deepseek ? [deepseek] : [])
       ]
     });
   }
@@ -1889,6 +1902,8 @@ async function api(req, res, url) {
     const body = await readBody(req);
     const proyecto = proyectoDePeticion(body.projectId);
     if (!proyecto) return json(res, 400, { error: 'indica projectId' });
+    const dePago = claves.deProyecto(store, proyecto.id, 'claude');
+    if (dePago) return json(res, 409, { error: `este proyecto usa la cuenta de pago «${dePago.etiqueta}» (API key): libérala antes en Orquestador → Cuentas` });
     try {
       return json(res, 200, await auth.iniciarLogin(cfgDelProyecto(proyecto), { consola: !!body.consola }));
     } catch (e) {
@@ -1970,6 +1985,7 @@ async function api(req, res, url) {
       ...c, cred_huella: undefined, cred_at: undefined, huella_sync: undefined,
       aviso: cuentasPool.avisoSesion(store, c),
       reconectable: c.estado !== 'conectando' && !cuentasPool.noReconectable(store, c),
+      ...(claves.esClave(c) ? claves.resumen(store, cfg, c) : {}),
       limites: store.listarLimitesCuenta(c.id, c.proveedor).map((l) => ({
         tipo: l.tipo,
         etiqueta: l.tipo === 'five_hour' ? '5 horas' : l.tipo.startsWith('seven_day') ? '7 dias' : l.tipo,
@@ -1988,6 +2004,11 @@ async function api(req, res, url) {
     try {
       const id = uid('cuenta');
       const sessionDir = path.join(cfg.dataDir, 'cuentas', id, 'session');
+      // Por API key: la clave llega en el cuerpo, se guarda y no se devuelve nunca.
+      if (body.tipo === 'clave') {
+        const { proveedor, etiqueta, clave, topeTurno, topeDiario } = body;
+        return json(res, 201, claves.crear(store, { id, proveedor, etiqueta, sessionDir, clave, topeTurno, topeDiario }));
+      }
       fs.mkdirSync(sessionDir, { recursive: true });
       const cuenta = store.crearCuenta({ id, proveedor: body.proveedor, etiqueta: body.etiqueta, sessionDir });
       return json(res, 201, cuenta);
@@ -2065,6 +2086,21 @@ async function api(req, res, url) {
     try { fs.rmSync(cuenta.session_dir, { recursive: true, force: true }); } catch { /* da igual */ }
     store.borrarCuenta(cuenta.id);
     return json(res, 200, { ok: true });
+  }
+
+  mmCuenta = p.match(/^\/api\/cuentas\/([^/]+)\/clave$/);
+  if (mmCuenta && m === 'POST') {
+    const cuenta = store.getCuenta(decodeURIComponent(mmCuenta[1]));
+    if (!cuenta) return json(res, 404, { error: 'cuenta no encontrada' });
+    const { clave, topeTurno, topeDiario } = await readBody(req);
+    try { return json(res, 200, claves.cambiar(store, cuenta, { clave, topeTurno, topeDiario })); }
+    catch (e) { return json(res, 400, { error: e.message }); }
+  }
+
+  // Una cuenta por API key no inicia sesión: nada de lo que sigue es para ella.
+  mmCuenta = p.match(/^\/api\/cuentas\/([^/]+)\/login\//);
+  if (mmCuenta && claves.esClave(store.getCuenta(decodeURIComponent(mmCuenta[1])))) {
+    return json(res, 400, { error: 'esta cuenta es por API key: no tiene inicio de sesión' });
   }
 
   mmCuenta = p.match(/^\/api\/cuentas\/([^/]+)\/login\/codex$/);

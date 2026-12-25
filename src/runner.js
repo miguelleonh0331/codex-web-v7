@@ -2,6 +2,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
+const claves = require('./claves');
 const proveedores = require('./proveedores');
 const memoria = require('./memoria');
 const habitos = require('./habitos');
@@ -232,6 +233,13 @@ function runTurn(cfg, agent, turn, rutaLog, onEvento, onProceso) {
 
     // Quien ejecuta este turno. De aqui en adelante da igual cual sea.
     const prov = proveedores.paraAgente(agent, cfg);
+    // DeepSeek usa el mismo programa que Claude: carpeta aparte, para que no vea
+    // la sesion de Claude del proyecto ni mezcle las conversaciones.
+    if (prov.nombre === 'deepseek') {
+      if (!agent.pago) return resolve({ ok: false, error: 'DeepSeek necesita una cuenta por API key' });
+      cfg = { ...cfg, sessionDir: path.join(cfg.sessionDir, 'deepseek') };
+      fs.mkdirSync(cfg.sessionDir, { recursive: true });
+    }
     const bin = prov.binario(cfg);
     if (!bin) return resolve({ ok: false, error: prov.faltaBinario });
 
@@ -255,6 +263,9 @@ function runTurn(cfg, agent, turn, rutaLog, onEvento, onProceso) {
     } catch (e) {
       return resolve({ ok: false, error: `No se pudo preparar el turno (${prov.nombre}): ${e.message}` });
     }
+    // Cuenta por API key: clave, direccion y maximo de gasto del turno.
+    const tapar = agent.pago ? claves.tapador(agent.pago) : (t) => t;
+    if (agent.pago) claves.aplicar(plan, agent.pago);
 
     // El PATH del servicio es /usr/sbin:/usr/bin:/sbin:/bin, sin /usr/local/bin.
     // Sin esto, pedirle al especialista que use rtk seria pedirle un comando
@@ -351,7 +362,7 @@ function runTurn(cfg, agent, turn, rutaLog, onEvento, onProceso) {
       resto += trozo;
       let corte;
       while ((corte = resto.indexOf('\n')) >= 0) {
-        const linea = resto.slice(0, corte).trim();
+        const linea = tapar(resto.slice(0, corte).trim());
         resto = resto.slice(corte + 1);
         if (!linea) continue;
         let ev;
@@ -359,6 +370,7 @@ function runTurn(cfg, agent, turn, rutaLog, onEvento, onProceso) {
         if (prov.recolectar) { try { prov.recolectar(ev, bolsa); } catch { /* nunca tumba el turno */ } }
         if (prov.esFinal(ev)) resultado = ev;
         if (onEvento) { try { onEvento(ev); } catch { /* nunca debe tumbar el turno */ } }
+        if (agent.pago && agent.pago.anotar(ev) && !resultado) terminar(claves.avisoTope(agent.pago), { timeout: false });
       }
     };
 
@@ -378,14 +390,14 @@ function runTurn(cfg, agent, turn, rutaLog, onEvento, onProceso) {
     // Redondear a minutos daba "durante 0 min" con valores pequeños.
     const legible = (ms) => (ms >= 60000 ? `${Math.round(ms / 60000)} min` : `${Math.round(ms / 1000)}s`);
 
-    const terminar = (motivo) => {
+    const terminar = (motivo, extra = { timeout: true }) => {
       if (settled) return;
       settled = true;
       limpiarRelojes();
       try { child.kill('SIGTERM'); } catch { /* ya murio */ }
       const golpe = setTimeout(() => { try { child.kill('SIGKILL'); } catch {} }, 4000);
       if (golpe.unref) golpe.unref();
-      resolve({ ok: false, error: motivo, timeout: true });
+      resolve({ ok: false, error: motivo, ...extra });
     };
 
     // 0 o ausente = sin tope total. El agente puede trabajar lo que haga falta.
@@ -414,7 +426,7 @@ function runTurn(cfg, agent, turn, rutaLog, onEvento, onProceso) {
     reiniciarQuieto();
 
     child.stdout.on('data', (d) => { stdout += d; reiniciarQuieto(); procesar(String(d)); });
-    child.stderr.on('data', (d) => { stderr += d; reiniciarQuieto(); if (onEvento) { try { onEvento({ type: 'stderr', text: String(d) }); } catch {} } });
+    child.stderr.on('data', (d) => { stderr += d; reiniciarQuieto(); if (onEvento) { try { onEvento({ type: 'stderr', text: tapar(String(d)) }); } catch {} } });
 
     child.on('error', (err) => {
       if (settled) return;
@@ -430,13 +442,13 @@ function runTurn(cfg, agent, turn, rutaLog, onEvento, onProceso) {
 
       if (rutaLog) {
         try {
-          fs.appendFileSync(rutaLog, `\n==== turno ${turn.id} agente ${agent.name} code=${code} ====\n${stdout}\n--- stderr ---\n${stderr}\n`);
+          fs.appendFileSync(rutaLog, `\n==== turno ${turn.id} agente ${agent.name} code=${code} ====\n${tapar(stdout)}\n--- stderr ---\n${tapar(stderr)}\n`);
         } catch { /* el log no debe tumbar el turno */ }
       }
 
       procesar('\n');              // por si la ultima linea llego sin salto
       // Cada proveedor sabe leer su propia salida; aqui solo se recoge.
-      resolve(prov.resultado(resultado, { stdout, stderr, code, bolsa }));
+      resolve(prov.resultado(resultado, { stdout: tapar(stdout), stderr: tapar(stderr), code, bolsa }));
     });
   });
 }

@@ -259,6 +259,24 @@ CREATE TABLE IF NOT EXISTS limites_cuenta (
   PRIMARY KEY (cuenta_id, proveedor, tipo)
 );
 
+-- Cuentas por API key (src/claves.js): lo gastado, y lo apartado por los
+-- turnos en marcha (abierto = 1). El total por conversacion sirve para saber
+-- lo que costo cada turno: el CLI informa del acumulado.
+CREATE TABLE IF NOT EXISTS gasto_claves (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  cuenta_id  TEXT NOT NULL,
+  origen     TEXT NOT NULL,          -- turno:<id> | sistema:<id>
+  usd        REAL NOT NULL,
+  abierto    INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_gasto_claves ON gasto_claves(cuenta_id, created_at);
+CREATE TABLE IF NOT EXISTS sesion_consumo (
+  sesion     TEXT PRIMARY KEY,
+  datos      TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS events (
   id         INTEGER PRIMARY KEY AUTOINCREMENT,
   kind       TEXT NOT NULL,
@@ -449,6 +467,10 @@ const COLUMNAS_NUEVAS = [
   ['cuentas', 'huella_sync', 'TEXT'],
   // Equipo de instalaciones: cuándo cambió por última vez quién la usa.
   ['cuentas', 'uso_at', 'TEXT'],
+  // Cuentas por API key (src/claves.js): null = sesión normal | 'clave', con sus límites en USD.
+  ['cuentas', 'tipo', 'TEXT'],
+  ['cuentas', 'tope_turno', 'REAL'],
+  ['cuentas', 'tope_diario', 'REAL'],
   // Programadas «una sola vez»: cuándo toca (ISO) y quién la pidió (usuario o el id del especialista).
   ['programadas', 'ejecutar_en', 'TEXT'],
   ['programadas', 'creada_por', 'TEXT']
@@ -848,15 +870,16 @@ class Store {
   }
 
   // ---------- cuentas (bano/pool de sesiones de proveedor) ----------
-  crearCuenta({ id, proveedor, etiqueta, sessionDir }) {
+  crearCuenta({ id, proveedor, etiqueta, sessionDir, tipo = null }) {
     const prov = String(proveedor || '').trim();
-    if (prov !== 'codex' && prov !== 'claude') throw new Error('proveedor debe ser codex o claude');
+    // DeepSeek no tiene inicio de sesión: solo existe por API key.
+    if (prov !== 'codex' && prov !== 'claude' && !(prov === 'deepseek' && tipo === 'clave')) throw new Error('proveedor debe ser codex o claude');
     const et = String(etiqueta || '').trim();
     if (!et) throw new Error('la cuenta necesita una etiqueta');
     const ts = now();
-    this.db.prepare(`INSERT INTO cuentas (id,proveedor,etiqueta,session_dir,estado,created_at,updated_at)
-                     VALUES (?,?,?,?,'conectando',?,?)`)
-      .run(id, prov, et, sessionDir, ts, ts);
+    this.db.prepare(`INSERT INTO cuentas (id,proveedor,etiqueta,session_dir,tipo,estado,created_at,updated_at)
+                     VALUES (?,?,?,?,?,'conectando',?,?)`)
+      .run(id, prov, et, sessionDir, tipo, ts, ts);
     this.event('cuenta.creada', null, { cuenta_id: id, proveedor: prov, etiqueta: et });
     this.cuentaCambiada();
     return this.getCuenta(id);
@@ -874,7 +897,7 @@ class Store {
   }
 
   updateCuenta(id, fields) {
-    const allowed = ['etiqueta', 'estado', 'project_id', 'cuenta_email', 'plan', 'archived', 'remota', 'cred_huella', 'cred_at', 'huella_sync'];
+    const allowed = ['etiqueta', 'estado', 'project_id', 'cuenta_email', 'plan', 'archived', 'remota', 'cred_huella', 'cred_at', 'huella_sync', 'tope_turno', 'tope_diario'];
     const keys = Object.keys(fields);
     const fuera = keys.filter((k) => !allowed.includes(k));
     if (fuera.length) throw new Error(`campos no permitidos en updateCuenta: ${fuera.join(', ')}`);

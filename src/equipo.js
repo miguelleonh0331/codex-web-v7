@@ -108,7 +108,8 @@ function refrescarHuellas(store) {
   }
 }
 
-const sincronizables = (store) => store.listarCuentas().filter((c) => c.estado !== 'conectando');
+// Las cuentas por API key no se comparten: ni la clave ni que existen.
+const sincronizables = (store) => store.listarCuentas().filter((c) => c.estado !== 'conectando' && c.tipo !== 'clave');
 
 function describir(store, cfg, c, conCredencial) {
   const o = {

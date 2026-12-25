@@ -5176,7 +5176,7 @@ function pintarUsoWidget() {
   const pct = l.usado_pct;
   const cuando = usoFecha(l.reinicia_en);
   // Con dos proveedores en el proyecto, se dice de cual es el dato.
-  const pre = usoDatos.proveedores && usoDatos.proveedores.length > 1 ? (usoDatos.proveedor === 'codex' ? 'Codex · ' : 'Claude · ') : '';
+  const pre = usoDatos.proveedores && usoDatos.proveedores.length > 1 ? `${({ codex: 'Codex', deepseek: 'DeepSeek' })[usoDatos.proveedor] || 'Claude'} · ` : '';
   // Compacto: solo lo que queda y cuando se reinicia (el detalle, en la tarjeta).
   txt.textContent = pct == null
     ? `${pre}${l.estado === 'rejected' ? 'agotado' : 'sin %'}${cuando ? ` · ${cuando}` : ''}`
@@ -5194,7 +5194,7 @@ function pintarUsoCard() {
   const grupos = d ? (d.proveedores || [{ proveedor: d.proveedor, cuenta: d.cuenta, limites: d.limites, especialistas: [] }]) : [];
   // Un bloque por proveedor en uso (un proyecto puede tener especialistas de los dos).
   const bloque = (g) => {
-    const nombre = g.proveedor === 'codex' ? 'ChatGPT (Codex)' : 'Claude';
+    const nombre = ({ codex: 'ChatGPT (Codex)', deepseek: 'DeepSeek' })[g.proveedor] || 'Claude';
     const cuenta = g.cuenta ? `${escapeHtml(g.cuenta.etiqueta)}${g.cuenta.email ? ` · ${escapeHtml(g.cuenta.email)}` : ''}${g.cuenta.plan ? ` · ${escapeHtml(g.cuenta.plan)}` : ''}` : 'sesión propia del proyecto';
     const quien = g.especialistas && g.especialistas.length ? `<div class="uso-nota">la usan: ${escapeHtml(g.especialistas.join(', '))}</div>` : '';
     const filas = g.limites.length ? g.limites.map((l) => {
@@ -5205,7 +5205,7 @@ function pintarUsoCard() {
         <div class="uso-barra grande"><i style="width:${pct == null ? 0 : Math.min(100, pct)}%;background:${usoColor(pct)}"></i></div>
         <div class="uso-nota">${l.reinicia_en ? `reinicia ${escapeHtml(usoFecha(l.reinicia_en))}${f != null ? ` (en ${formatoReloj(f)})` : ''}` : 'sin hora de reinicio'}${l.sobreuso ? ' · usando sobreconsumo' : ''}</div>
       </div>`;
-    }).join('') : '<p class="muted">Sin datos aún: llegan cuando un especialista trabaja con esta cuenta.</p>';
+    }).join('') : `<p class="muted">${g.cuenta && g.cuenta.plan === 'API key' ? 'Cuenta de pago: sin ventanas de uso. El gasto de hoy y sus límites están en Orquestador → Cuentas.' : 'Sin datos aún: llegan cuando un especialista trabaja con esta cuenta.'}</p>`;
     return `<div class="uso-grupo"><div class="uso-prov"><b>${nombre}</b> · ${cuenta}</div>${quien}${filas}</div>`;
   };
   c.innerHTML = `<div class="uso-tit"><span>Uso de las cuentas del proyecto</span><button type="button" class="uso-cerrar" aria-label="Cerrar">✕</button></div>`
