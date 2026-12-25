@@ -78,13 +78,36 @@ function pintarLista() {
   }
   for (const c of estado.chats) {
     const p = prov(c.proveedor);
-    lista.append(el('button', {
+    const ocupado = c.ultimo_estado === 'en_curso';
+    lista.append(el('div', { class: 'chat-fila' }, el('button', {
       class: 'chat-item' + (c.id === estado.chatId ? ' activo' : ''),
       onclick: () => abrirChat(c.id)
     },
     el('span', { class: 't' }, el('span', { class: 'punto ' + (c.ultimo_estado || '') }), c.titulo),
-    el('span', { class: 'm', text: `${p ? p.etiqueta : c.proveedor}${c.modelo ? ' · ' + c.modelo : ''} · ${new Date(c.updated_at).toLocaleString('es')}` })));
+    el('span', { class: 'm', text: `${p ? p.etiqueta : c.proveedor}${c.modelo ? ' · ' + c.modelo : ''} · ${new Date(c.updated_at).toLocaleString('es')}` })),
+    el('button', {
+      class: 'chat-borrar', type: 'button', 'aria-label': `Borrar el chat «${c.titulo}»`,
+      title: ocupado ? 'El agente está trabajando: detenlo antes de borrar' : 'Borrar este chat',
+      ...(ocupado ? { disabled: '' } : {}), onclick: () => borrarChat(c)
+    })));
   }
+}
+
+async function borrarChat(c) {
+  if (!confirm(`¿Borrar «${c.titulo}» para siempre?\n\nSe borran la conversación y los archivos que adjuntaste. Lo que el agente hizo en el equipo no cambia.\n\nSi solo quieres quitarlo de la lista, usa «Archivar».`)) return;
+  try { await api(`/api/sistema/chats/${c.id}`, { method: 'DELETE' }); }
+  catch (e) { if (!/no encontrado/.test(e.message)) { alert('No se pudo borrar: ' + e.message); return; } }
+  localStorage.removeItem('sistema.vista.url.' + c.id);
+  if (c.id === estado.chatId) {
+    // Lo escrito para este chat se va con él: no debe acabar en otro.
+    $('#texto').value = ''; limpiarAdjuntos();
+    estado.chatId = null; estado.chat = null;
+    localStorage.removeItem('sistema.chat');
+    estado.mensajes = []; estado.acciones = []; estado.ultimoMensaje = 0; estado.ultimaAccion = 0;
+    if (window.VISTA) VISTA.alCambiarChat(null);
+    await refrescar();
+  }
+  await cargarChats();
 }
 
 // Sin chat abierto, los selectores no se quedan vacios: editan un borrador

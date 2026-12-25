@@ -62,6 +62,14 @@ aside .acciones{display:flex;gap:6px;padding:10px;border-bottom:1px solid var(--
 aside .acciones button{flex:1}
 #lista{flex:1;overflow:auto}
 .chat-item{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);background:none;padding:9px 12px}
+.chat-fila{position:relative}
+.chat-fila .chat-item{padding-right:42px}
+.chat-borrar{position:absolute;right:4px;top:50%;transform:translateY(-50%);border:0;background:none;padding:7px 8px;color:var(--muted);opacity:.8;display:grid;place-items:center}
+.chat-borrar::before{content:"";width:16px;height:16px;background:currentColor;
+  -webkit-mask:var(--papelera) center/contain no-repeat;mask:var(--papelera) center/contain no-repeat;
+  --papelera:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5'/%3E%3C/svg%3E")}
+.chat-borrar:hover:not(:disabled),.chat-borrar:focus-visible{opacity:1;color:var(--err)}
+.chat-borrar:disabled{opacity:.3;cursor:not-allowed}
 .chat-item.activo{background:var(--bg3);border-left:3px solid var(--accent2)}
 .chat-item .t{display:block;color:var(--fg);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .chat-item .m{display:block;color:var(--muted);font-size:11px;margin-top:2px}
@@ -188,6 +196,8 @@ body.arrastrando-vista .vista-cuerpo iframe{pointer-events:none}
   aside.ver .acciones{order:2;border-bottom:0;border-top:1px solid var(--line)}
   aside .acciones button{min-height:46px}
   .chat-item{padding:12px 14px;min-height:52px}
+  .chat-fila .chat-item{padding-right:56px}
+  .chat-borrar{min-width:46px;min-height:46px;opacity:.8}
   /* Selectores del chat: hoja inferior. */
   .toolbar{display:none}
   .toolbar.ver{display:grid;grid-template-columns:1fr;gap:10px;position:fixed;left:0;right:0;bottom:0;z-index:31;

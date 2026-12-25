@@ -9,6 +9,7 @@
  *   POST   /api/sistema/chats                    crear {titulo,proveedor,modelo,esfuerzo,cuentaId,autoCuenta}
  *   GET    /api/sistema/chats/:id[?desdeMensaje&desdeAccion]   estado para sondeo
  *   PATCH  /api/sistema/chats/:id                cambiar titulo/proveedor/modelo/esfuerzo/cuenta/archivar
+ *   DELETE /api/sistema/chats/:id                borrarlo para siempre (409 si esta trabajando)
  *   POST   /api/sistema/chats/:id/mensaje        {texto, adjuntos:[nombre…]}
  *   POST   /api/sistema/chats/:id/adjuntos       archivo en crudo, cabecera x-v4-filename
  *   GET    /api/sistema/chats/:id/adjuntos/:nombre
@@ -130,6 +131,10 @@ function crear(sistema) {
       if (!accion && m === 'PATCH') {
         const b = await readBody(req);
         json(res, 200, sistema.actualizarChat(id, b));
+        return true;
+      }
+      if (!accion && m === 'DELETE') {
+        json(res, 200, sistema.borrarChat(id));
         return true;
       }
       if (accion === 'mensaje' && m === 'POST') {

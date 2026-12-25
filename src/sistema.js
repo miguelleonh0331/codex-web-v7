@@ -472,6 +472,30 @@ class Sistema {
     return this.getChat(id);
   }
 
+  /**
+   * Borra un chat para siempre: conversacion, turnos, adjuntos y su carpeta.
+   * Lo hecho en el equipo no se deshace, y quedan el registro diario y el
+   * gasto de las cuentas de pago (gasto_claves): si no, borrar reiniciaria el
+   * limite del dia. Primero la carpeta: si algo la tiene abierta el chat sigue
+   * en la lista y se puede repetir.
+   */
+  borrarChat(id) {
+    const chat = this.getChat(id);
+    if (!chat) throw Object.assign(new Error('chat no encontrado'), { http: 404 });
+    if (this.turnoActivo(id)) throw Object.assign(new Error('el agente esta trabajando en este chat; detenlo antes de borrarlo'), { http: 409 });
+    try { fs.rmSync(this._dirChat(id), { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }); }
+    catch (e) { throw Object.assign(new Error(`no se pudieron borrar los archivos del chat (${e.code || e.message}); puede que algun programa los tenga abiertos. Prueba otra vez en un momento`), { http: 409 }); }
+    this.db.exec('BEGIN');
+    try {
+      for (const tabla of ['sistema_acciones', 'sistema_mensajes', 'sistema_turnos']) this.db.prepare(`DELETE FROM ${tabla} WHERE chat_id=?`).run(id);
+      this.db.prepare('DELETE FROM sistema_chats WHERE id=?').run(id);
+      this.store.borrarBorrador(`sistema:${id}`);
+      this.db.exec('COMMIT');
+    } catch (e) { this.db.exec('ROLLBACK'); throw e; }
+    this._registrar({ tipo: 'chat.borrado', chat_id: id, titulo: chat.titulo });
+    return { ok: true };
+  }
+
   mensajes(chatId, { desde = 0, limite = 300 } = {}) {
     return this.db.prepare('SELECT * FROM sistema_mensajes WHERE chat_id=? AND id>? ORDER BY id LIMIT ?').all(chatId, desde, limite);
   }
@@ -763,7 +787,7 @@ class Sistema {
     // del equipo y se trae su sesion al dia; mientras dure el turno es de esta.
     if (cuenta.id.startsWith('pool:') && !cuenta.clave && typeof this.store.reservarCuenta === 'function') {
       if (typeof this.store.antesDeUsar === 'function') await this.store.antesDeUsar().catch(() => {});
-      if (this.turno(t.id).estado !== 'en_curso') return this.turno(t.id);   // lo detuvo el usuario mientras
+      if ((this.turno(t.id) || {}).estado !== 'en_curso') return this.turno(t.id);   // lo detuvo (y quiza borro el chat) mientras
       cuenta = this._cuenta(prov, cuenta.id) || cuenta;
       if (cuenta.fuera) {
         const error = `La cuenta «${cuenta.etiqueta}» se está usando ahora en «${cuenta.fuera}». Espera a que termine o elige otra.`;

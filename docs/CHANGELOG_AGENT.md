@@ -1,5 +1,12 @@
 # Cambios de agentes
 
+## 2026-12-25 — Sistema: borrar chats
+
+- **🗑 en cada chat** de la lista de Sistema, también en los archivados. Pide confirmación y borra para siempre la conversación, los turnos, los adjuntos y la carpeta del chat. Mientras el agente trabaja no se puede: hay que detenerlo antes.
+- **Lo que queda:** el registro diario (con textos recortados), los respaldos de la base y el gasto de las cuentas por API key, para que borrar no reinicie el límite del día. Lo que el agente hizo en el equipo no se deshace.
+- `DELETE /api/sistema/chats/:id`.
+- **Pruebas:** `test/sistema.test.js` y recorrido en el navegador con chats inventados. Sin probar en Linux. Caché `v4-shell-v90`.
+
 ## 2026-12-25 — Cuentas: saber cuál funciona y sincronizar solo esa
 
 - **Causa de las cuentas caducadas a la vez:** la consulta de cuota de Codex (cada 2 minutos) renovaba las sesiones vencidas. El permiso de renovación es de un solo uso: con la misma cuenta en varias instalaciones, todas competían y solo una se quedaba con la buena. Ahora se consulta con una copia sin ese permiso y nunca se renueva; solo lo hace el CLI al trabajar.

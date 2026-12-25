@@ -256,6 +256,44 @@ test('Sin cuota y sin cambio automatico: avisa y no reintenta', async (t) => {
   assert.ok(s.mensajes(chat.id).some((m) => /desactivado/.test(m.texto)));
 });
 
+test('Borrar un chat: se va lo suyo y solo lo suyo; trabajando no se puede', async (t) => {
+  const e = entorno(t);
+  e.cuentaPool('c1', 'claude', { cuenta: 'c1', modo: 'lento', espera: 60000 });
+  e.cred('claude', e.cfg.sessionDir, { cuenta: 'inst', modo: 'ok' });
+  const s = e.nuevo();
+  const a = s.crearChat({ titulo: 'a', proveedor: 'claude' });
+  const b = s.crearChat({ titulo: 'b', proveedor: 'claude' });
+  for (const c of [a, b]) {
+    const { nombre } = s.guardarAdjunto(c.id, 'nota.txt', Buffer.from('hola'));
+    await s.enviar(c.id, 'hola', [nombre]);
+    await esperar(terminado(s, c.id), 15000, 'turno');
+    e.store.guardarBorrador(`sistema:${c.id}`, 'a medias');
+  }
+  e.store.db.prepare("INSERT INTO gasto_claves (cuenta_id, origen, usd, abierto, created_at) VALUES ('k', ?, 0.5, 0, '2026-01-01')").run(`sistema:${s.turnos(a.id)[0].id}`);
+  const cuantas = (id) => ['mensajes', 'turnos', 'acciones'].map((x) => e.store.db.prepare(`SELECT COUNT(*) n FROM sistema_${x} WHERE chat_id=?`).get(id).n);
+  const deB = cuantas(b.id);
+  const carpeta = (id) => path.join(e.dir, 'sistema', 'chats', id);
+  s.borrarChat(a.id);
+  assert.equal(s.getChat(a.id), null);
+  assert.deepEqual(cuantas(a.id), [0, 0, 0]);
+  assert.ok(!fs.existsSync(carpeta(a.id)));
+  assert.equal(e.store.borrador(`sistema:${a.id}`).texto, '');
+  assert.equal(e.store.db.prepare('SELECT SUM(usd) s FROM gasto_claves').get().s, 0.5, 'borrar no reinicia el gasto del dia');
+  assert.ok(s.registro({ limite: 200 }).some((x) => x.tipo === 'chat.borrado' && x.titulo === 'a'));
+  assert.deepEqual(cuantas(b.id), deB);
+  assert.ok(fs.existsSync(carpeta(b.id)));
+  assert.equal(e.store.borrador(`sistema:${b.id}`).texto, 'a medias');
+
+  const c = s.crearChat({ titulo: 'c', proveedor: 'claude', cuentaId: 'pool:c1' });
+  await s.enviar(c.id, 'tarda');
+  assert.throws(() => s.borrarChat(c.id), /detenlo antes/);
+  assert.ok(fs.existsSync(carpeta(c.id)));
+  await s.detener(c.id);
+  // En Windows el proceso recien cortado puede tardar en soltar sus archivos.
+  await esperar(() => { try { return s.borrarChat(c.id); } catch (x) { if (x.http === 409) return null; throw x; } }, 5000, 'borrar tras detener');
+  assert.equal(s.getChat(c.id), null);
+});
+
 test('Credencial: se copia al chat y la renovada vuelve a su cuenta', async (t) => {
   const e = entorno(t);
   const dirA = e.cuentaPool('a', 'claude', { modo: 'ok', renovar: true });
@@ -539,6 +577,10 @@ test('HTTP: rutas del chat de sistema', async (t) => {
   assert.equal((await api(`/api/sistema/chats/${id}`, 'PATCH', { esfuerzo: 'enorme' })).status, 400);
   assert.equal((await api(`/api/sistema/chats/${id}`, 'PATCH', { titulo: 'nuevo' })).data.titulo, 'nuevo');
   assert.equal((await api(`/api/sistema/chats/${id}/mensaje`, 'POST', { texto: '   ' })).status, 400);
+  const sobra = (await api('/api/sistema/chats', 'POST', { proveedor: 'claude', titulo: 'sobra' })).data.id;
+  assert.equal((await api(`/api/sistema/chats/${sobra}`, 'DELETE')).status, 200);
+  assert.equal((await api(`/api/sistema/chats/${sobra}`)).status, 404);
+  assert.equal((await api(`/api/sistema/chats/${sobra}`, 'DELETE')).status, 404);
   assert.equal((await api('/api/sistema/chats/no-existe')).status, 404);
   const sinHilo = await api(`/api/sistema/chats/${id}/compactar`, 'POST');
   assert.equal(sinHilo.status, 409);
