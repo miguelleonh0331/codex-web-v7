@@ -34,6 +34,7 @@ const { promptPlan } = require('./workflow');
 const metricasOrquestador = require('./orquestador-metricas');
 const codexUsage = require('./codex-usage');
 const claudeUsage = require('./claude-usage');
+const probarCuentas = require('./probar-cuentas');
 const gitProyecto = require('./git');
 const cuentasPool = require('./cuentas');
 const adminModulo = require('./admin');
@@ -62,6 +63,8 @@ const { Equipo } = require('./equipo');
 // Equipo de instalaciones (docs/SYNC_BAUL.md): el baúl compartido con otras instalaciones por Tailscale.
 const equipo = new Equipo(store, cfg);
 store.alCambiarCuenta = () => equipo.pronto();
+store.antesDeUsar = () => equipo.alDia();
+codexUsage.limpiarConsultas(cfg);
 const programadas = new Programadas(store, cfg, {
   avisar: (c) => avisar({ ...c, insignia: store.listAllAgents().filter((a) => a.status === 'idle').length })
 });
@@ -1982,8 +1985,8 @@ async function api(req, res, url) {
     const lista = store.listarCuentas();
     const ahora = Math.floor(Date.now() / 1000);
     const conLimites = lista.map((c) => ({
-      ...c, cred_huella: undefined, cred_at: undefined, huella_sync: undefined,
-      aviso: cuentasPool.avisoSesion(store, c),
+      ...c, cred_huella: undefined, cred_at: undefined, huella_sync: undefined, prueba: undefined,
+      sesion: cuentasPool.sesionDe(store, c),
       reconectable: c.estado !== 'conectando' && !cuentasPool.noReconectable(store, c),
       ...(claves.esClave(c) ? claves.resumen(store, cfg, c) : {}),
       limites: store.listarLimitesCuenta(c.id, c.proveedor).map((l) => ({
@@ -2017,6 +2020,11 @@ async function api(req, res, url) {
 
   // Baul de sesiones a otro servidor: cifrado con la contrasena que pone el
   // usuario, que viaja en el cuerpo (nunca en la URL) y no se guarda.
+  // Prueba todas las sesiones sin gastar cuota ni renovarlas, y se pone al día con el equipo.
+  if (p === '/api/cuentas/probar' && m === 'POST') {
+    try { return json(res, 200, await probarCuentas.probarTodas(cfg, store, equipo)); } catch (e) { return json(res, 500, { error: e.message }); }
+  }
+
   if (p === '/api/cuentas/baul/exportar' && m === 'POST') {
     const body = await readBody(req);
     try {

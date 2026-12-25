@@ -13,6 +13,7 @@ const sesion = require('./session');
 const { explicarSesion } = require('./cuentas');
 const claves = require('./claves');
 const consumo = require('./consumo');
+const salud = require('./salud-cuentas');
 
 /** Resume la llamada a una herramienta en una linea legible. */
 function resumirHerramienta(nombre, entrada) {
@@ -844,6 +845,8 @@ class Orchestrator {
 
     if (out.ok) {
       if (out.sessionId) this.store.updateAgent(agent.id, { session_id: out.sessionId });
+      const usada = this.store.listarCuentas().find((c) => c.estado === 'asignada' && c.project_id === agent.project_id && c.proveedor === motorTurno.nombre);
+      if (usada) salud.apuntar(this.store, usada.id, 'funciona');
       // Turno de plan: si Claude entrego el plan con su herramienta de plan
       // (ExitPlanMode), ese es el plan; si no, el texto final.
       const textoTurno = turn.modo === 'plan' || turn.modo === 'revision' ? (this.planes.get(turn.id) || out.text) : out.text;
@@ -916,6 +919,7 @@ class Orchestrator {
       }
       const suya = this.store.listarCuentas().find((c) => agent.project && c.project_id === agent.project.id && c.proveedor === motorTurno.nombre);
       const explicado = explicarSesion(out.error, suya && suya.etiqueta);
+      if (explicado && suya) salud.apuntar(this.store, suya.id, 'caducada');
       this.store.addMessage(agent.id, 'system', explicado || `Error en el turno: ${out.error}`, { turn_id: turn.id });
       this.store.finishTurn(turn.id, { status: out.timeout ? 'timeout' : 'error', error: out.error, uso: out.uso, cost: out.cost, modelUsage: out.modelUsage, proveedor: motorTurno.nombre, modelo: modeloTurno });
       this.store.event('turn.error', agent.id, { turn_id: turn.id, error: out.error });

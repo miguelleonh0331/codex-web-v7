@@ -11,20 +11,24 @@
  *   pareja sale de un intercambio Diffie-Hellman (nunca viaja) y cifra cada
  *   sobre con AES-256-GCM, con hora y número de un solo uso.
  * - Un dueño por cuenta: la asignada en una instalación se ve «en uso en …» en
- *   las demás, que no la asignan ni la eliminan. La credencial buena es la del
- *   dueño; si nadie la usa, la más reciente. Las eliminadas se eliminan en todas.
+ *   las demás, que no la asignan ni la eliminan. También mientras la usa un
+ *   turno de Sistema (`cuentas.reserva`). La credencial buena es la del dueño; si
+ *   nadie la usa, la que se renovó más tarde, y una que funciona solo cede ante
+ *   otra comprobada. Una que se sabe caducada no se
+ *   manda ni sustituye a nadie (src/salud-cuentas.js). Las eliminadas se eliminan en todas.
  */
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFile } = require('node:child_process');
 const baul = require('./baul');
+const salud = require('./salud-cuentas');
 
 const PROTO = 'codex-web-equipo/1';
 const VENTANA_MS = 5 * 60 * 1000;
 const MAX_SOLICITUDES = 10;
 const fallo = (msg, http = 400) => Object.assign(new Error(msg), { http });
-const huella = (txt) => crypto.createHash('sha256').update(String(txt)).digest('hex');
+const { huella } = salud;
 const ahoraIso = () => new Date().toISOString();
 const b64u = (buf) => Buffer.from(buf).toString('base64url');
 
@@ -111,21 +115,28 @@ function refrescarHuellas(store) {
 // Las cuentas por API key no se comparten: ni la clave ni que existen.
 const sincronizables = (store) => store.listarCuentas().filter((c) => c.estado !== 'conectando' && c.tipo !== 'clave');
 
+/** Una cuenta es de esta instalación si está en un proyecto o la usa un turno de Sistema. */
+const mia = (c) => c.estado === 'asignada' || !!c.reserva;
+const caducada = (store, c) => (salud.deCuenta(store, c) || {}).estado === 'caducada';
+
 function describir(store, cfg, c, conCredencial) {
+  const prueba = salud.leerPrueba(c);
   const o = {
     id: c.id, proveedor: c.proveedor, etiqueta: c.etiqueta,
     cuenta_email: c.cuenta_email || null, plan: c.plan || null,
     created_at: c.created_at, updated_at: c.updated_at,
     // Quién la usa y desde cuándo (lo decide el dueño; viaja de mano en mano).
-    en_uso_en: c.estado === 'asignada' ? nombreDe(cfg) : (c.remota || null),
+    en_uso_en: mia(c) ? nombreDe(cfg) : (c.remota || null),
     uso_at: c.uso_at || c.created_at,
     cred_huella: c.cred_huella || null, cred_at: c.cred_at || null,
+    // Lo que se vio de esa misma credencial: funciona o caducada, y cuándo.
+    prueba: prueba && prueba.huella === c.cred_huella ? { estado: prueba.estado, at: prueba.at } : null,
     limites: store.listarLimitesCuenta(c.id, c.proveedor).map((l) => ({
       tipo: l.tipo, utilizacion: l.utilizacion, reinicia_en: l.reinicia_en,
       estado: l.estado, sobreuso: !!l.sobreuso, visto_en: l.visto_en
     }))
   };
-  if (conCredencial) {
+  if (conCredencial && !caducada(store, c)) {
     const txt = baul.credencialVigente(store, c);
     if (txt) o.credencial = txt;
   }
@@ -139,6 +150,26 @@ function valida(r) {
     && (r.proveedor === 'claude' || r.proveedor === 'codex')
     && String(r.etiqueta || '').trim()
     && (r.credencial === undefined || (typeof r.credencial === 'string' && r.credencial.length < 64 * 1024));
+}
+
+/** La prueba que manda el otro, si es de fiar en su forma. */
+const pruebaDe = (r) => (r.prueba && ['funciona', 'caducada'].includes(r.prueba.estado) && Number.isFinite(Date.parse(r.prueba.at)) ? r.prueba : null);
+
+/** ¿Su credencial debe sustituir a la de aquí? */
+function mandaLaSuya(store, l, r, origen) {
+  const suya = pruebaDe(r);
+  if ((suya && suya.estado === 'caducada') || salud.leer(r.proveedor, r.credencial).muerta) return false;
+  const local = baul.credencialVigente(store, l);
+  if (!local || !l.cred_huella) return true;
+  const nueva = salud.masNueva(l.proveedor, r.credencial, local);
+  const posterior = nueva === null ? String(r.cred_at || '') >= String(l.cred_at || '') : nueva;
+  // La de aquí no vale: sirve la suya si funciona o es posterior, aunque la cuenta esté en uso aquí.
+  if (caducada(store, l)) return posterior || !!suya;
+  if (mia(l)) return false;
+  if (r.en_uso_en === origen) return true;
+  // Una que funciona solo cede ante otra comprobada (una versión anterior no lo dice: decide la fecha).
+  const sinProbar = r.prueba !== undefined && !suya && (salud.deCuenta(store, l) || {}).estado === 'funciona';
+  return posterior && !sinProbar;
 }
 
 const jsonValido = (t) => { try { JSON.parse(t); return true; } catch { return false; } };
@@ -156,8 +187,8 @@ function fusionar(store, cfg, { cuentas = [], borradas = [] }, origen) {
       if (!b || typeof b.id !== 'string') continue;
       const l = store.getCuenta(b.id);
       if (!l) { if (!store.cuentaBorrada(b.id)) store.borrarCuenta(b.id); continue; }
-      if (l.estado === 'asignada') {
-        res.conflictos.push(`«${l.etiqueta}» se eliminó en ${origen}, pero aquí está asignada a un proyecto: se conserva.`);
+      if (mia(l)) {
+        res.conflictos.push(`«${l.etiqueta}» se eliminó en ${origen}, pero aquí ${l.estado === 'asignada' ? 'está asignada a un proyecto' : 'la está usando Sistema'}: se conserva.`);
         continue;
       }
       try { fs.rmSync(l.session_dir, { recursive: true, force: true }); } catch { /* da igual */ }
@@ -191,23 +222,30 @@ function fusionar(store, cfg, { cuentas = [], borradas = [] }, origen) {
 
       // Quién la usa: manda el cambio de dueño más reciente.
       const usoLocal = l.uso_at || l.created_at;
-      if (l.estado === 'asignada') {
+      if (mia(l)) {
         if (enUso && String(r.uso_at || '') > String(usoLocal)) {
-          res.conflictos.push(`«${l.etiqueta}» está asignada aquí y en ${enUso} a la vez: libérala en una de las dos.`);
+          res.conflictos.push(`«${l.etiqueta}» se está usando aquí y en ${enUso} a la vez: déjala solo en una de las dos.`);
         }
       } else if (String(r.uso_at || '') > String(usoLocal) || (!l.uso_at && (l.remota || null) !== enUso)) {
         store.marcarSyncCuenta(l.id, { remota: enUso, uso_at: r.uso_at || usoLocal });
       }
 
-      // Credencial: la del dueño; si nadie la usa, la más reciente.
+      // Credencial: la del dueño; si nadie la usa, la que se renovó más tarde. Nunca una caducada.
       if (r.credencial && huella(r.credencial) !== l.cred_huella && jsonValido(r.credencial)) {
-        const delDueno = r.en_uso_en === origen;
-        const manda = l.estado !== 'asignada' && (delDueno || !l.cred_huella || String(r.cred_at || '') >= String(l.cred_at || ''));
-        if (manda) {
-          baul.escribirCredencial(l.proveedor, l.session_dir, r.credencial);
+        if (mandaLaSuya(store, l, r, origen)) {
+          const proyecto = l.estado === 'asignada' && l.project_id ? store.getProject(l.project_id) : null;
+          for (const dir of [proyecto && proyecto.session_dir, l.session_dir]) if (dir) baul.escribirCredencial(l.proveedor, dir, r.credencial, { respaldo: true });
           store.marcarSyncCuenta(l.id, { cred_huella: huella(r.credencial), cred_at: r.cred_at || ahoraIso() });
           res.credenciales += 1;
         }
+      }
+
+      // Lo que el otro vio de la misma credencial también vale aquí.
+      const p = pruebaDe(r);
+      const local = store.getCuenta(l.id);
+      const sabida = salud.leerPrueba(local);
+      if (p && r.cred_huella === local.cred_huella && !(sabida && sabida.huella === r.cred_huella && sabida.at >= p.at)) {
+        store.marcarSyncCuenta(l.id, { prueba: JSON.stringify({ huella: r.cred_huella, estado: p.estado, at: p.at }) });
       }
 
       for (const lim of r.limites || []) store.guardarLimiteCuentaSync(lim, l.id, l.proveedor);
@@ -291,7 +329,10 @@ class Equipo {
   }
 
   quitar(id) {
+    const m = this.store.getMiembroEquipo(id);
     this.store.borrarMiembroEquipo(id);
+    // Ya no nos dirá cuándo las suelta: dejan de verse en uso allí.
+    if (m) this.store.olvidarRemotas(m.nombre);
   }
 
   /** Avisa a un miembro de que lo añadimos; si él ya nos tenía, el equipo queda formado. */
@@ -362,8 +403,9 @@ class Equipo {
     for (const [cid, c] of suyas) if (c.cred_huella) this.store.ponerHuellaEquipo(m.id, cid, c.cred_huella);
     const cuentas = sincronizables(this.store).map((c) => {
       const s = suyas.get(c.id);
-      const mando = c.estado === 'asignada' || !s || !s.cred_huella
-        || (s.en_uso_en !== m.nombre && String(c.cred_at || '') >= String(s.cred_at || ''));
+      // Las suyas mejores ya se han aplicado arriba: si aún difiere, la buena es la de aquí,
+      // salvo que la esté usando él y no se sepa que la suya ha caducado.
+      const mando = mia(c) || !s || !s.cred_huella || s.en_uso_en !== m.nombre || (pruebaDe(s) || {}).estado === 'caducada';
       return describir(this.store, this.cfg, c, mando && (!s || s.cred_huella !== c.cred_huella));
     });
     this.anotar(m.id, resumen);
@@ -425,8 +467,17 @@ class Equipo {
     return Promise.allSettled(ids.map((id) => this.intercambiar(id)));
   }
 
+  /** Antes de usar una cuenta: se pone al día con el equipo, sin esperar mucho a quien no responda. */
+  async alDia(ms = 5000) {
+    if (!this.store.listarEquipo().some((m) => m.estado === 'activo')) return;
+    let reloj;
+    await Promise.race([this.conTodos(), new Promise((r) => { reloj = setTimeout(r, ms); })]);
+    clearTimeout(reloj);
+  }
+
   arrancar() {
     this.parar();
+    if (!this.store.listarEquipo().length) this.store.olvidarRemotas();
     const cada = Math.max(30, Number(this.cfg.equipoCadaSeg) || 120) * 1000;
     setTimeout(() => this.conTodos(), 10000).unref();
     this.temporizador = setInterval(() => this.conTodos(), cada);

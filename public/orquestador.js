@@ -281,8 +281,11 @@ function filaCuenta(c) {
     badge.textContent = 'en uso fuera';
     const span = document.createElement('span'); span.className = 'email';
     span.textContent = 'en uso en: ' + c.remota;
-    span.title = 'Baúl sincronizado: libérala en esa instalación para poder usarla aquí.';
+    span.title = 'La tiene esa instalación del equipo: podrás usarla aquí cuando la libere o termine su turno.';
     acciones.append(span);
+  } else if (c.estado === 'libre' && c.reserva) {
+    badge.className = 'estado-badge asignada';
+    badge.textContent = 'en uso en Sistema';
   } else if (c.estado === 'libre') {
     if (proyectoId) {
       const asignar = document.createElement('button'); asignar.type = 'button'; asignar.textContent = 'Asignar a este proyecto';
@@ -318,15 +321,34 @@ function filaCuenta(c) {
     fila.append(pago);
   }
   fila.append(email);
-  if (c.aviso) {
-    const av = document.createElement('span'); av.className = 'estado-badge asignada'; av.textContent = '⚠ ' + c.aviso;
-    fila.append(av);
-    fila.style.boxShadow = 'inset 3px 0 0 #ffb020';
-    fila.style.paddingLeft = '10px';
+  if (c.sesion) {
+    const { estado, texto, at } = c.sesion;
+    const s = document.createElement('span'); s.className = 'estado-badge ' + estado;
+    s.textContent = { funciona: '✓ funciona', caducada: '⚠ ' + texto, sin_comprobar: 'sin comprobar' }[estado];
+    s.title = estado === 'sin_comprobar' ? texto : at ? 'Comprobado: ' + new Date(at).toLocaleString('es') : '';
+    fila.append(s);
+    if (estado === 'caducada') {
+      fila.style.boxShadow = 'inset 3px 0 0 #ff8f8f';
+      fila.style.paddingLeft = '10px';
+    }
   }
   fila.append(limites, acciones);
   return fila;
 }
+
+$('#cuentas-probar').onclick = async () => {
+  const b = $('#cuentas-probar'); const sal = $('#cuentas-probar-resultado');
+  b.disabled = true; sal.textContent = 'Probando cada cuenta…';
+  try {
+    const r = await peticion('/api/cuentas/probar', { method: 'POST', body: '{}' });
+    const partes = [`Funcionan: ${r.funciona}`, `caducadas: ${r.caducada}`, `sin comprobar: ${r.sin_comprobar}`];
+    sal.textContent = partes.join(' · ')
+      + (r.sinRespuesta.length ? `. No respondió el proveedor para: ${r.sinRespuesta.join(', ')}` : '')
+      + (r.sin_comprobar ? '. Las que quedan sin comprobar se sabrán al usarlas: probarlas aquí obligaría a renovarlas.' : '');
+    await cargarCuentas();
+  } catch (e) { sal.textContent = 'No se pudo probar: ' + e.message; }
+  b.disabled = false;
+};
 
 // ------------------------------------------------ cuentas por API key
 // La clave solo viaja del campo oculto al servidor; nunca vuelve a la pagina.

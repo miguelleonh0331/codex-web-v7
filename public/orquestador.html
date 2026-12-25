@@ -55,6 +55,9 @@ a{color:#2bd4a0}
 .cuenta-fila .estado-badge{font-size:11px;padding:2px 7px;border:1px solid #2e3442}
 .cuenta-fila .estado-badge.libre{color:#2bd4a0;border-color:#1f6b55}
 .cuenta-fila .estado-badge.asignada{color:#ffb020;border-color:#6b5420}
+.cuenta-fila .estado-badge.funciona{color:#2bd4a0;border-color:#1f6b55}
+.cuenta-fila .estado-badge.caducada{color:#ff8f8f;border-color:#7a3434}
+.cuenta-fila .estado-badge.sin_comprobar{color:#a4acbd;border-color:#3a4152}
 .cuenta-fila .estado-badge.conectando{color:#5b9dff;border-color:#284a7a}
 .cuenta-fila .limites-mini{display:flex;gap:10px}
 .cuenta-fila .acciones{display:flex;gap:6px;margin-left:auto}
@@ -313,6 +316,10 @@ pre,code,.cmd,.accion summary,.accion pre,.terminal-icon,.titlebar .icono,.secti
           <div id="equipo-lista" class="equipo-lista"></div>
           <div id="equipo-resultado" class="baul-resultado" aria-live="polite"></div>
         </details>
+        <div class="baul-fila">
+          <button type="button" id="cuentas-probar" title="Pregunta por cada sesión sin gastar cuota">Probar cuentas</button>
+          <span class="baul-resultado" id="cuentas-probar-resultado" role="status"></span>
+        </div>
         <div id="lista-cuentas"></div>
       </div>
     </div>

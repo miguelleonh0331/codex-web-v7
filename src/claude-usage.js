@@ -26,6 +26,7 @@
  */
 const fs = require('node:fs');
 const path = require('node:path');
+const salud = require('./salud-cuentas');
 
 const URL_USO = 'https://api.anthropic.com/api/oauth/usage';
 const TIMEOUT_MS = 8000;
@@ -99,7 +100,8 @@ async function actualizarTodos(store, { fetchFn = fetch, ahora = Date.now() } = 
   for (const c of store.listarCuentas()) {
     // La que usa otra instalación (baúl sincronizado) la consulta su dueño: aquí llegan sus límites.
     if (c.proveedor !== 'claude' || c.tipo === 'clave' || c.estado === 'conectando' || c.remota) continue;
-    destinos.push({ dir: c.session_dir, guardar: (l) => store.guardarLimiteCuenta(l, c.id, 'claude'), donde: { cuenta_id: c.id } });
+    const v = salud.vigente(store, c);
+    if (v) destinos.push({ dir: v.dir, cuenta: c.id, guardar: (l) => store.guardarLimiteCuenta(l, c.id, 'claude'), donde: { cuenta_id: c.id } });
   }
 
   const resultados = new Map();   // token -> Promise<limites>
@@ -112,15 +114,17 @@ async function actualizarTodos(store, { fetchFn = fetch, ahora = Date.now() } = 
       consultas++;
       resultados.set(token, consultar(token, fetchFn).catch((e) => {
         if (e.status === 429) pausadas.set(token, ahora + PAUSA_429_MS);
-        return { error: e.message };
+        return { error: e.message, status: e.status };
       }));
     }
     const lim = await resultados.get(token);
     if (lim.error) {
+      if (d.cuenta && lim.status === 401) { salud.apuntar(store, d.cuenta, 'caducada'); continue; }
       store.event('claude_usage.error', null, { ...d.donde, error: lim.error });
       continue;
     }
     for (const l of lim) d.guardar(l);
+    if (d.cuenta) salud.apuntar(store, d.cuenta, 'funciona');
   }
   return { destinos: destinos.length, consultas };
 }

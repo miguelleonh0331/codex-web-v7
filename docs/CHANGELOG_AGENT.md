@@ -1,5 +1,13 @@
 # Cambios de agentes
 
+## 2026-12-25 — Cuentas: saber cuál funciona y sincronizar solo esa
+
+- **Causa de las cuentas caducadas a la vez:** la consulta de cuota de Codex (cada 2 minutos) renovaba las sesiones vencidas. El permiso de renovación es de un solo uso: con la misma cuenta en varias instalaciones, todas competían y solo una se quedaba con la buena. Ahora se consulta con una copia sin ese permiso y nunca se renueva; solo lo hace el CLI al trabajar.
+- **«Probar cuentas»** en Orquestador → Cuentas: cada una sale como «funciona», «caducada» o «sin comprobar», sin gastar cuota. También lo anotan los turnos. En Sistema, las caducadas y las que usa otra instalación se ven en la lista y no se eligen solas.
+- **Equipo:** la sesión que funciona sustituye a la caducada en las demás, nunca al revés; la anterior se guarda como `.anterior`. Una cuenta usada desde Sistema queda reservada mientras dura el turno. Al quitar una instalación, sus cuentas dejan de verse «en uso» allí. Detalle: `docs/SYNC_BAUL.md`.
+- **Compatible** con instalaciones sin actualizar, pero esas siguen renovando al consultar: para que el arreglo valga del todo, hay que actualizar todas las que comparten cuentas.
+- **Pruebas:** `test/sincronizar-cuentas.test.js` y recorrido con dos instalaciones y el Codex real contra un proveedor falso (0 renovaciones). Sin probar con cuentas reales ni en Linux. Caché `v4-shell-v89`.
+
 ## 2026-12-25 — El gasto de Claude ya no se cuenta varias veces
 
 - **Fallo:** al continuar una conversación, el CLI de Claude (desde 2.1.277) informa del coste de toda ella, no del turno. MADRE lo sumaba entero en cada mensaje: el gasto por especialista y proyecto salía inflado y los topes diarios saltaban antes de tiempo.

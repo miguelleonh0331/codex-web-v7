@@ -150,7 +150,9 @@ async function abrirChat(id) {
 
 // Una cuenta de pago no se elige sola, salvo en DeepSeek, que solo tiene de esas.
 function cuentaPorDefecto(p) {
-  return p ? p.cuentas.find((c) => !c.clave || p.nombre === 'deepseek') : null;
+  if (!p) return null;
+  const puede = p.cuentas.filter((c) => (!c.clave || p.nombre === 'deepseek') && !c.fuera);
+  return puede.find((c) => !c.caducada) || puede[0] || null;
 }
 
 async function cambiar(campos) {
@@ -184,7 +186,7 @@ function pintarSelectores() {
     ...modelos.map((m) => opcion(m, m, c.modelo)), el('option', { value: '__otro' }, 'otro…'));
   $('#esfuerzo').replaceChildren(opcion('', '(por defecto)', c.esfuerzo), ...(p ? p.esfuerzos : []).map((x) => opcion(x, x, c.esfuerzo)));
   const cuentas = p ? p.cuentas : [];
-  const opts = cuentas.map((x) => opcion(x.id, `${x.etiqueta}${x.clave ? ' · API key (de pago)' : ''}${x.email ? ' · ' + x.email : ''}${x.agotada_hasta ? ' (sin cuota)' : ''}`, c.cuenta_id));
+  const opts = cuentas.map((x) => opcion(x.id, `${x.etiqueta}${x.clave ? ' · API key (de pago)' : ''}${x.email ? ' · ' + x.email : ''}${x.agotada_hasta ? ' (sin cuota)' : ''}${x.fuera ? ` (en uso en ${x.fuera})` : x.caducada ? ' (sesión caducada)' : ''}`, c.cuenta_id));
   if (c.cuenta_id && !cuentas.some((x) => x.id === c.cuenta_id)) opts.unshift(opcion(c.cuenta_id, `${c.cuenta_id} (sin sesión)`, c.cuenta_id));
   $('#cuenta').replaceChildren(...opts);
   $('#auto-cuenta').checked = !!c.auto_cuenta;
@@ -276,6 +278,8 @@ function pintarCuenta(cuenta, limites) {
     const usd = (n) => (Number(n) || 0).toFixed(2).replace('.', ',') + ' $';
     bar.append(el('span', { text: `API key, de pago · hoy ${usd(cuenta.gasto_hoy)} de ${usd(cuenta.tope_diario)} · máximo por turno ${usd(cuenta.tope_turno)}` }));
   } else if (cuenta.plan) bar.append(el('span', { text: 'plan ' + cuenta.plan }));
+  if (cuenta.fuera) bar.append(el('span', { style: 'color:var(--err)', text: 'en uso ahora en ' + cuenta.fuera }));
+  else if (cuenta.caducada) bar.append(el('span', { style: 'color:var(--err)', text: 'sesión caducada: reconéctala en Orquestador → Cuentas' }));
   if (cuenta.agotada_hasta) bar.append(el('span', { style: 'color:var(--err)', text: 'sin cuota hasta ' + new Date(cuenta.agotada_hasta).toLocaleString('es') }));
   for (const l of limites || []) {
     if (typeof l.utilizacion !== 'number') continue;

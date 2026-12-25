@@ -93,14 +93,15 @@ test('Conectar una cuenta nueva sigue igual: misma carpeta y queda libre', () =>
 
 test('Aviso de sesion: caducada, sin renovar, sin archivo y al dia', () => {
   const e = entorno();
-  assert.match(cuentas.avisoSesion(e.store, e.cuenta()), /sin renovar/);
+  assert.equal(cuentas.sesionDe(e.store, e.cuenta()).estado, 'sin_comprobar');
+  assert.match(cuentas.sesionDe(e.store, e.cuenta()).texto, /permiso temporal venció/);
   e.entrar(); cuentas.completarLogin(e.store, e.cuenta(), { cuenta_email: 'kevin@ejemplo.com' });
-  assert.equal(cuentas.avisoSesion(e.store, e.cuenta()), null);
+  assert.equal(cuentas.sesionDe(e.store, e.cuenta()).texto, 'todavía no se ha probado');
   fs.unlinkSync(e.enProyecto);
-  assert.equal(cuentas.avisoSesion(e.store, e.cuenta()), 'sin sesión');
+  assert.equal(cuentas.sesionDe(e.store, e.cuenta()).texto, 'sin sesión');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'reconectar-c-'));
   fs.writeFileSync(path.join(dir, '.credentials.json'), JSON.stringify({ claudeAiOauth: { refreshToken: '', expiresAt: 0 } }));
-  assert.equal(cuentas.avisoSesion(e.store, { proveedor: 'claude', estado: 'libre', session_dir: dir }), 'sesión caducada');
+  assert.equal(cuentas.sesionDe(e.store, { proveedor: 'claude', estado: 'libre', session_dir: dir }).texto, 'sesión caducada');
 });
 
 test('El error de sesion se explica con la cuenta y que hacer; los demas no se tocan', () => {

@@ -16,7 +16,7 @@
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
-const { archivoCredencial } = require('./cuentas');
+const { archivoCredencial, vigente } = require('./salud-cuentas');
 
 const FORMATO = 'codex-web-v7-baul';
 const VERSION = 1;
@@ -63,26 +63,8 @@ function descifrar(sobre, clave) {
   }
 }
 
-/**
- * La credencial vigente de una cuenta. Si esta asignada, la buena es la del
- * proyecto (alli se renueva al trabajar); si no, la de su propia carpeta.
- */
-function credencialVigente(store, cuenta) {
-  const dirs = [];
-  if (cuenta.estado === 'asignada' && cuenta.project_id) {
-    const pr = store.getProject(cuenta.project_id);
-    if (pr) dirs.push(pr.session_dir);
-  }
-  dirs.push(cuenta.session_dir);
-  for (const dir of dirs) {
-    try {
-      const txt = fs.readFileSync(archivoCredencial(cuenta.proveedor, dir), 'utf8');
-      JSON.parse(txt);
-      return txt;
-    } catch { /* siguiente */ }
-  }
-  return null;
-}
+/** La credencial al dia de una cuenta, como texto, o null. */
+const credencialVigente = (store, cuenta) => (vigente(store, cuenta) || { txt: null }).txt;
 
 function exportar(store, { clave, instalacion = '' }) {
   if (String(clave || '').length < CLAVE_MIN) throw fallo(`La contraseña debe tener al menos ${CLAVE_MIN} caracteres.`);
@@ -124,9 +106,14 @@ function validar(c) {
   return null;
 }
 
-function escribirCredencial(proveedor, dir, txt) {
+/** Con `respaldo`, la credencial que habia queda al lado como `.anterior`. */
+function escribirCredencial(proveedor, dir, txt, { respaldo = false } = {}) {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const destino = archivoCredencial(proveedor, dir);
+  if (respaldo && fs.existsSync(destino)) {
+    fs.copyFileSync(destino, `${destino}.anterior`);
+    fs.chmodSync(`${destino}.anterior`, 0o600);
+  }
   const tmp = `${destino}.nuevo`;
   fs.writeFileSync(tmp, txt, { mode: 0o600 });
   fs.chmodSync(tmp, 0o600);

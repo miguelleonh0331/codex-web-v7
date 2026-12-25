@@ -467,6 +467,9 @@ const COLUMNAS_NUEVAS = [
   ['cuentas', 'huella_sync', 'TEXT'],
   // Equipo de instalaciones: cuándo cambió por última vez quién la usa.
   ['cuentas', 'uso_at', 'TEXT'],
+  // Lo ultimo que se supo de su sesion (src/salud-cuentas.js) y si la usa Sistema ahora.
+  ['cuentas', 'prueba', 'TEXT'],
+  ['cuentas', 'reserva', 'TEXT'],
   // Cuentas por API key (src/claves.js): null = sesión normal | 'clave', con sus límites en USD.
   ['cuentas', 'tipo', 'TEXT'],
   ['cuentas', 'tope_turno', 'REAL'],
@@ -945,11 +948,27 @@ class Store {
    * la cuenta, así que no tocan updated_at.
    */
   marcarSyncCuenta(id, fields) {
-    const allowed = ['remota', 'cred_huella', 'cred_at', 'huella_sync', 'uso_at'];
+    const allowed = ['remota', 'cred_huella', 'cred_at', 'huella_sync', 'uso_at', 'prueba'];
     const keys = Object.keys(fields).filter((k) => allowed.includes(k));
     if (!keys.length) return;
     this.db.prepare(`UPDATE cuentas SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`)
       .run(...keys.map((k) => fields[k]), id);
+  }
+
+  /**
+   * Sistema usa la cuenta sin asignarla a un proyecto: mientras dura el turno
+   * es de esta instalacion, igual que una asignada (`motivo` null la suelta).
+   */
+  reservarCuenta(id, motivo) {
+    this.db.prepare(`UPDATE cuentas SET reserva = ?,
+        uso_at = CASE WHEN estado = 'asignada' THEN uso_at ELSE ? END,
+        remota = CASE WHEN estado = 'asignada' THEN remota ELSE NULL END WHERE id = ?`).run(motivo, now(), id);
+    this.cuentaCambiada();
+  }
+
+  /** Ya no hay equipo con quien compartirlas (o salio ese miembro): nadie las tiene fuera. */
+  olvidarRemotas(nombre = null) {
+    this.db.prepare('UPDATE cuentas SET remota = NULL WHERE remota IS NOT NULL AND (? IS NULL OR remota = ?)').run(nombre, nombre);
   }
 
   // ---------- equipo de instalaciones (src/equipo.js) ----------

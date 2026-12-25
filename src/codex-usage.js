@@ -9,11 +9,18 @@
  * account/rateLimits/read. Protocolo validado a mano contra una cuenta
  * real el 2026-12-08 (ver docs/DECISIONS.md).
  *
- * Esta consulta es de solo lectura (refreshToken:false, nunca rota el
- * token) y usa el MISMO CODEX_HOME que los turnos reales del proyecto
- * -los lee, no los toca- asi que puede correr aunque haya un turno activo.
+ * OJO: `refreshToken: false` NO basta. Con el permiso temporal vencido, el
+ * app-server renueva la sesion por su cuenta al arrancar (comprobado con la
+ * 0.174: `refresh_reason: proactive_expiry`). Con la misma cuenta en varias
+ * instalaciones, cada una lo hacia cada 2 minutos y solo una ganaba: las demas
+ * se quedaban con la sesion caducada. Por eso se consulta siempre con una copia
+ * de usar y tirar SIN el permiso de renovacion (consultarSinRenovar).
  */
 const { spawn } = require('node:child_process');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const salud = require('./salud-cuentas');
 
 const TIMEOUT_MS = 20000;
 
@@ -91,6 +98,54 @@ function consultarUso(codexBin, codexHome) {
       } catch (e) { finish(e); }
     })();
   });
+}
+
+const dirConsultas = (cfg) => path.join(cfg.dataDir || os.tmpdir(), 'consultas');
+
+/** Restos de una consulta que un corte dejo a medias. Al arrancar el servicio. */
+function limpiarConsultas(cfg) {
+  try { fs.rmSync(dirConsultas(cfg), { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch { /* se intenta en el siguiente arranque */ }
+}
+
+/** La cuota de la sesion que hay en `home`, sin tocarla ni renovarla. Con el permiso vencido no pregunta. */
+async function consultarSinRenovar(cfg, home, consulta = consultarUso) {
+  const fallo = (code, m) => Object.assign(new Error(m), { code });
+  let txt;
+  let d;
+  try { txt = fs.readFileSync(salud.archivoCredencial('codex', home), 'utf8'); d = JSON.parse(txt); } catch { throw fallo('SIN_SESION', 'sin sesion de Codex'); }
+  const { vence } = salud.leer('codex', txt);
+  if (vence !== null && vence < Date.now() + 60000) throw fallo('VENCIDA', 'permiso temporal vencido');
+  if (d.tokens) d.tokens.refresh_token = '';
+  fs.mkdirSync(dirConsultas(cfg), { recursive: true, mode: 0o700 });
+  const copia = fs.mkdtempSync(path.join(dirConsultas(cfg), 'c-'));
+  try {
+    fs.writeFileSync(path.join(copia, 'auth.json'), JSON.stringify(d), { mode: 0o600 });
+    if (process.env.V4_CODEX_URL) fs.writeFileSync(path.join(copia, 'config.toml'), `chatgpt_base_url = "${process.env.V4_CODEX_URL}"\n`);   // pruebas
+    return await consulta(cfg.codexBin || 'codex', copia);
+  } finally {
+    // En Windows el proceso recien parado aun puede tener algo abierto.
+    await fs.promises.rm(copia, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }).catch(() => {});
+  }
+}
+
+const RECHAZADA = /401 Unauthorized|discovery unauthorized|token (is|has) expired|refresh token/i;
+const CALLADOS = ['SIN_SESION', 'VENCIDA'];
+
+/** Una cuenta del baul: guarda su cuota y anota si la sesion vale. { ok } | { caducada } | { error }. */
+async function deCuenta(cfg, store, c, consulta) {
+  const v = salud.vigente(store, c);
+  if (!v) return {};
+  try {
+    const { rateLimits } = await consultarSinRenovar(cfg, v.dir, consulta);
+    guardarEnStoreCuenta(store, c.id, rateLimits);
+    salud.apuntar(store, c.id, 'funciona');
+    return { ok: true };
+  } catch (e) {
+    if (CALLADOS.includes(e.code)) return {};
+    if (RECHAZADA.test(e.message)) { salud.apuntar(store, c.id, 'caducada'); return { caducada: true }; }
+    store.event('codex_usage.error', null, { cuenta_id: c.id, error: e.message });
+    return { error: e.message };
+  }
 }
 
 /**
@@ -184,9 +239,10 @@ async function ronda(cfg, store) {
     // tumba la ronda- si de verdad no hay sesion de Codex ahi.
     if (!p.session_dir) continue;
     try {
-      const { rateLimits } = await consultarUso(cfg.codexBin || 'codex', p.session_dir);
+      const { rateLimits } = await consultarSinRenovar(cfg, p.session_dir);
       guardarEnStore(store, p.id, rateLimits);
     } catch (e) {
+      if (CALLADOS.includes(e.code)) continue;
       // Fallo de un proyecto (sesion caducada, cuenta sin login, timeout) no
       // debe tumbar el resto de la ronda ni el servicio.
       store.event('codex_usage.error', null, { project_id: p.id, error: e.message });
@@ -197,17 +253,9 @@ async function ronda(cfg, store) {
   // asignadas): asi el bano muestra su ventana real aunque no esten en uso
   // en este momento, que es justo cuando mas interesa saber si ya tienen
   // cupo para poder reasignarlas.
-  // Sin las que usa otra instalación (baúl sincronizado): consultarlas con una copia
-  // vieja podría renovar su acceso y dejar sin él al dueño.
+  // Las que usa otra instalación (baúl sincronizado) las consulta su dueño.
   const cuentasCodex = store.listarCuentas().filter((c) => c.proveedor === 'codex' && c.estado !== 'conectando' && !c.remota);
-  for (const c of cuentasCodex) {
-    try {
-      const { rateLimits } = await consultarUso(cfg.codexBin || 'codex', c.session_dir);
-      guardarEnStoreCuenta(store, c.id, rateLimits);
-    } catch (e) {
-      store.event('codex_usage.error', null, { cuenta_id: c.id, error: e.message });
-    }
-  }
+  for (const c of cuentasCodex) await deCuenta(cfg, store, c);
 }
 
-module.exports = { consultarUso, guardarEnStore, guardarEnStoreCuenta, actualizarTodos };
+module.exports = { consultarUso, consultarSinRenovar, limpiarConsultas, deCuenta, guardarEnStore, guardarEnStoreCuenta, actualizarTodos };

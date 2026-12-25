@@ -42,6 +42,7 @@ const { cuandoVuelve } = require('./cuota');
 const { explicarSesion } = require('./cuentas');
 const claves = require('./claves');
 const consumo = require('./consumo');
+const salud = require('./salud-cuentas');
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS sistema_chats (
@@ -300,6 +301,8 @@ class Sistema {
       this.vivos.set(t.id, { bolsa: {}, final: null, resto: '', reenganchado: true, credencial: ctx.credencial || null, probadas: ctx.probadas || [t.cuenta_id], ...this._pagoDe(t) });
       this._registrar({ tipo: 'turno.reenganchado', chat_id: t.chat_id, turno_id: t.id, unidad: t.unidad });
     }
+    // Reservas de turnos que ya no existen (corte del servicio).
+    if (typeof this.store.reservarCuenta === 'function') for (const c of this.store.listarCuentas()) this._soltarCuenta(`pool:${c.id}`);
     // Lo ya leido de un turno reenganchado se vuelve a interpretar desde el
     // principio para reconstruir el estado (sesion, texto); las acciones ya
     // guardadas no se duplican porque se buscan por su referencia.
@@ -384,7 +387,8 @@ class Sistema {
         const p = this.store.getProject(c.project_id);
         if (p && p.session_dir) dir = p.session_dir;
       }
-      agregar({ id: `pool:${c.id}`, etiqueta: c.etiqueta, email: c.cuenta_email || null, plan: c.plan || null, origen: 'pool', dir });
+      agregar({ id: `pool:${c.id}`, etiqueta: c.etiqueta, email: c.cuenta_email || null, plan: c.plan || null, origen: 'pool', dir,
+        fuera: c.remota || null, caducada: (salud.deCuenta(this.store, c) || {}).estado === 'caducada' });
     }
     const proyectos = typeof this.store.listProjects === 'function' ? this.store.listProjects() : [];
     for (const p of proyectos) {
@@ -396,7 +400,8 @@ class Sistema {
 
   /** La que se usa cuando no hay una elegida: nunca una de pago, salvo en DeepSeek, que solo tiene de esas. */
   _cuentaPorDefecto(proveedor) {
-    return this.cuentas(proveedor).find((c) => !c.clave || proveedor === 'deepseek') || null;
+    const puede = this.cuentas(proveedor).filter((c) => (!c.clave || proveedor === 'deepseek') && !c.fuera);
+    return puede.find((c) => !c.caducada) || puede[0] || null;
   }
 
   /** Lo que hace falta para medir y cerrar un turno de pago tras un reinicio del servicio. */
@@ -753,6 +758,21 @@ class Sistema {
     const salida = path.join(dirs.turnos, `${t.id}.jsonl`);
     const errores = path.join(dirs.turnos, `${t.id}.err`);
     fs.writeFileSync(salida, ''); fs.writeFileSync(errores, '');
+
+    // Una cuenta del baul: antes de usarla se mira si la tiene otra instalacion
+    // del equipo y se trae su sesion al dia; mientras dure el turno es de esta.
+    if (cuenta.id.startsWith('pool:') && !cuenta.clave && typeof this.store.reservarCuenta === 'function') {
+      if (typeof this.store.antesDeUsar === 'function') await this.store.antesDeUsar().catch(() => {});
+      if (this.turno(t.id).estado !== 'en_curso') return this.turno(t.id);   // lo detuvo el usuario mientras
+      cuenta = this._cuenta(prov, cuenta.id) || cuenta;
+      if (cuenta.fuera) {
+        const error = `La cuenta «${cuenta.etiqueta}» se está usando ahora en «${cuenta.fuera}». Espera a que termine o elige otra.`;
+        this._cerrar(t, { estado: 'error', error });
+        this._mensaje(chat.id, 'sistema', error, t.id);
+        return this.turno(t.id);
+      }
+      this.store.reservarCuenta(cuenta.id.slice(5), 'sistema');
+    }
 
     // Por API key no se copia nada al chat: se comprueban los limites y la
     // clave se lee de la cuenta al lanzar.
@@ -1141,6 +1161,8 @@ class Sistema {
     };
 
     if (r.ok) {
+      // Haber trabajado es la mejor prueba de que la sesion vale.
+      if (String(t.cuenta_id).startsWith('pool:')) salud.apuntar(this.store, t.cuenta_id.slice(5), 'funciona');
       this._cerrar(t, { estado: 'ok', ...datos });
       if (t.tipo === COMPACTAR) {
         this._mensaje(t.chat_id, 'sistema', 'Conversación compactada. El agente conserva un resumen de lo hablado y sigue en el mismo hilo.', t.id);
@@ -1174,8 +1196,10 @@ class Sistema {
     if (/resume|session|thread/i.test(error) && chat) {
       this.db.prepare(`UPDATE sistema_chats SET ${COL_SESION[t.proveedor]}=NULL WHERE id=?`).run(chat.id);
     }
+    const explicado = explicarSesion(error, t.cuenta_etiqueta);
+    if (explicado && String(t.cuenta_id).startsWith('pool:')) salud.apuntar(this.store, t.cuenta_id.slice(5), 'caducada');
     this._cerrar(t, { estado: 'error', error, ...datos });
-    this._mensaje(t.chat_id, 'sistema', explicarSesion(error, t.cuenta_etiqueta) || `El agente termino con error: ${error}`, t.id);
+    this._mensaje(t.chat_id, 'sistema', explicado || `El agente termino con error: ${error}`, t.id);
     this.vivos.delete(t.id);
   }
 
@@ -1183,7 +1207,7 @@ class Sistema {
     const chat = this.getChat(t.chat_id);
     const probadas = st.probadas || [t.cuenta_id];
     const libre = chat && chat.auto_cuenta && t.intento < MAX_INTENTOS
-      ? this.cuentas(t.proveedor).find((c) => !c.clave && !probadas.includes(c.id) && !c.agotada_hasta)
+      ? this.cuentas(t.proveedor).find((c) => !c.clave && !c.fuera && !c.caducada && !probadas.includes(c.id) && !c.agotada_hasta)
       : null;
     if (!libre) {
       const motivo = chat && !chat.auto_cuenta
@@ -1202,14 +1226,18 @@ class Sistema {
   /**
    * Si el CLI renovo el token durante el turno, la credencial nueva vuelve a
    * su origen. Si el origen cambio mientras tanto (otro uso de la misma
-   * cuenta lo renovo antes), se respeta el origen y se deja constancia.
+   * cuenta lo renovo), queda la que se renovo mas tarde. Una que el CLI dejo
+   * sin permiso de renovacion no vuelve: borraria lo que hubiera de bueno.
    */
   _devolverCredencial(t, st) {
     const c = st.credencial;
     if (!c) return;
     const actual = hashArchivo(c.destino);
     if (!actual || actual === c.hashCopia) return;
-    if (hashArchivo(c.origen) !== c.hashOrigen) {
+    let nueva; let vieja;
+    try { nueva = fs.readFileSync(c.destino, 'utf8'); vieja = fs.readFileSync(c.origen, 'utf8'); } catch { /* el origen ya no esta */ }
+    if (nueva && salud.leer(t.proveedor, nueva).muerta) return;
+    if (hashArchivo(c.origen) !== c.hashOrigen && !(vieja && salud.masNueva(t.proveedor, nueva, vieja))) {
       this._registrar({ tipo: 'credencial.conflicto', chat_id: t.chat_id, turno_id: t.id, cuenta_id: t.cuenta_id });
       return;
     }
@@ -1222,11 +1250,21 @@ class Sistema {
     }
   }
 
+  /** La cuenta deja de ser de esta instalacion si ningun otro turno de Sistema la usa. */
+  _soltarCuenta(id) {
+    if (!String(id || '').startsWith('pool:') || typeof this.store.reservarCuenta !== 'function') return;
+    const c = this.store.getCuenta(id.slice(5));
+    if (!c || !c.reserva) return;
+    if (this.db.prepare("SELECT 1 FROM sistema_turnos WHERE estado='en_curso' AND cuenta_id=?").get(id)) return;
+    this.store.reservarCuenta(c.id, null);
+  }
+
   _cerrar(t, campos) {
     const cols = ['estado', 'error', 'sesion_id', 'tokens_entrada', 'tokens_salida', 'tokens_cache', 'coste_usd'];
     const keys = cols.filter((k) => campos[k] !== undefined);
     this.db.prepare(`UPDATE sistema_turnos SET ${keys.map((k) => `${k}=?`).join(',')}, fin=? WHERE id=?`)
       .run(...keys.map((k) => campos[k]), ahora(), t.id);
+    this._soltarCuenta(t.cuenta_id);
     const fin = this.turno(t.id);
     this._registrar({
       tipo: 'turno.fin', chat_id: t.chat_id, turno_id: t.id, estado: fin.estado, error: fin.error,

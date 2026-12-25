@@ -20,11 +20,9 @@ const path = require('node:path');
 const auth = require('./auth');
 const authCodex = require('./auth-codex');
 const claves = require('./claves');
+const salud = require('./salud-cuentas');
 
-/** Mismo archivo que usan auth.js (Claude) y auth-codex.js (Codex) para leer/guardar la sesion. */
-function archivoCredencial(proveedor, dir) {
-  return proveedor === 'codex' ? path.join(dir, 'auth.json') : path.join(dir, '.credentials.json');
-}
+const { archivoCredencial } = salud;
 
 function cfgDeCuenta(cfg, cuenta) {
   return { ...cfg, sessionDir: cuenta.session_dir, sessionDirCodex: cuenta.session_dir };
@@ -64,7 +62,7 @@ function asignar(store, cuenta, proyecto) {
     return { ok: true, sinCambios: true };
   }
   if (cuenta.estado === 'asignada') throw new Error('esta cuenta ya esta asignada a otro proyecto; liberala primero.');
-  if (cuenta.remota) throw new Error(`esta cuenta está en uso en «${cuenta.remota}»: libérala allí primero (baúl sincronizado).`);
+  if (cuenta.remota) throw new Error(`esta cuenta está en uso en «${cuenta.remota}»: libérala allí, o espera a que termine, y vuelve a probar.`);
 
   // Si el proyecto ya tenia una cuenta del pool para este proveedor, se libera
   // sola (sync-back incluido) antes de instalar la nueva.
@@ -226,18 +224,10 @@ function completarLogin(store, cuenta, { cuenta_email: email = null, plan = null
   return { ok: true };
 }
 
-/** Lo que se puede saber de una sesion sin gastarla: null si parece al dia. */
-function avisoSesion(store, cuenta, ahora = Date.now()) {
-  if (claves.esClave(cuenta)) return claves.tiene(cuenta) ? null : 'falta la clave';
-  if (cuenta.estado === 'conectando') return null;
-  const proyecto = cuenta.estado === 'asignada' && cuenta.project_id ? store.getProject(cuenta.project_id) : null;
-  let d;
-  try { d = JSON.parse(fs.readFileSync(archivoCredencial(cuenta.proveedor, proyecto ? proyecto.session_dir : cuenta.session_dir), 'utf8')); } catch { return 'sin sesión'; }
-  if (cuenta.proveedor === 'claude') return d.claudeAiOauth && !d.claudeAiOauth.refreshToken ? 'sesión caducada' : null;
-  try {
-    const { exp } = JSON.parse(Buffer.from(d.tokens.access_token.split('.')[1], 'base64url').toString('utf8'));
-    return exp * 1000 < ahora ? 'sin renovar: puede haber caducado' : null;
-  } catch { return null; }
+/** Lo que se sabe de su sesion, para la lista de Cuentas (src/salud-cuentas.js). */
+function sesionDe(store, cuenta) {
+  if (claves.esClave(cuenta)) return claves.tiene(cuenta) ? null : { estado: 'caducada', texto: 'falta la clave', at: null };
+  return salud.deCuenta(store, cuenta);
 }
 
 const SESION_CADUCADA = /sesion de claude caducada|refresh token (was already used|has expired|was revoked)|token could not be refreshed|log out and sign in again|not logged in|please run \/login|oauth (session|token)[^.]*(expired|revoked|invalid)/i;
@@ -252,4 +242,4 @@ function explicarSesion(error, etiqueta) {
     + `Detalle técnico: ${error}`;
 }
 
-module.exports = { paraLogin, noReconectable, completarLogin, avisoSesion, explicarSesion, cfgDeCuenta, datosDeCuenta, asignar, liberar, archivoCredencial, registrarDelProyecto, estadoDelProyecto };
+module.exports = { paraLogin, noReconectable, completarLogin, sesionDe, explicarSesion, cfgDeCuenta, datosDeCuenta, asignar, liberar, archivoCredencial, registrarDelProyecto, estadoDelProyecto };
