@@ -16,6 +16,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const deepseek = require('./proveedores/deepseek');
+const consumo = require('./consumo');
 
 const PROVEEDORES = ['claude', 'deepseek'];
 const MINIMO = 0.01;          // con menos que esto no merece la pena lanzar
@@ -140,46 +141,14 @@ function medidor(proveedor, inicio = new Date()) {
   };
 }
 
-// Al continuar una conversacion, el CLI informa del total de TODA ella (desde
-// la 2.1.277), no del turno. Se guarda el ultimo total de cada una y se resta.
-
-function totalDe(out) {
-  if (!out || (typeof out.cost !== 'number' && !out.modelUsage)) return null;
-  const modelos = {};
-  for (const [m, u] of Object.entries(out.modelUsage || {})) {
-    modelos[m] = { entrada: (u.inputTokens || 0) + (u.cacheCreationInputTokens || 0), cache: u.cacheReadInputTokens || 0, salida: u.outputTokens || 0 };
-  }
-  return { usd: Number(out.cost) || 0, modelos };
-}
-
-/** Apunta el total de una conversacion. Tambien con suscripcion: luego puede seguir con una clave. */
-function apuntarSesion(store, out) {
-  const total = totalDe(out);
-  if (!total || !out.sessionId) return;
-  store.db.prepare(`INSERT INTO sesion_consumo (sesion, datos, updated_at) VALUES (?,?,?)
-    ON CONFLICT(sesion) DO UPDATE SET datos=excluded.datos, updated_at=excluded.updated_at`)
-    .run(out.sessionId, JSON.stringify(total), new Date().toISOString());
-}
-
-function sesionPrevia(store, sesion) {
-  const f = sesion && store.db.prepare('SELECT datos FROM sesion_consumo WHERE sesion=?').get(sesion);
-  return f ? JSON.parse(f.datos) : null;
-}
-
 /** Lo que costo SOLO este turno. Nunca menos de lo que se vio pasar en vivo. */
 function costeDelTurno(proveedor, out, previo, medido, inicio) {
-  const total = totalDe(out);
-  if (!total) return medido;
-  if (proveedor !== 'deepseek') {
-    // Un total menor que el anterior es que el CLI empezo de cero: ya es solo este turno.
-    return Math.max(medido, previo && total.usd >= previo.usd ? total.usd - previo.usd : total.usd);
-  }
+  const turno = consumo.delTurno(out, previo);
+  if (!turno) return medido;
+  if (proveedor !== 'deepseek') return Math.max(medido, turno.usd);
   let suma = 0;
-  for (const [m, u] of Object.entries(total.modelos)) {
-    const a = previo && previo.modelos[m];
-    const resta = a && ['entrada', 'cache', 'salida'].every((k) => u[k] >= a[k]);
-    suma += usd(tarifa('deepseek', m, [inicio, new Date()]), resta
-      ? { entrada: u.entrada - a.entrada, cache: u.cache - a.cache, salida: u.salida - a.salida } : u);
+  for (const [m, u] of Object.entries(turno.modelos)) {
+    suma += usd(tarifa('deepseek', m, [inicio, new Date()]), { entrada: u.inputTokens + u.cacheCreationInputTokens, cache: u.cacheReadInputTokens, salida: u.outputTokens });
   }
   return Math.max(medido, suma);
 }
@@ -217,14 +186,14 @@ function abrir(store, cfg, cuenta, { origen, sesion = null }) {
   const presupuesto = Math.min(cuenta.tope_turno, queda);
   const ahora = new Date().toISOString();
   store.db.prepare('INSERT INTO gasto_claves (cuenta_id, origen, usd, abierto, created_at) VALUES (?,?,?,1,?)').run(cuenta.id, origen, presupuesto, ahora);
-  return armar(cuenta, { origen, presupuesto, inicio: new Date(ahora), previo: sesionPrevia(store, sesion) });
+  return armar(cuenta, { origen, presupuesto, inicio: new Date(ahora), previo: consumo.previo(store, sesion) });
 }
 
 /** Un turno de Sistema que sobrevivio a un reinicio del servicio: se sigue midiendo. */
 function retomar(store, origen, sesion) {
   const f = store.db.prepare('SELECT * FROM gasto_claves WHERE origen=? AND abierto=1 ORDER BY id DESC').get(origen);
   const cuenta = f && store.getCuenta(f.cuenta_id);
-  return cuenta ? armar(cuenta, { origen, presupuesto: f.usd, inicio: new Date(f.created_at), previo: sesionPrevia(store, sesion) }) : null;
+  return cuenta ? armar(cuenta, { origen, presupuesto: f.usd, inicio: new Date(f.created_at), previo: consumo.previo(store, sesion) }) : null;
 }
 
 function armar(cuenta, { origen, presupuesto, inicio, previo }) {
@@ -293,4 +262,4 @@ function tapador(pago) {
 const resumen = (store, cfg, cuenta) => ({ gasto_hoy: gastoHoy(store, cfg, cuenta.id).usd, tope_turno: cuenta.tope_turno, tope_diario: cuenta.tope_diario });
 
 module.exports = { PROVEEDORES, esClave, tiene, archivo, crear, cambiar, deProyecto, gastoHoy, debeEsperar, abrir, retomar, cerrar, cerrarHuerfanos,
-  apuntarSesion, costeDelTurno, medidor, esPunta, tarifa, aplicar, avisoTope, explicar, tapador, resumen, dinero };
+  costeDelTurno, medidor, esPunta, tarifa, aplicar, avisoTope, explicar, tapador, resumen, dinero };

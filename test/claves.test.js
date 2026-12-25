@@ -130,7 +130,7 @@ test('Coste: resta lo que la conversación ya llevaba y aplica la tarifa de Deep
   const u = (n) => ({ cost: 9 * n, modelUsage: { 'deepseek-flash[1m]': { inputTokens: 1e6 * n, cacheReadInputTokens: 1e6 * n, outputTokens: 1e6 * n } } });
   assert.deepEqual([claves.esPunta(new Date('2026-12-25T02:00:00Z')), claves.esPunta(new Date('2026-12-25T05:00:00Z')), claves.esPunta(valle)], [true, false, false]);
   assert.deepEqual(claves.tarifa('deepseek', 'deepseek-flash', [valle, new Date('2026-12-25T02:00:00Z')]), [0.30, 0.006, 1.20]);
-  const previo = { usd: 9, modelos: { 'deepseek-flash[1m]': { entrada: 1e6, cache: 1e6, salida: 1e6 } } };
+  const previo = { usd: 9, modelos: { 'deepseek-flash[1m]': { inputTokens: 1e6, cacheReadInputTokens: 1e6, cacheCreationInputTokens: 0, outputTokens: 1e6, costUSD: 9 } } };
   const uno = claves.costeDelTurno('deepseek', u(1), null, 0, valle);
   assert.ok(Math.abs(uno - 0.753) < 1e-9 || Math.abs(uno - 1.506) < 1e-9, `no es el precio del CLI: ${uno}`);
   casi(claves.costeDelTurno('deepseek', u(2), previo, 0, valle), uno);

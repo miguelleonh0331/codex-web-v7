@@ -41,6 +41,7 @@ const habitos = require('./habitos');
 const { cuandoVuelve } = require('./cuota');
 const { explicarSesion } = require('./cuentas');
 const claves = require('./claves');
+const consumo = require('./consumo');
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS sistema_chats (
@@ -1108,9 +1109,13 @@ class Sistema {
     const prov = proveedores.PROVEEDORES[t.proveedor];
     const r = prov.resultado(st.final, { stdout: '', stderr, code: null, bolsa: st.bolsa });
     const sesion = r.sessionId || st.bolsa.sesion || null;
-    if (t.proveedor !== 'codex') { try { claves.apuntarSesion(this.store, r); } catch { /* solo medida */ } }
+    const coste = st.pago ? claves.cerrar(this.store, st.pago, r) : null;
+    // El CLI informa del total de la conversacion: aqui solo cuenta este turno.
+    if (t.proveedor !== 'codex') {
+      try { consumo.ajustar(this.store, r, consumo.previo(this.store, (this.getChat(t.chat_id) || {})[COL_SESION[t.proveedor]])); } catch (e) { console.warn('[sistema] consumo:', e.message); }
+    }
     if (st.pago) {
-      r.cost = claves.cerrar(this.store, st.pago, r);
+      r.cost = coste;
       try {   // la salida cruda se queda en disco: tampoco ahi la clave
         const cruda = fs.readFileSync(t.salida, 'utf8');
         if (st.tapar(cruda) !== cruda) fs.writeFileSync(t.salida, st.tapar(cruda));

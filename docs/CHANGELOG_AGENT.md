@@ -1,5 +1,15 @@
 # Cambios de agentes
 
+## 2026-12-25 — El gasto de Claude ya no se cuenta varias veces
+
+- **Fallo:** al continuar una conversación, el CLI de Claude (desde 2.1.277) informa del coste de toda ella, no del turno. MADRE lo sumaba entero en cada mensaje: el gasto por especialista y proyecto salía inflado y los topes diarios saltaban antes de tiempo.
+- **Arreglo** (`src/consumo.js`): se guarda el último total de cada conversación (`sesion_consumo`) y se resta. Vale para especialistas y Sistema, con suscripción o con API key, y también para el reparto por modelo de las métricas.
+  - Las conversaciones que ya estaban abiertas parten de su último turno guardado.
+  - A un CLI anterior, que ya informaba de un solo turno, no se le resta nada: se distingue por los tokens del turno.
+  - Un turno que falla e informa de cero no borra el total.
+- **No se corrige lo ya guardado:** los turnos anteriores conservan su coste inflado. El tope diario queda bien al día siguiente.
+- **Pruebas:** `test/consumo.test.js` y conversaciones de tres mensajes con el CLI real contra un servidor falso. Sin cambios de pantalla: sigue la caché `v4-shell-v88`.
+
 ## 2026-12-25 — Cuentas por API key: Claude y DeepSeek de pago
 
 - **Qué hay:** en Orquestador → Cuentas se crean cuentas «API key (de pago)» de Claude y de DeepSeek. Se asignan a un proyecto o se eligen en Sistema como las demás. DeepSeek es un proveedor nuevo (`src/proveedores/deepseek.js`) que usa el mismo programa Claude Code contra su dirección compatible.
@@ -8,7 +18,7 @@
   - Si el agente llega a leer el archivo, se tapa en chats, registros y salida cruda. **No es una barrera:** un agente con consola puede leerla. Conviene una clave solo para MADRE y con poco saldo.
 - **Límites, siempre puestos:** por turno y por día. Al lanzar se aparta el máximo del turno (`gasto_claves`) y al terminar se cambia por lo real; varios turnos a la vez no se saltan el límite. Un turno puede pasarse en lo que cueste su última respuesta.
 - **Nunca de suscripción a pago sin pedirlo:** ni al agotarse la cuota, ni si la cuenta elegida desaparece, ni por defecto. Desde una de pago tampoco se cambia sola.
-- **Coste real por turno:** al continuar una conversación, el CLI (desde 2.1.277) informa del total de toda ella; para estas cuentas se resta lo anterior (`sesion_consumo`). El de DeepSeek se calcula con su tarifa (hora punta incluida), porque el CLI le pone un precio inventado. **Pendiente:** el gasto de los turnos con suscripción sigue apuntando ese acumulado.
+- **Coste real por turno:** al continuar una conversación, el CLI (desde 2.1.277) informa del total de toda ella; para estas cuentas se resta lo anterior (`sesion_consumo`). El de DeepSeek se calcula con su tarifa (hora punta incluida), porque el CLI le pone un precio inventado.
 - **Pruebas:** `test/claves.test.js` y recorrido con el CLI real contra un servidor falso, con claves inventadas. No se ha usado ninguna clave real ni se ha llamado a DeepSeek o Anthropic. Sin probar en Linux. Caché `v4-shell-v88`.
 
 ## 2026-12-25 — Sesión de una cuenta caducada: aviso claro y «Reconectar»

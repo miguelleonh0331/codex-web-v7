@@ -12,6 +12,7 @@ const gitProyecto = require('./git');
 const sesion = require('./session');
 const { explicarSesion } = require('./cuentas');
 const claves = require('./claves');
+const consumo = require('./consumo');
 
 /** Resume la llamada a una herramienta en una linea legible. */
 function resumirHerramienta(nombre, entrada) {
@@ -673,6 +674,7 @@ class Orchestrator {
 
     let out;
     let pago = null;
+    const consumido = motorTurno.nombre === 'codex' ? null : consumo.previo(this.store, agent.session_id);
     try {
       const cuentaClave = claves.deProyecto(this.store, agent.project_id, motorTurno.nombre);
       if (cuentaClave) {
@@ -690,11 +692,13 @@ class Orchestrator {
     } catch (err) {
       out = { ok: false, error: err.message };
     }
+    const coste = pago ? claves.cerrar(this.store, pago, out) : null;
+    // El CLI informa del total de la conversacion: aqui solo cuenta este turno.
     if (motorTurno.nombre !== 'codex') {
-      try { claves.apuntarSesion(this.store, out); } catch { /* telemetria: nunca tumba el turno */ }
+      try { consumo.ajustar(this.store, out, consumido); } catch (e) { this.store.event('consumo.error', agent.id, { turn_id: turn.id, error: e.message }); }
     }
     if (pago) {
-      out.cost = claves.cerrar(this.store, pago, out);
+      out.cost = coste;
       if (!out.ok) out.error = claves.explicar(out.error, pago) || out.error;
     }
 
