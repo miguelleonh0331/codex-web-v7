@@ -342,7 +342,10 @@ $('#cuentas-probar').onclick = async () => {
   try {
     const r = await peticion('/api/cuentas/probar', { method: 'POST', body: '{}' });
     const partes = [`Funcionan: ${r.funciona}`, `caducadas: ${r.caducada}`, `sin comprobar: ${r.sin_comprobar}`];
-    sal.textContent = partes.join(' · ')
+    sal.textContent = (r.alDiaCon.length ? `Sesiones al día con: ${r.alDiaCon.join(', ')}. `
+      : r.sinContacto.length ? '' : 'Esta instalación no está unida a ninguna otra: solo se han mirado las copias de aquí. Para traer la sesión más reciente de tus servidores, únela en «⇄ Equipo». ')
+      + (r.sinContacto.length ? `No respondió: ${r.sinContacto.join(', ')}. ` : '')
+      + partes.join(' · ')
       + (r.sinRespuesta.length ? `. No respondió el proveedor para: ${r.sinRespuesta.join(', ')}` : '')
       + (r.sin_comprobar ? '. Las que quedan sin comprobar se sabrán al usarlas: probarlas aquí obligaría a renovarlas.' : '');
     await cargarCuentas();

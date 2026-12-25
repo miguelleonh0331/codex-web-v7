@@ -1,5 +1,10 @@
 # Cambios de agentes
 
+## 2026-12-25 — «Probar cuentas» dice con quién se sincroniza
+
+- El resultado indica con qué instalaciones se ha puesto al día y cuáles no respondieron. Si no está unida a ninguna, lo dice y señala «⇄ Equipo»: antes parecía que había buscado en los servidores.
+- **Pruebas:** `test/sincronizar-cuentas.test.js`. Caché `v4-shell-v91`.
+
 ## 2026-12-25 — Sistema: borrar chats
 
 - **🗑 en cada chat** de la lista de Sistema, también en los archivados. Pide confirmación y borra para siempre la conversación, los turnos, los adjuntos y la carpeta del chat. Mientras el agente trabaja no se puede: hay que detenerlo antes.

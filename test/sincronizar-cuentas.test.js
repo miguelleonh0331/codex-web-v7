@@ -49,7 +49,8 @@ function montar(t) {
     const sistemas = [];
     t.after(async () => {
       for (const s of sistemas) s.parar();
-      clearTimeout(eq.pendiente);
+      // Todas quietas antes de cerrar la primera base: un cambio programa una sincronización a los 2 s.
+      for (const e of nodos.values()) { clearTimeout(e.pendiente); e.pronto = () => {}; e.conTodos = async () => {}; }
       await pausa(80);
       store.db.close(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     });
@@ -210,12 +211,24 @@ test('La consulta de Codex nunca lleva el permiso de renovación ni toca la sesi
   assert.equal(pc.estado('a'), 'sin_comprobar');
 });
 
+test('Probar cuentas trae la sesión del equipo y dice con quién se puso al día', async (t) => {
+  const { pc, vps, caidas, unir } = montar(t);
+  await unir();
+  vps.poner('a', codex('buena', -1)); vps.store.marcarSyncCuenta('a', { cred_at: new Date().toISOString() });
+  let r = await probarTodas(pc.cfg, pc.store, pc.eq);
+  assert.deepEqual([r.alDiaCon, r.sinContacto], [['vps'], []]);
+  assert.match(pc.leer('a'), /buena/);
+  caidas.add('vps.prueba.ts.net');
+  r = await probarTodas(pc.cfg, pc.store, pc.eq);
+  assert.deepEqual([r.alDiaCon, r.sinContacto], [[], ['vps']]);
+});
+
 test('Probar cuentas: Claude por su página de uso; las cuentas por API key no se prueban', async (t) => {
   const { pc } = montar(t);
   t.after(() => claudeUsage._pausadas.clear());
   pc.poner('ok', claude('ok', 1), 'claude'); pc.poner('mal', claude('mal', 1), 'claude'); pc.poner('lim', claude('lim', 1), 'claude');
   pc.store.crearCuenta({ id: 'k', proveedor: 'claude', etiqueta: 'k', sessionDir: path.join(pc.dir, 'k'), tipo: 'clave' });
   const fetchFn = async (_, o) => { const x = o.headers.Authorization; const status = x.endsWith('mal') ? 401 : x.endsWith('lim') ? 429 : 200; return { ok: status === 200, status, json: async () => ({ five_hour: { utilization: 1, resets_at: null } }) }; };
-  assert.deepEqual(await probarTodas(pc.cfg, pc.store, pc.eq, { fetchFn }), { funciona: 1, caducada: 1, sin_comprobar: 1, sinRespuesta: [] });
+  assert.deepEqual(await probarTodas(pc.cfg, pc.store, pc.eq, { fetchFn }), { funciona: 1, caducada: 1, sin_comprobar: 1, sinRespuesta: [], alDiaCon: [], sinContacto: [] });
   assert.ok(!JSON.stringify(pc.store.db.prepare('SELECT prueba FROM cuentas').all()).includes('tok-'));
 });

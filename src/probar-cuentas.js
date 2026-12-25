@@ -27,7 +27,9 @@ async function probarTodas(cfg, store, equipo, { fetchFn = fetch } = {}) {
     const s = salud.deCuenta(store, c);
     if (s) cuenta[s.estado] += 1;
   }
-  return { ...cuenta, sinRespuesta };
+  // Con quien se ha puesto al dia: sin nadie, solo se han mirado las copias de aqui.
+  const miembros = store.listarEquipo().filter((m) => m.estado === 'activo');
+  return { ...cuenta, sinRespuesta, alDiaCon: miembros.filter((m) => !m.error).map((m) => m.nombre), sinContacto: miembros.filter((m) => m.error).map((m) => m.nombre) };
 }
 
 module.exports = { probarTodas };
