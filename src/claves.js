@@ -16,9 +16,13 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const deepseek = require('./proveedores/deepseek');
+const quotum = require('./proveedores/quotum');
 const consumo = require('./consumo');
 
-const PROVEEDORES = ['claude', 'deepseek'];
+const PROVEEDORES = ['claude', 'deepseek', 'quotum'];
+// Los que solo existen por API key. El CLI no sabe sus precios: los calcula MADRE.
+const SOLO_CLAVE = { deepseek, quotum };
+const soloClave = (proveedor) => Object.hasOwn(SOLO_CLAVE, proveedor);
 const MINIMO = 0.01;          // con menos que esto no merece la pena lanzar
 const TOPE_MAX = 1000;
 const LECTOR = path.join(__dirname, 'leer-clave.js');
@@ -58,7 +62,7 @@ function guardar(cuenta, clave) {
 }
 
 function crear(store, { id, proveedor, etiqueta, sessionDir, clave, topeTurno, topeDiario }) {
-  if (!PROVEEDORES.includes(proveedor)) throw new Error('las cuentas por API key son de Claude o de DeepSeek');
+  if (!PROVEEDORES.includes(proveedor)) throw new Error('las cuentas por API key son de Claude, DeepSeek o quotum');
   if (!String(etiqueta || '').trim()) throw new Error('la cuenta necesita una etiqueta');
   // Todo se comprueba antes de crear nada: un dato mal puesto no deja una cuenta a medias.
   validarClave(clave);
@@ -95,6 +99,8 @@ const DEEPSEEK = {
   flash: { valle: [0.15, 0.003, 0.60], punta: [0.30, 0.006, 1.20] },
   pro: { valle: [0.66, 0.022, 1.98], punta: [1.32, 0.044, 3.96] }
 };
+// quotum: su precio normal desde el 2027-01-01. Mientras haya tokens gratis no cobra nada.
+const QUOTUM = [0.05, 0.0025, 0.45];
 // Claude: solo para medir un turno que se corta sin resultado; si lo hay, manda el del CLI.
 const CLAUDE = [[/haiku/i, [0.10, 0.01, 0.50]], [/opus/i, [4, 0.20, 20]], [/fable/i, [8, 0.20, 40]], [/./, [2, 0.10, 10]]];
 
@@ -106,6 +112,7 @@ function esPunta(fecha) {
 }
 
 function tarifa(proveedor, modelo, fechas) {
+  if (proveedor === 'quotum') return QUOTUM;
   if (proveedor !== 'deepseek') return CLAUDE.find(([re]) => re.test(modelo || ''))[1];
   const t = /pro|opus/i.test(modelo || '') ? DEEPSEEK.pro : DEEPSEEK.flash;
   return fechas.some(esPunta) ? t.punta : t.valle;
@@ -145,10 +152,10 @@ function medidor(proveedor, inicio = new Date()) {
 function costeDelTurno(proveedor, out, previo, medido, inicio) {
   const turno = consumo.delTurno(out, previo);
   if (!turno) return medido;
-  if (proveedor !== 'deepseek') return Math.max(medido, turno.usd);
+  if (!soloClave(proveedor)) return Math.max(medido, turno.usd);
   let suma = 0;
   for (const [m, u] of Object.entries(turno.modelos)) {
-    suma += usd(tarifa('deepseek', m, [inicio, new Date()]), { entrada: u.inputTokens + u.cacheCreationInputTokens, cache: u.cacheReadInputTokens, salida: u.outputTokens });
+    suma += usd(tarifa(proveedor, m, [inicio, new Date()]), { entrada: u.inputTokens + u.cacheCreationInputTokens, cache: u.cacheReadInputTokens, salida: u.outputTokens });
   }
   return Math.max(medido, suma);
 }
@@ -226,11 +233,11 @@ const AJENAS = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL
 /** Deja el plan de un turno listo para esta cuenta: de donde sale la clave, a donde va y su maximo. */
 function aplicar(plan, pago) {
   for (const k of AJENAS) delete plan.env[k];
-  if (pago.proveedor === 'deepseek') Object.assign(plan.env, deepseek.entorno());
+  if (soloClave(pago.proveedor)) Object.assign(plan.env, SOLO_CLAVE[pago.proveedor].entorno());
   else if (process.env.V4_CLAUDE_URL) plan.env.ANTHROPIC_BASE_URL = process.env.V4_CLAUDE_URL;   // pruebas
   const orden = [process.execPath, LECTOR, pago.archivo].map((s) => `"${s.replace(/\\/g, '/')}"`).join(' ');
   plan.args.push('--settings', JSON.stringify({ apiKeyHelper: orden }));
-  // Con DeepSeek el CLI no sabe los precios y cortaria mucho antes: ahi corta MADRE.
+  // Con DeepSeek y quotum el CLI no sabe los precios y cortaria mucho antes: ahi corta MADRE.
   if (pago.proveedor === 'claude') plan.args.push('--max-budget-usd', String(Math.max(MINIMO, Math.round(pago.presupuesto * 1e4) / 1e4)));
 }
 
@@ -246,7 +253,7 @@ function explicar(error, pago) {
     return `La clave de la cuenta de pago «${pago.etiqueta}» no vale: está mal copiada, caducada o anulada. Pon una nueva ${lugar}.\nDetalle técnico: ${e}`;
   }
   if (/credit balance|insufficient.{0,3}balance|\b402\b/i.test(e)) {
-    return `La cuenta de pago «${pago.etiqueta}» no tiene saldo en ${pago.proveedor === 'deepseek' ? 'DeepSeek' : 'Anthropic'}. Recárgala en su web y vuelve a enviar el mensaje.\nDetalle técnico: ${e}`;
+    return `La cuenta de pago «${pago.etiqueta}» no tiene saldo en ${soloClave(pago.proveedor) ? SOLO_CLAVE[pago.proveedor].etiqueta : 'Anthropic'}. Recárgala en su web y vuelve a enviar el mensaje.\nDetalle técnico: ${e}`;
   }
   return null;
 }
@@ -261,5 +268,5 @@ function tapador(pago) {
 /** Lo que se puede enseñar de una cuenta por clave. */
 const resumen = (store, cfg, cuenta) => ({ gasto_hoy: gastoHoy(store, cfg, cuenta.id).usd, tope_turno: cuenta.tope_turno, tope_diario: cuenta.tope_diario });
 
-module.exports = { PROVEEDORES, esClave, tiene, archivo, crear, cambiar, deProyecto, gastoHoy, debeEsperar, abrir, retomar, cerrar, cerrarHuerfanos,
+module.exports = { PROVEEDORES, soloClave, esClave, tiene, archivo, crear, cambiar, deProyecto, gastoHoy, debeEsperar, abrir, retomar, cerrar, cerrarHuerfanos,
   costeDelTurno, medidor, esPunta, tarifa, aplicar, avisoTope, explicar, tapador, resumen, dinero };

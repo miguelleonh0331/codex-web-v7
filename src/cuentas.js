@@ -57,6 +57,7 @@ async function datosDeCuenta(cfg, cuenta) {
  * primero (con sync-back) para que no quede huerfana.
  */
 function asignar(store, cuenta, proyecto) {
+  if (cuenta.proveedor === 'quotum') throw new Error('quotum está a prueba: esta cuenta solo se usa en el chat de Sistema.');
   if (cuenta.estado === 'conectando') throw new Error('esta cuenta todavia no termino de conectarse.');
   if (cuenta.estado === 'asignada' && cuenta.project_id === proyecto.id) {
     return { ok: true, sinCambios: true };

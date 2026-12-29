@@ -122,12 +122,14 @@ async function cargarProveedor() {
 
 let loginEnCurso = null;
 
-function etiquetaProveedorCuenta(p) { return p === 'codex' ? 'ChatGPT (codex)' : p === 'deepseek' ? 'DeepSeek' : 'Claude'; }
+function etiquetaProveedorCuenta(p) { return p === 'codex' ? 'ChatGPT (codex)' : p === 'deepseek' ? 'DeepSeek' : p === 'quotum' ? 'quotum (prueba)' : 'Claude'; }
 
 async function cargarCuentas() {
   const host = $('#lista-cuentas');
   try {
-    const { cuentas } = await peticion('/api/cuentas');
+    const { cuentas, quotum } = await peticion('/api/cuentas');
+    const op = $('#nueva-cuenta-proveedor option[value="quotum:clave"]');
+    op.hidden = op.disabled = !quotum;   // a prueba: solo donde esté encendido
     pintarCuentas(cuentas);
   } catch (e) {
     host.textContent = 'Error cargando cuentas: ' + e.message;
@@ -242,7 +244,7 @@ function pintarCuentas(cuentas) {
     host.innerHTML = '<p class="cuenta-vacio">Todavía no hay cuentas en el baúl. Crea la primera arriba.</p>';
     return;
   }
-  for (const prov of ['codex', 'claude', 'deepseek']) {
+  for (const prov of ['codex', 'claude', 'deepseek', 'quotum']) {
     const grupo = cuentas.filter((c) => c.proveedor === prov);
     if (!grupo.length) continue;
     const titulo = document.createElement('div');
@@ -287,7 +289,10 @@ function filaCuenta(c) {
     badge.className = 'estado-badge asignada';
     badge.textContent = 'en uso en Sistema';
   } else if (c.estado === 'libre') {
-    if (proyectoId) {
+    if (c.proveedor === 'quotum') {
+      const span = document.createElement('span'); span.className = 'email'; span.textContent = 'se elige en Sistema';
+      acciones.append(span);
+    } else if (proyectoId) {
       const asignar = document.createElement('button'); asignar.type = 'button'; asignar.textContent = 'Asignar a este proyecto';
       asignar.onclick = () => reasignarCuenta(c);
       acciones.append(asignar);
@@ -376,7 +381,8 @@ function camposClave(proveedor, { topeTurno = 1, topeDiario = 5, nueva = true } 
   const nota = document.createElement('p');
   nota.textContent = 'La clave se guarda solo en esta instalación, no se vuelve a mostrar y no sale al llevar el baúl a otro servidor. '
     + 'El gasto es una estimación y un turno puede pasarse en lo que cueste su última respuesta: pon también un límite en la web del proveedor.'
-    + (proveedor === 'deepseek' ? ' Lo que escribas y los archivos que lea el agente se envían a DeepSeek.' : '');
+    + (proveedor === 'deepseek' ? ' Lo que escribas y los archivos que lea el agente se envían a DeepSeek.' : '')
+    + (proveedor === 'quotum' ? ' Está a prueba y solo sale en Sistema: el agente trabaja en la carpeta «pruebas-quotum», sin ejecutar comandos. Lo que escribas y los archivos que lea se envían a quotum.org: no le des claves ni datos de clientes. Mientras te queden tokens gratis no cobra; el gasto que verás es lo que costaría.' : '');
   caja.append(nota);
   return { caja, leer: () => ({ clave: clave.value.trim(), topeTurno: turno.value, topeDiario: dia.value }), vaciar: () => { clave.value = ''; } };
 }

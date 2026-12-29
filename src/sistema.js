@@ -56,6 +56,7 @@ CREATE TABLE IF NOT EXISTS sistema_chats (
   sesion_claude TEXT,
   sesion_codex  TEXT,
   sesion_deepseek TEXT,
+  sesion_quotum TEXT,
   archived      INTEGER NOT NULL DEFAULT 0,
   created_at    TEXT NOT NULL,
   updated_at    TEXT NOT NULL
@@ -117,7 +118,7 @@ CREATE INDEX IF NOT EXISTS idx_sistema_acciones_ref ON sistema_acciones(turno_id
 
 const ESFUERZOS_CLAUDE = ['low', 'medium', 'high', 'xhigh', 'max'];
 // Cada proveedor guarda su conversacion a su manera: una columna por cada uno.
-const COL_SESION = { claude: 'sesion_claude', codex: 'sesion_codex', deepseek: 'sesion_deepseek' };
+const COL_SESION = { claude: 'sesion_claude', codex: 'sesion_codex', deepseek: 'sesion_deepseek', quotum: 'sesion_quotum' };
 const MAX_SALIDA = 20000;          // caracteres de salida guardados por accion
 const MAX_INTENTOS = 6;            // cambios de cuenta por mensaje, como mucho
 const INSTALACION = 'instalacion';
@@ -286,6 +287,7 @@ class Sistema {
     if (!cols.includes('tipo')) this.db.exec('ALTER TABLE sistema_turnos ADD COLUMN tipo TEXT');
     const colsChat = this.db.prepare('PRAGMA table_info(sistema_chats)').all().map((c) => c.name);
     if (!colsChat.includes('sesion_deepseek')) this.db.exec('ALTER TABLE sistema_chats ADD COLUMN sesion_deepseek TEXT');
+    if (!colsChat.includes('sesion_quotum')) this.db.exec('ALTER TABLE sistema_chats ADD COLUMN sesion_quotum TEXT');
     fs.mkdirSync(this.base, { recursive: true, mode: 0o700 });
     fs.mkdirSync(this.dirRegistro, { recursive: true, mode: 0o700 });
     for (const t of this.db.prepare("SELECT * FROM sistema_turnos WHERE estado='en_curso'").all()) {
@@ -318,7 +320,7 @@ class Sistema {
 
   /** Proveedores, modelos, esfuerzos y cuentas que se pueden elegir. */
   opciones() {
-    const lista = proveedores.disponibles(this.cfg).map((p) => ({
+    const lista = proveedores.disponibles(this.cfg, { sistema: true }).map((p) => ({
       ...p,
       esfuerzos: p.nombre === 'claude' ? ESFUERZOS_CLAUDE : (p.esfuerzos || []),
       cuentas: this.cuentas(p.nombre).map(({ dir, ...c }) => c)
@@ -373,7 +375,7 @@ class Sistema {
     const dirInstalacion = proveedor === 'codex'
       ? (this.cfg.sessionDirCodex || path.join(this.cfg.dataDir, 'session-codex'))
       : this.cfg.sessionDir;
-    if (dirInstalacion && proveedor !== 'deepseek') agregar({ id: INSTALACION, etiqueta: 'Sesion de la instalacion', origen: 'instalacion', dir: dirInstalacion });
+    if (dirInstalacion && !claves.soloClave(proveedor)) agregar({ id: INSTALACION, etiqueta: 'Sesion de la instalacion', origen: 'instalacion', dir: dirInstalacion });
     const pool = typeof this.store.listarCuentas === 'function' ? this.store.listarCuentas() : [];
     for (const c of pool) {
       if (c.proveedor !== proveedor || c.estado === 'conectando') continue;
@@ -392,15 +394,15 @@ class Sistema {
     }
     const proyectos = typeof this.store.listProjects === 'function' ? this.store.listProjects() : [];
     for (const p of proyectos) {
-      if (!p.session_dir || proveedor === 'deepseek') continue;
+      if (!p.session_dir || claves.soloClave(proveedor)) continue;
       agregar({ id: `proyecto:${p.id}`, etiqueta: `Proyecto ${p.name}`, origen: 'proyecto', dir: p.session_dir });
     }
     return [...out, ...dePago];
   }
 
-  /** La que se usa cuando no hay una elegida: nunca una de pago, salvo en DeepSeek, que solo tiene de esas. */
+  /** La que se usa cuando no hay una elegida: nunca una de pago, salvo donde solo hay de esas (DeepSeek, quotum). */
   _cuentaPorDefecto(proveedor) {
-    const puede = this.cuentas(proveedor).filter((c) => (!c.clave || proveedor === 'deepseek') && !c.fuera);
+    const puede = this.cuentas(proveedor).filter((c) => (!c.clave || claves.soloClave(proveedor)) && !c.fuera);
     return puede.find((c) => !c.caducada) || puede[0] || null;
   }
 
@@ -418,8 +420,8 @@ class Sistema {
   // --------------------------------------------------------------- chats
 
   _validar({ proveedor, modelo, esfuerzo }) {
-    const p = proveedores.PROVEEDORES[proveedor];
-    if (!p) throw new Error(`proveedor desconocido: ${proveedor}`);
+    const p = proveedores.DE_SISTEMA[proveedor];
+    if (!p || (proveedor === 'quotum' && this.cfg.quotum !== true)) throw new Error(`proveedor desconocido: ${proveedor}`);
     const esfuerzos = proveedor === 'claude' ? ESFUERZOS_CLAUDE : (p.esfuerzos || []);
     if (esfuerzo && !esfuerzos.includes(esfuerzo)) throw new Error(`esfuerzo no admitido por ${proveedor}: ${esfuerzo}`);
     if (modelo && !/^[A-Za-z0-9._:\[\]-]{1,80}$/.test(modelo)) throw new Error('nombre de modelo invalido');
@@ -628,10 +630,10 @@ class Sistema {
   _dirChat(chatId) { return path.join(this.base, 'chats', chatId); }
 
   _binario(proveedor) {
-    // DeepSeek usa el programa de Claude.
-    const o = this.binarios[proveedor === 'deepseek' ? 'claude' : proveedor];
+    // DeepSeek y quotum usan el programa de Claude.
+    const o = this.binarios[claves.soloClave(proveedor) ? 'claude' : proveedor];
     if (o) return { bin: o.bin, pre: o.pre || [] };
-    const bin = proveedores.PROVEEDORES[proveedor].binario(this.cfg);
+    const bin = proveedores.DE_SISTEMA[proveedor].binario(this.cfg);
     return bin ? { bin, pre: [] } : null;
   }
 
@@ -689,14 +691,18 @@ class Sistema {
     const prov = chat.proveedor;
     const dirCli = dirs[prov];
     const b = this._binario(prov);
-    if (!b) throw new Error(proveedores.PROVEEDORES[prov].faltaBinario);
+    if (!b) throw new Error(proveedores.DE_SISTEMA[prov].faltaBinario);
     const sesion = chat[COL_SESION[prov]];
-    const sistema = this._promptSistema();
+    // quotum, a prueba, no recibe el control total de Sistema: su carpeta y poco mas.
+    const acotado = prov === 'quotum' ? proveedores.DE_SISTEMA.quotum : null;
+    if (acotado && this.cfg.quotum !== true) throw new Error('quotum está apagado en esta instalación.');
+    const limites = acotado && acotado.limites(this.cfg, this._dirAdjuntos(chat.id));
+    const sistema = acotado ? acotado.prompt(this.cfg) : this._promptSistema();
     // Carpeta de trabajo del turno: la raiz del disco (el administrador no
     // pertenece a ningun proyecto).
-    const raiz = process.platform === 'win32' ? `${process.env.SystemDrive || 'C:'}\\` : '/';
+    const raiz = limites ? limites.cwd : process.platform === 'win32' ? `${process.env.SystemDrive || 'C:'}\\` : '/';
     // Compactar no usa herramientas: sin navegador.
-    const mcp = tipo === COMPACTAR ? null : this._mcpNavegador();
+    const mcp = tipo === COMPACTAR || limites ? null : this._mcpNavegador();
     let args;
     if (prov === 'codex' && tipo === COMPACTAR) {
       // «exec» no sabe compactar: se habla con su app-server (_compactarCodex).
@@ -722,8 +728,9 @@ class Sistema {
       args.push(sesion ? prompt : `${sistema}\n\n---\n\n${prompt}`);
     } else {
       args = ['-p', prompt, '--output-format', 'stream-json', '--verbose',
-        '--permission-mode', 'bypassPermissions', '--append-system-prompt', `${sistema}\n\n${this._habitos('claude')}`];
-      if (prov === 'deepseek') args.push('--model', proveedores.PROVEEDORES.deepseek.modeloCli(chat.modelo));
+        ...(limites ? limites.args : ['--permission-mode', 'bypassPermissions']),
+        '--append-system-prompt', limites ? sistema : `${sistema}\n\n${this._habitos('claude')}`];
+      if (claves.soloClave(prov)) args.push('--model', proveedores.DE_SISTEMA[prov].modeloCli(chat.modelo));
       else if (chat.modelo) args.push('--model', chat.modelo);
       if (chat.esfuerzo) args.push('--effort', chat.esfuerzo);
       if (sesion) args.push('--resume', sesion);
@@ -762,7 +769,7 @@ class Sistema {
       if (!otra) {
         const t = this._insertarTurno(chat, prompt, intento, null, tipo);
         this._cerrar(t, { estado: 'error', error: `No hay ninguna cuenta de ${prov} con sesion iniciada.` });
-        this._mensaje(chat.id, 'sistema', prov === 'deepseek' ? 'No hay ninguna cuenta de DeepSeek. Créala en Orquestador → Cuentas con tu API key.'
+        this._mensaje(chat.id, 'sistema', claves.soloClave(prov) ? `No hay ninguna cuenta de ${proveedores.DE_SISTEMA[prov].etiqueta}. Créala en Orquestador → Cuentas con tu API key.`
           : `No hay ninguna cuenta de ${prov} con sesion iniciada. Conecta una en Cuentas.${this.cuentas(prov).length ? ' Hay una de pago por API key, pero no la uso si no la eliges tú en «Cuenta».' : ''}`, t.id);
         return this.turno(t.id);
       }
@@ -773,8 +780,8 @@ class Sistema {
     }
 
     const dirChat = this._dirChat(chat.id);
-    const dirs = { claude: path.join(dirChat, 'claude'), codex: path.join(dirChat, 'codex'), deepseek: path.join(dirChat, 'deepseek'), turnos: path.join(dirChat, 'turnos') };
-    if (prov !== 'deepseek') delete dirs.deepseek;
+    const dirs = { claude: path.join(dirChat, 'claude'), codex: path.join(dirChat, 'codex'), deepseek: path.join(dirChat, 'deepseek'), quotum: path.join(dirChat, 'quotum'), turnos: path.join(dirChat, 'turnos') };
+    for (const p of ['deepseek', 'quotum']) if (prov !== p) delete dirs[p];
     for (const d of Object.values(dirs)) fs.mkdirSync(d, { recursive: true, mode: 0o700 });
     this._prepararHabitos(prov, dirs);
 
@@ -1066,7 +1073,7 @@ class Sistema {
   }
 
   _evento(t, st, ev) {
-    const prov = proveedores.PROVEEDORES[t.proveedor];
+    const prov = proveedores.DE_SISTEMA[t.proveedor];
     if (t.proveedor === 'codex') prov.recolectar(ev, st.bolsa);
     if (prov.esFinal(ev)) st.final = ev;
     if (st.pago && st.pago.anotar(ev)) st.excedido = true;
@@ -1150,7 +1157,7 @@ class Sistema {
     }
     let stderr = '';
     try { stderr = fs.readFileSync(t.salida.replace(/\.jsonl$/, '.err'), 'utf8').slice(-4000); } catch { /* nada */ }
-    const prov = proveedores.PROVEEDORES[t.proveedor];
+    const prov = proveedores.DE_SISTEMA[t.proveedor];
     const r = prov.resultado(st.final, { stdout: '', stderr, code: null, bolsa: st.bolsa });
     const sesion = r.sessionId || st.bolsa.sesion || null;
     const coste = st.pago ? claves.cerrar(this.store, st.pago, r) : null;

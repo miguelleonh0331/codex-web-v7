@@ -875,8 +875,8 @@ class Store {
   // ---------- cuentas (bano/pool de sesiones de proveedor) ----------
   crearCuenta({ id, proveedor, etiqueta, sessionDir, tipo = null }) {
     const prov = String(proveedor || '').trim();
-    // DeepSeek no tiene inicio de sesión: solo existe por API key.
-    if (prov !== 'codex' && prov !== 'claude' && !(prov === 'deepseek' && tipo === 'clave')) throw new Error('proveedor debe ser codex o claude');
+    // DeepSeek y quotum no tienen inicio de sesión: solo existen por API key.
+    if (prov !== 'codex' && prov !== 'claude' && !(['deepseek', 'quotum'].includes(prov) && tipo === 'clave')) throw new Error('proveedor debe ser codex o claude');
     const et = String(etiqueta || '').trim();
     if (!et) throw new Error('la cuenta necesita una etiqueta');
     const ts = now();

@@ -1,5 +1,13 @@
 # Cambios de agentes
 
+## 2026-12-29 — quotum.org a prueba en Sistema (apagado por defecto)
+
+- Proveedor nuevo «quotum (prueba)» en el chat de Sistema, con cuenta por API key. Solo aparece si `config.json` tiene `"quotum": true`; los especialistas no pueden usarlo y la cuenta no se asigna a proyectos.
+- `src/quotum-puente.js`: traductor entre Claude Code y el formato «chat» de OpenAI, solo en 127.0.0.1. No guarda la clave, manda las llamadas de una en una, espera si quotum está ocupado y, si se acaban los tokens gratis, lo dice sin insistir.
+- **Acotado:** el agente trabaja en `<datos>/pruebas-quotum` con herramientas de archivos, sin shell, sin navegador y sin configuración de proyecto. Comprobado con el Claude Code real y un quotum falso que intentaba salir: leer y escribir fuera, leer la clave y ejecutar comandos quedan denegados.
+- El gasto se calcula con su precio normal desde el 2027-01-01, aunque los tokens gratis no se cobran.
+- **Pruebas:** `test/quotum.test.js`. Caché `v4-shell-v93`.
+
 ## 2026-12-25 — «La copia de aquí caducó» en vez de «sesión caducada»
 
 - El aviso habla de la sesión guardada en esa instalación, no de la cuenta, que puede seguir funcionando en otra. Al pasar el ratón dice qué hacer. Si la usa otra instalación solo sale «en uso en …».

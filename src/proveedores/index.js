@@ -24,7 +24,11 @@ const claude = require('./claude');
 const codex = require('./codex');
 const deepseek = require('./deepseek');
 
+const quotum = require('./quotum');
+
 const PROVEEDORES = { claude, codex, deepseek };
+// Sistema tiene ademas quotum, a prueba (config `quotum: true`): los especialistas no pueden usarlo.
+const DE_SISTEMA = { ...PROVEEDORES, quotum };
 const POR_DEFECTO = 'claude';
 
 function obtener(nombre) {
@@ -37,8 +41,9 @@ function paraAgente(agent, cfg) {
 }
 
 /** Cuales estan realmente usables en este servidor, para pintarlos. */
-function disponibles(cfg) {
-  return Object.values(PROVEEDORES).map((p) => {
+function disponibles(cfg, { sistema = false } = {}) {
+  const lista = Object.values(sistema ? DE_SISTEMA : PROVEEDORES).filter((p) => p !== quotum || cfg.quotum === true);
+  return lista.map((p) => {
     // Un proveedor puede saber que modelos tiene esta instalacion (Codex los
     // lee del cache del propio CLI); si no, su lista fija.
     const vivos = typeof p.modelosPara === 'function' ? p.modelosPara(cfg) : null;
@@ -54,4 +59,4 @@ function disponibles(cfg) {
   });
 }
 
-module.exports = { obtener, paraAgente, disponibles, PROVEEDORES, POR_DEFECTO };
+module.exports = { obtener, paraAgente, disponibles, PROVEEDORES, DE_SISTEMA, POR_DEFECTO };

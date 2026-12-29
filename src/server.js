@@ -44,6 +44,7 @@ const editor = require('./editor');
 const terminal = require('./terminal');
 const uso = require('./uso');
 const claves = require('./claves');
+const quotumPuente = require('./quotum-puente');
 
 const cfg = load();
 // Clave de administrador (src/admin.js): cuentas y modo Sistema. Sin archivo de clave, apagada.
@@ -106,6 +107,7 @@ setTimeout(() => { sincronizarBaul(); setInterval(sincronizarBaul, 10 * 60 * 100
 cliVivo.usarIA(require('./actividad-ia').crear(cfg));
 // Chat de sistema: agente autonomo con root, fuera de proyectos y especialistas.
 const sistema = new Sistema({ cfg, store }).iniciar();
+if (cfg.quotum === true) quotumPuente.iniciar().catch((e) => console.warn('[quotum]', e.message));
 const sistemaApi = sistemaHttp.crear(sistema);
 // Mando: lleva las aprobaciones de esta instalacion a la bandeja del movil
 // (solo si la encuentra en la red Tailscale o en cfg.mandoUrl).
@@ -1999,7 +2001,7 @@ async function api(req, res, url) {
         sobreuso: !!l.sobreuso
       }))
     }));
-    return json(res, 200, { cuentas: conLimites });
+    return json(res, 200, { cuentas: conLimites, quotum: cfg.quotum === true });
   }
 
   if (p === '/api/cuentas' && m === 'POST') {
@@ -2010,6 +2012,7 @@ async function api(req, res, url) {
       // Por API key: la clave llega en el cuerpo, se guarda y no se devuelve nunca.
       if (body.tipo === 'clave') {
         const { proveedor, etiqueta, clave, topeTurno, topeDiario } = body;
+        if (proveedor === 'quotum' && cfg.quotum !== true) throw new Error('quotum está apagado en esta instalación');
         return json(res, 201, claves.crear(store, { id, proveedor, etiqueta, sessionDir, clave, topeTurno, topeDiario }));
       }
       fs.mkdirSync(sessionDir, { recursive: true });

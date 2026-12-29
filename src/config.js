@@ -74,6 +74,9 @@ const DEFAULTS = {
   mandoHost: 'amdetecter',    // https://<mandoHost>.<red>.ts.net:<mandoPuerto>
   mandoPuerto: 8444,
   mandoCadaMs: 8000,
+  // Proveedor a prueba en el chat de Sistema (src/proveedores/quotum.js). Solo con
+  // true aparece; hace falta una cuenta con su API key.
+  quotum: false,
   project: {
     name: 'proyecto',
     path: null,

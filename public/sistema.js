@@ -171,10 +171,10 @@ async function abrirChat(id) {
   await refrescar(true);
 }
 
-// Una cuenta de pago no se elige sola, salvo en DeepSeek, que solo tiene de esas.
+// Una cuenta de pago no se elige sola, salvo donde solo hay de esas (DeepSeek, quotum).
 function cuentaPorDefecto(p) {
   if (!p) return null;
-  const puede = p.cuentas.filter((c) => (!c.clave || p.nombre === 'deepseek') && !c.fuera);
+  const puede = p.cuentas.filter((c) => (!c.clave || ['deepseek', 'quotum'].includes(p.nombre)) && !c.fuera);
   return puede.find((c) => !c.caducada) || puede[0] || null;
 }
 
